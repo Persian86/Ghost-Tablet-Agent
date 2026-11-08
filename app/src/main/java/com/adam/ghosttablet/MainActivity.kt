@@ -395,6 +395,11 @@ class MainActivity : AppCompatActivity() {
             choice(R.drawable.ic_sun, "Keep the screen on",
                 listOf("never" to "Never", "charging" to "While charging", "always" to "Always"),
                 get = { HubPrefs.keepAwake(ctx) }) { HubPrefs.setKeepAwake(ctx, it) }
+            toggle(R.drawable.ic_ghost_line, "Ghost screensaver when idle", "Ghost floats around with seasonal outfits and automatic tricks",
+                isOn = { HubPrefs.ghostSaver(ctx) }) { HubPrefs.setGhostSaver(ctx,it); settingsPage?.refresh() }
+            choice(R.drawable.ic_timer, "Start Ghost screensaver after",
+                listOf("1" to "1 minute", "2" to "2 minutes", "5" to "5 minutes", "10" to "10 minutes"),
+                get = { HubPrefs.ghostDelay(ctx).toString() }) { HubPrefs.setGhostDelay(ctx,it.toIntOrNull() ?: 2) }
             toggle(R.drawable.ic_lockscreen, "Show over the lock screen", "The hub stays up without unlocking",
                 isOn = { HubPrefs.overLock(ctx) }) { HubPrefs.setOverLock(ctx, it) }
             toggle(R.drawable.ic_ghost_line, "Seasonal themes", "Ghost dresses up for Halloween, Christmas, Easter, birthdays… (choose them on the admin page)",
@@ -779,5 +784,7 @@ class OrbView(ctx: Context) : View(ctx) {
         postInvalidateDelayed(33)
     }
 }
+
+
 
 
