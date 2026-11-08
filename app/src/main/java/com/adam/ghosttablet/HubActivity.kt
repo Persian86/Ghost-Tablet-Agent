@@ -344,7 +344,8 @@ class HubActivity : AppCompatActivity() {
             rings = false; contentDescription = "Tap to talk to Ghost"
             setOnClickListener { toggleTalk() }
         }
-        bar.addView(orb, LinearLayout.LayoutParams(dp(72), dp(72)))
+        // Give the shared 3D companion enough space for its drapes and seasonal hats.
+        bar.addView(orb, LinearLayout.LayoutParams(dp(144), dp(144)))
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(10), 0) }
         status = Ui.text(this, "", 19f, Ui.TEXT, Ui.LIGHT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         lastHeard = tv("", 13f, Ui.DIM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; visibility = View.GONE }
@@ -1086,3 +1087,5 @@ class HubActivity : AppCompatActivity() {
         }
     }
 }
+
+
