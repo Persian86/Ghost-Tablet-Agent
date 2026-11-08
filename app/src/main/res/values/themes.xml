@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ghost" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#B8A6FF</item>
+        <item name="colorPrimaryDark">#07060D</item>
+        <item name="colorAccent">#B8A6FF</item>
+        <item name="android:windowBackground">#07060D</item>
+        <item name="android:statusBarColor">#07060D</item>
+        <item name="android:navigationBarColor">#07060D</item>
+        <item name="android:textColorPrimary">#E6E0FF</item>
+        <item name="android:textColorSecondary">#7A70A6</item>
+        <item name="android:textColor">#E6E0FF</item>
+        <item name="android:textColorHint">#5C5480</item>
+    </style>
+</resources>

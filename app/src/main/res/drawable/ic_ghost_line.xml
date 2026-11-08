@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ghost outline for the bottom bar (the launcher icon has a square background, which tints to a solid block) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,3a6,6 0,0 0,-6 6v11l3,-2 3,2 3,-2 3,2V9a6,6 0,0 0,-6 -6z"
+        android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    <path android:pathData="M9.5,10.5m-1.2,0a1.2,1.2 0,1 1,2.4 0a1.2,1.2 0,1 1,-2.4 0" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M14.5,10.5m-1.2,0a1.2,1.2 0,1 1,2.4 0a1.2,1.2 0,1 1,-2.4 0" android:fillColor="#FFFFFFFF" />
+</vector>

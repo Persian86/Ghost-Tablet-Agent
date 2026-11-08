@@ -1,0 +1,1088 @@
+package com.adam.ghosttablet
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.GridLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/** Hub screen settings, kept on the tablet. */
+object HubPrefs {
+    private fun sp(c: Context) = c.getSharedPreferences("ghost_hub", Context.MODE_PRIVATE)
+    fun nightMode(c: Context) = sp(c).getBoolean("night", true)
+    fun setNightMode(c: Context, v: Boolean) = sp(c).edit().putBoolean("night", v).apply()
+    fun nightStart(c: Context) = sp(c).getString("night_start", "22:00") ?: "22:00"
+    fun nightEnd(c: Context) = sp(c).getString("night_end", "06:30") ?: "06:30"
+    /** "charging" (default), "always" or "never". */
+    fun keepAwake(c: Context) = sp(c).getString("awake", "charging") ?: "charging"
+    fun setKeepAwake(c: Context, v: String) = sp(c).edit().putString("awake", v).apply()
+    fun overLock(c: Context) = sp(c).getBoolean("over_lock", true)
+    fun setOverLock(c: Context, v: Boolean) = sp(c).edit().putBoolean("over_lock", v).apply()
+    /** Wake the screen when someone walks up (front camera, on the tablet only). */
+    fun presence(c: Context) = sp(c).getBoolean("presence", true)
+    fun setPresence(c: Context, v: Boolean) = sp(c).edit().putBoolean("presence", v).apply()
+    /** Visual ID: ask Ghost Server who it is, and greet them by name. */
+    fun recognise(c: Context) = sp(c).getBoolean("recognise", true)
+    fun setRecognise(c: Context, v: Boolean) = sp(c).edit().putBoolean("recognise", v).apply()
+    fun sayHello(c: Context) = sp(c).getBoolean("say_hello", true)
+    fun setSayHello(c: Context, v: Boolean) = sp(c).edit().putBoolean("say_hello", v).apply()
+    fun photoFrame(c: Context) = sp(c).getBoolean("photo_frame", true)
+    fun setPhotoFrame(c: Context, v: Boolean) = sp(c).edit().putBoolean("photo_frame", v).apply()
+    fun lastDashboard(c: Context) = sp(c).getString("dash", null)
+    fun saveDashboard(c: Context, s: String) = sp(c).edit().putString("dash", s).apply()
+}
+
+/**
+ * Ghost Hub — the shared tablet's always-on screen.
+ *
+ *   ┌──────────────── clock / date ─────────────┬── today ───────┬── home ─────────┐
+ *   │ 7:42                                      │ 09:00 Swimming │ [Kitchen  on ]  │
+ *   │ Wednesday 4 November                      │ 17:30 Dinner   │ [Lounge   off]  │
+ *   │ 18° clear · Melbourne    Thu Fri Sat      │ tomorrow …     │ [Heater  20°]   │
+ *   │                                           │ headlines …    │                 │
+ *   ├───────────────────────────────────────────┴────────────────┴─────────────────┤
+ *   │ (orb)  Say “Hey Ghost”     You: …  Ghost: …                          👁  ⚙    │
+ *   └──────────────────────────────────────────────────────────────────────────────┘
+ *
+ * Messages from other devices ("dinner's ready!") appear as a big banner. At night it
+ * dims to just the clock; a touch wakes it. The screen stays on while charging.
+ */
+class HubActivity : AppCompatActivity() {
+
+    private val ui = Handler(Looper.getMainLooper())
+    private lateinit var root: FrameLayout
+    private lateinit var main: LinearLayout
+    private lateinit var clock: TextView
+    private lateinit var date: TextView
+    private lateinit var forecast: LinearLayout
+    private lateinit var agenda: LinearLayout
+    private lateinit var news: LinearLayout
+    private lateinit var tiles: GridLayout
+    private lateinit var orb: GhostFace
+    private lateinit var status: TextView
+    private lateinit var lastHeard: TextView
+    private lateinit var lastSaid: TextView
+    private lateinit var linkDot: TextView
+    private lateinit var banner: TextView
+    private lateinit var night: TextView
+    private lateinit var greetLbl: TextView
+    private lateinit var timerRow: LinearLayout
+    private lateinit var notesBox: LinearLayout
+    private lateinit var listBox: LinearLayout
+    private lateinit var ringCard: LinearLayout
+    private lateinit var ringText: TextView
+    private lateinit var photoLayer: FrameLayout
+    private lateinit var photoA: ImageView
+    private lateinit var photoB: ImageView
+    private lateinit var photoClock: TextView
+    private var presence: Presence? = null
+    private var facesOn = false
+    private var photoAfterMin = 5
+    private var lastActivity = System.currentTimeMillis()
+    private var person: String? = null            // who Visual ID last recognised here
+    private var personUntil = 0L
+    private var personAgenda = JSONArray()
+    private var photoIds = JSONArray()
+    private var photoIdsAt = 0L
+    private var photoIndex = 0
+    private var photoShowingA = true
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var wakeListening = false
+    private var awakeUntil = 0L
+    private var plugged = false
+
+    private val busListener: (Bus.Event) -> Unit = { onBus(it) }
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) GhostService.syncWake(this)
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS))
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            applyKeepAwake()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (!Prefs.isPaired(this)) {
+            startActivity(Intent(this, MainActivity::class.java)); finish(); return
+        }
+        if (HubPrefs.overLock(this) && Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        window.statusBarColor = Ui.BG
+        window.navigationBarColor = Ui.BG
+        Season.load(this)
+        Season.watch(seasonWatch)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        build()
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
+        GhostService.start(this)
+        if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        if (intent?.action == Shortcuts.ACTION_TALK) ui.postDelayed({ toggleTalk() }, 500)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Shortcuts.ACTION_TALK && LiveSession.current == null) toggleTalk()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        build()
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
+        loadCameras()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppState.inForeground = true
+        Bus.listen(busListener)
+        ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
+        GhostService.syncWake(this)
+        refreshLink()
+        tick.run()
+        refresh.run()
+        loadCameras()
+        lastActivity = System.currentTimeMillis()
+        drawHousehold()
+        timerTick.run()
+        startPresence()
+        House.ringing?.let { showRing(it, "") }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        AppState.inForeground = false
+        Bus.unlisten(busListener)
+        try { unregisterReceiver(battery) } catch (_: Exception) { }
+        ui.removeCallbacks(tick); ui.removeCallbacks(refresh); ui.removeCallbacks(camTick)
+        ui.removeCallbacks(timerTick); ui.removeCallbacks(photoTick)
+        presence?.stop(); presence = null
+        stopPhotos()
+    }
+
+    override fun onDestroy() {
+        Season.unwatch(seasonWatch)
+        super.onDestroy()
+        tts?.shutdown(); tts = null
+    }
+
+    /** Any touch counts as someone using the hub: it ends the photo frame and resets the idle clock. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        lastActivity = System.currentTimeMillis()
+        if (::photoLayer.isInitialized && photoLayer.visibility == View.VISIBLE) {
+            if (ev.action == android.view.MotionEvent.ACTION_UP) stopPhotos()
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    // ── layout (design: "Tablet — Hub") ──────────────────────────────────────
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+    private fun tv(s: String, size: Float, color: Int = Ui.TEXT, bold: Boolean = false) =
+        Ui.text(this, s, size, color, if (bold) Ui.MEDIUM else Ui.REGULAR)
+    private fun panel() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Ui.card(this@HubActivity, 26)
+        setPadding(dp(22), dp(20), dp(22), dp(20))
+    }
+    private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight).apply {
+        setMargins(dp(9), dp(9), dp(9), dp(9))
+    }
+    private fun heading(s: String, icon: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(Ui.icon(this@HubActivity, icon, 18, Ui.ACCENT_SOFT))
+        addView(tv(s, 14f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(dp(8), 0, 0, 0) })
+    }
+
+    private lateinit var sky: WeatherSky
+    private var quietLbl: TextView? = null
+
+    /** "☾ House quiet · until 6am" in the bottom bar while house quiet mode is on. */
+    private fun refreshQuiet() {
+        val l = quietLbl ?: return
+        val on = Quiet.houseActive(this)
+        l.visibility = if (on) View.VISIBLE else View.GONE
+        l.text = if (on) "☾  " + (Quiet.label(this) ?: "Quiet") else ""
+    }
+    private lateinit var tempText: TextView
+    private lateinit var descText: TextView
+    private lateinit var camGrid: LinearLayout
+    private val camImages = mutableListOf<ImageView>()
+    private var camPath: String? = null
+
+    private fun build() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(19), dp(19), dp(19), dp(19)) }
+        val top = LinearLayout(this).apply { orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+
+        // left: clock + live sky
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        clock = Ui.text(this, "", if (landscape) 104f else 96f, Ui.TEXT, Ui.THIN).apply { letterSpacing = -0.03f; setPadding(dp(10), 0, 0, 0) }
+        date = Ui.text(this, "", 22f, Ui.DIM).apply { setPadding(dp(12), dp(6), 0, dp(14)) }
+        greetLbl = Ui.text(this, "", 26f, Ui.ACCENT_SOFT, Ui.LIGHT).apply { setPadding(dp(12), 0, 0, dp(12)); visibility = View.GONE }
+        left.addView(clock); left.addView(date); left.addView(greetLbl)
+        val skyBox = FrameLayout(this).apply { background = Ui.round(Color.TRANSPARENT, dp(26).toFloat(), Ui.LINE, dp(1)) }
+        sky = WeatherSky(this)
+        skyBox.addView(sky, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val wxWords = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, dp(18), dp(16)) }
+        val nowRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        tempText = Ui.text(this, "—", 56f, Ui.TEXT, Ui.LIGHT)
+        descText = Ui.text(this, "", 17f, Color.parseColor("#F2EEFF")).apply { setPadding(dp(12), 0, 0, dp(10)); maxLines = 2 }
+        nowRow.addView(tempText); nowRow.addView(descText)
+        wxWords.addView(nowRow)
+        forecast = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0) }
+        wxWords.addView(forecast)
+        skyBox.addView(wxWords, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        left.addView(skyBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // middle: today + headlines
+        val mid = panel()
+        mid.addView(heading("Today", R.drawable.ic_calendar))
+        agenda = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mid.addView(agenda)
+        fun divider() = mid.addView(View(this).apply { setBackgroundColor(Ui.LINE) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(14) })
+        divider()
+        mid.addView(headingWithAdd("Notes", R.drawable.ic_note, "Leave a note") { askNote() })
+        notesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mid.addView(notesBox)
+        divider()
+        mid.addView(headingWithAdd("Shopping", R.drawable.ic_cart, "Add to the shopping list") { askListItem() })
+        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mid.addView(listBox)
+        divider()
+        mid.addView(heading("Headlines", R.drawable.ic_news))
+        news = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mid.addView(news)
+        val midScroll = ScrollView(this).apply { addView(mid); isVerticalScrollBarEnabled = false }
+        // middle column = now playing on top, today + headlines under it
+        val midCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        midCol.addView(NowPlayingCard(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        midCol.addView(midScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // right: home tiles + two live camera stills
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        timerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        right.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(timerRow)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        tiles = GridLayout(this).apply { columnCount = 2; useDefaultMargins = false }
+        right.addView(tiles)
+        camGrid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        right.addView(camGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
+
+        if (landscape) {
+            top.addView(left, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            top.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.08f))
+            top.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.04f))
+        } else {
+            top.addView(left, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(480)))
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            row.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            top.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // bottom bar: ghost, what to say / last reply, link, cameras, settings
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(Ui.SURFACE, dp(48).toFloat(), Ui.LINE, dp(1))
+            setPadding(dp(8), dp(4), dp(14), dp(4))
+        }
+        orb = GhostFace(this).apply {
+            rings = false; contentDescription = "Tap to talk to Ghost"
+            setOnClickListener { toggleTalk() }
+        }
+        bar.addView(orb, LinearLayout.LayoutParams(dp(72), dp(72)))
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(10), 0) }
+        status = Ui.text(this, "", 19f, Ui.TEXT, Ui.LIGHT).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        lastHeard = tv("", 13f, Ui.DIM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; visibility = View.GONE }
+        lastSaid = tv("", 14f, Ui.DIM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, 0) }
+        words.addView(status); words.addView(lastHeard); words.addView(lastSaid)
+        bar.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        quietLbl = tv("", 13f, Ui.ACCENT_SOFT).apply {
+            setPadding(dp(14), dp(6), dp(14), dp(6)); maxLines = 1
+            background = Ui.round(Ui.ON_BG, dp(16).toFloat())
+            isClickable = true
+            setOnClickListener { openConsole(settings = true) }
+        }
+        bar.addView(quietLbl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+        refreshQuiet()
+        linkDot = tv("", 13f, Ui.TEXT2).apply { setPadding(dp(8), 0, dp(12), 0); maxLines = 1 }
+        bar.addView(linkDot)
+        bar.addView(Ui.iconButton(this, R.drawable.ic_camera, "Cameras", 56, Ui.SURFACE2, Ui.TEXT2) { openCameras() })
+        bar.addView(Ui.iconButton(this, R.drawable.ic_eye, "Let Ghost see through this tablet's camera", 56, Ui.SURFACE2, Ui.TEXT2) {
+            openConsole(camera = true)
+        }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
+        bar.addView(Ui.iconButton(this, R.drawable.ic_settings, "Settings", 56, Ui.SURFACE2, Ui.TEXT2) {
+            openConsole(settings = true)
+        }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
+        main.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)).apply { setMargins(dp(9), dp(9), dp(9), 0) })
+        val fit = FitFrame(this).apply { addView(main) }
+        root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // the season's bats / snow / hearts drifting over the hub (never takes taps)
+        root.addView(SeasonParticles(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // announcement banner (camera alerts, "dinner's ready")
+        banner = Ui.text(this, "", 32f, Color.parseColor("#1E1206"), Ui.REGULAR).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(Ui.AMBER, dp(28).toFloat())
+            setPadding(dp(36), dp(28), dp(36), dp(28))
+            visibility = View.GONE
+            elevation = dp(12).toFloat()
+            setOnClickListener { visibility = View.GONE }
+        }
+        root.addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER).apply { setMargins(dp(60), 0, dp(60), 0) })
+
+        // a timer or alarm going off
+        ringCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            background = Ui.round(Color.parseColor("#2A1020"), dp(32).toFloat(), Color.parseColor("#FF6B81"), dp(2))
+            setPadding(dp(40), dp(30), dp(40), dp(30)); elevation = dp(16).toFloat(); visibility = View.GONE
+        }
+        ringCard.addView(Ui.icon(this, R.drawable.ic_timer, 56, Color.parseColor("#FF6B81")))
+        ringText = Ui.text(this, "", 34f, Ui.TEXT, Ui.LIGHT).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(22)) }
+        ringCard.addView(ringText)
+        val ringBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        ringBtns.addView(bigButton("Stop", Color.parseColor("#FF6B81"), Color.parseColor("#2A0A12")) { stopRinging() })
+        ringBtns.addView(bigButton("+1 min", Ui.SURFACE2, Ui.TEXT) { ringAddTime(60) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(14) })
+        ringBtns.addView(bigButton("Snooze 9", Ui.SURFACE2, Ui.TEXT) { ringAddTime(9 * 60) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(14) })
+        ringCard.addView(ringBtns)
+        root.addView(ringCard, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        // photo frame: the household's photos while nobody's using the hub
+        photoLayer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        photoA = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        photoB = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+        photoLayer.addView(photoA, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        photoLayer.addView(photoB, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        photoClock = Ui.text(this, "", 64f, Color.WHITE, Ui.THIN).apply {
+            setShadowLayer(dp(10).toFloat(), 0f, 0f, Color.parseColor("#AA000000")); setPadding(dp(36), 0, 0, dp(28))
+        }
+        photoLayer.addView(photoClock, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START))
+        root.addView(photoLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // night: just a dim clock; a touch wakes the hub for a minute
+        night = Ui.text(this, "", 120f, Color.parseColor("#3A3550"), Ui.THIN).apply {
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+            setOnClickListener { awakeUntil = System.currentTimeMillis() + 60_000; applyNight() }
+        }
+        root.addView(night, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.setOnClickListener { awakeUntil = System.currentTimeMillis() + 60_000 }
+
+        setContentView(root)
+        setVoice(if (LiveSession.current != null) "listening" else "idle")
+        refreshLink()
+    }
+
+    // ── clock & night mode ───────────────────────────────────────────────────
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = Date()
+            val t = SimpleDateFormat("h:mm", Locale.getDefault()).format(now)
+            clock.text = t
+            night.text = t
+            date.text = dateLine(now)
+            photoClock.text = t + "   " + tempText.text
+            if (person != null && System.currentTimeMillis() > personUntil) forgetPerson()
+            maybePhotos()
+            applyNight()
+            ui.postDelayed(this, 10_000)
+        }
+    }
+
+    private fun minutes(hhmm: String): Int = hhmm.split(":").let { (it[0].toIntOrNull() ?: 0) * 60 + (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+
+    private fun isNight(): Boolean {
+        if (!HubPrefs.nightMode(this)) return false
+        val c = Calendar.getInstance()
+        val m = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        val s = minutes(HubPrefs.nightStart(this)); val e = minutes(HubPrefs.nightEnd(this))
+        return if (s > e) m >= s || m < e else m in s until e
+    }
+
+    private fun applyNight() {
+        val dark = isNight() && System.currentTimeMillis() > awakeUntil && LiveSession.current == null &&
+                banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
+        night.visibility = if (dark) View.VISIBLE else View.GONE
+        window.attributes = window.attributes.apply { screenBrightness = if (dark) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+    }
+
+    private fun applyKeepAwake() {
+        val on = when (HubPrefs.keepAwake(this)) { "always" -> true; "charging" -> plugged; else -> false }
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    // ── dashboard data ───────────────────────────────────────────────────────
+    private val refresh = object : Runnable {
+        override fun run() {
+            lifecycleScope.launch {
+                val d = withContext(Dispatchers.IO) { try { ServerApi(this@HubActivity).dashboard() } catch (_: Exception) { null } }
+                if (d != null) { HubPrefs.saveDashboard(this@HubActivity, d.toString()); render(d) }
+                withContext(Dispatchers.IO) {
+                    val api = ServerApi(this@HubActivity)
+                    try { House.onTimers(api.timers().optJSONArray("items") ?: JSONArray()) } catch (_: Exception) { }
+                    try { House.onLists(api.lists().optJSONObject("lists") ?: JSONObject()) } catch (_: Exception) { }
+                    try { House.onNotes(api.notes().optJSONArray("items") ?: JSONArray()) } catch (_: Exception) { }
+                    try { House.onMeals(api.meals().optJSONArray("days") ?: JSONArray()) } catch (_: Exception) { }
+                }
+            }
+            ui.postDelayed(this, 60_000)
+        }
+    }
+
+    // "Saturday 31 October  ·  Happy Halloween 🎃"
+    private fun dateLine(now: java.util.Date) = SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(now) +
+        Season.greeting().let { if (it.isBlank()) "" else "  ·  $it ${Season.emoji()}".trimEnd() }
+    private val seasonWatch: () -> Unit = { if (::date.isInitialized) date.text = dateLine(java.util.Date()) }   // Ghost's hat redraws by itself
+
+    private fun render(d: JSONObject) {
+        d.optJSONObject("theme")?.let { Season.set(this, it) }
+        d.optJSONObject("features")?.let { f ->
+            val was = facesOn
+            facesOn = f.optBoolean("faces")
+            photoAfterMin = f.optInt("photo_frame_after", 5)
+            presence?.recognise = facesOn && HubPrefs.recognise(this)
+            if (!was && facesOn && presence == null) startPresence()
+        }
+        d.optJSONObject("weather")?.let { w ->
+            sky.kind = Ui.sky(w.optInt("code"), w.optBoolean("is_day", true))
+            tempText.text = "${w.optInt("temp")}°"
+            descText.text = "${w.optString("desc").replaceFirstChar { it.uppercase() }} · ${w.optString("city")}"
+            forecast.removeAllViews()
+            val days = w.optJSONArray("days") ?: JSONArray()
+            for (i in 0 until minOf(4, days.length())) {
+                val x = days.getJSONObject(i)
+                val label = if (i == 0) "Today" else try {
+                    SimpleDateFormat("EEE", Locale.getDefault()).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(x.optString("date"))!!)
+                } catch (_: Exception) { "" }
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    background = Ui.round(Color.parseColor("#B30B0A12"), dp(14).toFloat())
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                }
+                fun line(t: String, size: Float, c: Int = Ui.TEXT) = tv(t, size, c).apply { maxLines = 1; gravity = Gravity.CENTER }
+                cell.addView(line(label, 13f, Color.parseColor("#CFC9E6")))
+                cell.addView(Ui.icon(this, Ui.weatherIcon(x.optInt("code")), 24).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(4); bottomMargin = dp(2) } })
+                cell.addView(line("${x.optInt("min")}–${x.optInt("max")}°", 13f))
+                val rain = if (x.isNull("rain") || x.optInt("rain") < 30) " " else "💧${x.optInt("rain")}%"
+                cell.addView(line(rain, 11f, Ui.RAIN))
+                forecast.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(6) })
+            }
+        }
+        agenda.removeAllViews()
+        val cal = d.optJSONObject("calendar") ?: JSONObject()
+        if (!cal.optBoolean("connected")) agenda.addView(tv("Add a calendar link on the server admin page.", 15f, Ui.DIM).apply { setPadding(0, dp(10), 0, 0) })
+        else {
+            val today = cal.optJSONArray("today") ?: JSONArray()
+            if (today.length() == 0) agenda.addView(tv("Nothing on today", 17f, Ui.DIM).apply { setPadding(0, dp(10), 0, 0) })
+            for (i in 0 until today.length()) agenda.addView(event(today.getJSONObject(i)))
+            val tmr = cal.optJSONArray("tomorrow") ?: JSONArray()
+            if (tmr.length() > 0) {
+                val first = tmr.getJSONObject(0)
+                agenda.addView(tv("Tomorrow · ${first.optString("title")} at ${first.optString("time")}" +
+                        (if (tmr.length() > 1) " (+${tmr.length() - 1} more)" else ""), 13f, Ui.DIM).apply { setPadding(0, dp(12), 0, 0) })
+            }
+        }
+        if (person != null && personAgenda.length() > 0) {
+            agenda.addView(tv("${person!!.substringBefore(' ')}'s day", 13f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(0, dp(14), 0, 0) })
+            for (i in 0 until personAgenda.length()) agenda.addView(event(personAgenda.getJSONObject(i)))
+        }
+        news.removeAllViews()
+        val n = d.optJSONArray("headlines") ?: JSONArray()
+        for (i in 0 until minOf(5, n.length())) {
+            news.addView(tv(n.getJSONObject(i).optString("title"), 16f).apply {
+                maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(10), 0, 0)
+            })
+        }
+        renderTiles(d.optJSONObject("home") ?: JSONObject())
+    }
+
+    private fun event(e: JSONObject) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(10), 0, 0)
+        addView(tv(e.optString("time"), 19f, Ui.ACCENT_SOFT), LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(tv(e.optString("title"), 19f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+    }
+
+    private fun renderTiles(home: JSONObject) {
+        tiles.removeAllViews()
+        if (!home.optBoolean("connected")) {
+            tiles.addView(tv("Connect Home Assistant on the server admin page.", 15f, Ui.DIM))
+            return
+        }
+        val list = home.optJSONArray("tiles") ?: JSONArray()
+        val total = tiles.width.takeIf { it > 0 } ?: dp(380)
+        val cols = if (total < dp(320)) 1 else 2
+        tiles.columnCount = cols
+        val gap = dp(10)
+        val w = (total - gap * (cols - 1)) / cols
+        for (i in 0 until minOf(8, list.length())) tiles.addView(tile(list.getJSONObject(i)), GridLayout.LayoutParams().apply {
+            width = w; height = dp(80); setMargins(if (i % cols != 0) gap else 0, 0, 0, gap)
+        })
+        if (tiles.width == 0) tiles.post { if (tiles.width > 0) renderTiles(home) }
+    }
+
+    private fun tile(t: JSONObject): View {
+        val on = t.optString("state") in setOf("on", "playing", "open", "unlocked", "heat", "cool", "heat_cool")
+        val domain = t.optString("entity_id").substringBefore('.')
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(if (on) Ui.ON_BG else Ui.SURFACE, dp(20).toFloat(), if (on) Ui.ACCENT else Ui.LINE, dp(1))
+            setPadding(dp(12), 0, dp(10), 0)
+            contentDescription = "${t.optString("name")}, ${t.optString("state")}"
+        }
+        val (bg, fg) = when {
+            domain == "lock" -> Color.parseColor("#13261F") to Ui.OK
+            domain == "climate" -> Color.parseColor("#3A2116") to Color.parseColor("#FF9F6B")
+            on -> Ui.SUN to Color.parseColor("#2A1B00")
+            else -> Ui.SURFACE2 to Ui.DIM
+        }
+        val badge = FrameLayout(this).apply {
+            background = Ui.round(bg, dp(22).toFloat())
+            addView(Ui.icon(this@HubActivity, Ui.tileIcon(t.optString("entity_id"), t.optString("name")), 20, fg),
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        }
+        box.addView(badge, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        words.addView(tv(t.optString("name"), 15f, Ui.TEXT, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        words.addView(tv(t.optString("detail").ifBlank { t.optString("state") }, 13f, if (on) Ui.ACCENT_SOFT else Ui.DIM).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) })
+        box.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (t.optBoolean("switchable")) {
+            box.isClickable = true
+            box.setOnClickListener {
+                box.alpha = 0.5f
+                lifecycleScope.launch {
+                    val r = withContext(Dispatchers.IO) {
+                        try { ServerApi(this@HubActivity).homeSwitch(t.optString("entity_id")) }
+                        catch (e: Exception) { JSONObject().put("ok", false).put("error", e.message) }
+                    }
+                    box.alpha = 1f
+                    if (r.optBoolean("ok")) { ui.removeCallbacks(refresh); refresh.run() }
+                    else Toast.makeText(this@HubActivity, r.optString("error", "Didn't work"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        return box
+    }
+
+    // ── camera stills on the hub (tap = live) ────────────────────────────────
+    private fun loadCameras() {
+        lifecycleScope.launch {
+            val api = ServerApi(this@HubActivity)
+            val (names, view) = withContext(Dispatchers.IO) {
+                val st = try { api.cameraStatus() } catch (_: Exception) { null }
+                val cams = st?.optJSONArray("cameras") ?: JSONArray()
+                val n = (0 until cams.length()).map { cams.getJSONObject(it).optString("name") }
+                val v = if (n.isNotEmpty()) try { api.cameraView("all") } catch (_: Exception) { null } else null
+                n to v
+            }
+            camGrid.removeAllViews(); camImages.clear()
+            camPath = view?.optString("path")
+            names.take(2).forEachIndexed { i, name ->
+                val tileView = FrameLayout(this@HubActivity).apply {
+                    background = Ui.round(Color.parseColor("#15131D"), dp(20).toFloat(), Ui.LINE, dp(1))
+                    clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                    contentDescription = "$name camera — tap for live view"
+                    isClickable = true
+                    setOnClickListener { openCamera(name) }
+                }
+                val img = ImageView(this@HubActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                tileView.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                tileView.addView(Ui.chip(this@HubActivity, name, Color.parseColor("#FF6B81")).apply {
+                    background = Ui.round(Color.parseColor("#AA000000"), dp(13).toFloat())
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(12), 0, 0, dp(12)) })
+                camImages += img
+                camGrid.addView(tileView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(12) })
+            }
+            ui.removeCallbacks(camTick)
+            if (camImages.isNotEmpty()) camTick.run()
+        }
+    }
+
+    private val camTick = object : Runnable {
+        override fun run() {
+            val path = camPath ?: return
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+            if (night.visibility == View.VISIBLE) { ui.postDelayed(this, 10_000); return }   // no stills at night
+            val base = ServerApi(this@HubActivity).base
+            camImages.forEachIndexed { i, iv ->
+                lifecycleScope.launch {
+                    val bmp = withContext(Dispatchers.IO) {
+                        try {
+                            ServerApi.HTTP.newCall(okhttp3.Request.Builder().url("$base$path/snap/$i").build()).execute().use { r ->
+                                if (r.isSuccessful) r.body?.bytes()?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } else null
+                            }
+                        } catch (_: Exception) { null }
+                    }
+                    if (bmp != null) iv.setImageBitmap(bmp)
+                    else if (i == 0) { camPath = null; loadCameras(); return@launch }      // link expired → fresh one
+                }
+            }
+            ui.postDelayed(this, 4_000)
+        }
+    }
+
+    private fun openCamera(name: String) {
+        lifecycleScope.launch {
+            val v = withContext(Dispatchers.IO) { try { ServerApi(this@HubActivity).cameraView(name) } catch (_: Exception) { null } }
+            if (v != null) startActivity(CameraFeedActivity.intent(this@HubActivity, v.getString("path"), name))
+        }
+    }
+
+    private fun openCameras() {
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                try { ServerApi(this@HubActivity).cameraView("all") }
+                catch (e: Exception) { org.json.JSONObject().put("error", e.message ?: "Couldn't reach Ghost Server") }
+            }
+            if (r.has("path")) startActivity(CameraFeedActivity.intent(this@HubActivity, r.getString("path"), r.optString("title", "Cameras")))
+            else Toast.makeText(this@HubActivity, r.optString("error").replace("Ghost Server error 404: ", ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ── voice & events ───────────────────────────────────────────────────────
+    private fun toggleTalk() {
+        awakeUntil = System.currentTimeMillis() + 60_000
+        if (LiveSession.current != null) GhostService.stopTalking(this)
+        else if (granted(Manifest.permission.RECORD_AUDIO)) GhostService.talk(this)
+        else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun openConsole(camera: Boolean = false, settings: Boolean = false) {
+        startActivity(Intent(this, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_CONSOLE, true)
+            .putExtra(MainActivity.EXTRA_SETTINGS, settings)
+            .putExtra("camera", camera))
+    }
+
+    private fun setVoice(s: String) {
+        orb.state = s
+        status.text = when (s) {
+            "connecting" -> "Connecting…"
+            "listening" -> "Listening…"
+            "thinking" -> "Thinking…"
+            "speaking" -> "Speaking — talk over me any time"
+            else -> if (wakeListening) (if (Prefs.bareGhost(this)) "Say “Ghost” — or tap me" else "Say “Hey Ghost” — or tap me")
+                    else "Tap to talk"
+        }
+        if (s != "idle") { awakeUntil = System.currentTimeMillis() + 60_000; applyNight() }
+    }
+
+    private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {
+        linkDot.text = if (up) "● Home" else "○ Offline"
+        linkDot.setTextColor(if (up) Ui.OK else Ui.DIM)
+    }
+
+    private fun showBanner(text: String) {
+        banner.text = text
+        banner.visibility = View.VISIBLE
+        awakeUntil = System.currentTimeMillis() + 90_000
+        applyNight()
+        ui.removeCallbacks(hideBanner)
+        ui.postDelayed(hideBanner, 45_000)
+    }
+    private val hideBanner = Runnable { banner.visibility = View.GONE; applyNight() }
+
+    private fun onBus(e: Bus.Event) {
+        when (e) {
+            is Bus.Event.Link -> refreshLink(e.up)
+            is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = System.currentTimeMillis(); stopPhotos() } }
+            is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
+            is Bus.Event.Level -> orb.level = e.value
+            is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE }
+            is Bus.Event.Said -> lastSaid.text = e.text
+            is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
+            is Bus.Event.Quiet -> refreshQuiet()
+            is Bus.Event.Timers -> drawTimers()
+            is Bus.Event.TimerRing -> showRing(e.timer, e.text)
+            is Bus.Event.TimerStopped -> if (House.ringing == null) hideRing()
+            is Bus.Event.Lists -> drawLists()
+            is Bus.Event.Notes -> drawNotes()
+            is Bus.Event.Camera -> if (e.on) startActivity(Intent(this, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", e.front))
+            is Bus.Event.Status -> { lastSaid.text = e.text; if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }
+            is Bus.Event.Log -> {}
+        }
+    }
+
+    // ── household: timers, notes, shopping ───────────────────────────────────
+    private fun headingWithAdd(s: String, icon: Int, what: String, onAdd: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(heading(s, icon), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Ui.iconButton(this@HubActivity, R.drawable.ic_plus, what, 36, Ui.SURFACE2, Ui.TEXT2) { onAdd() },
+            LinearLayout.LayoutParams(dp(36), dp(36)))
+    }
+
+    private fun bigButton(text: String, bg: Int, fg: Int, onTap: () -> Unit) =
+        Ui.text(this, text, 22f, fg, Ui.MEDIUM).apply {
+            gravity = Gravity.CENTER; minWidth = dp(150)
+            background = Ui.round(bg, dp(30).toFloat())
+            setPadding(dp(28), dp(16), dp(28), dp(16))
+            isClickable = true; setOnClickListener { onTap() }
+        }
+
+    private fun drawHousehold() { drawTimers(); drawNotes(); drawLists() }
+
+    private fun drawTimers() {
+        if (!::timerRow.isInitialized) return
+        timerRow.removeAllViews()
+        val items = House.timers
+        for (i in 0 until items.length()) {
+            val t = items.getJSONObject(i)
+            val ringing = t.optString("status") == "ringing"
+            val name = t.optString("label").ifBlank { if (t.optString("kind") == "alarm") "Alarm" else "Timer" }
+            val value = when {
+                ringing -> "ringing"
+                t.optString("kind") == "alarm" -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date((t.optDouble("ends_at") * 1000).toLong()))
+                else -> House.clock(House.remaining(t))
+            }
+            timerRow.addView(timerChip("$name  $value", ringing) { timerMenu(t) }, chipLp())
+        }
+        timerRow.addView(timerChip("+ Timer", false, quiet = true) { askTimer() }, chipLp())
+    }
+
+    private fun chipLp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)).apply { rightMargin = dp(8) }
+
+    private fun timerChip(text: String, ringing: Boolean, quiet: Boolean = false, onTap: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        background = Ui.round(if (ringing) Color.parseColor("#3A1420") else if (quiet) Ui.SURFACE else Ui.ON_BG,
+            dp(23).toFloat(), if (ringing) Color.parseColor("#FF6B81") else Ui.LINE, dp(1))
+        setPadding(dp(14), 0, dp(16), 0)
+        addView(Ui.icon(this@HubActivity, R.drawable.ic_timer, 18, if (ringing) Color.parseColor("#FF6B81") else Ui.ACCENT_SOFT))
+        addView(tv(text, 16f, if (quiet) Ui.DIM else Ui.TEXT).apply { setPadding(dp(8), 0, 0, 0); maxLines = 1 })
+        isClickable = true; setOnClickListener { onTap() }
+    }
+
+    /** Counts the timer chips down every second while any timer is running. */
+    private val timerTick = object : Runnable {
+        override fun run() {
+            if (House.timers.length() > 0) drawTimers()
+            ui.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun askTimer() {
+        val mins = listOf(1, 3, 5, 10, 15, 20, 30, 45, 60)
+        android.app.AlertDialog.Builder(this).setTitle("Start a timer")
+            .setItems(mins.map { if (it < 60) "$it minutes" else "1 hour" }.toTypedArray()) { _, i ->
+                lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).setTimer(mins[i] * 60) } catch (_: Exception) { } }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun timerMenu(t: JSONObject) {
+        val id = t.optString("id")
+        val alarm = t.optString("kind") == "alarm"
+        val opts = if (alarm) arrayOf("Turn this alarm off", "Skip just this time") else arrayOf("Stop", "Add 1 minute", "Add 5 minutes")
+        android.app.AlertDialog.Builder(this).setTitle(t.optString("label").ifBlank { if (alarm) "Alarm" else "Timer" })
+            .setItems(opts) { _, i ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val api = ServerApi(this@HubActivity)
+                    try {
+                        when {
+                            alarm && i == 0 -> api.timerAction(id, "cancel")
+                            alarm -> api.timerAction(id, "stop")
+                            i == 0 -> api.timerAction(id, "stop")
+                            else -> api.timerAction(id, "add", if (i == 1) 60 else 300)
+                        }
+                    } catch (_: Exception) { }
+                }
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showRing(t: JSONObject, text: String) {
+        stopPhotos()
+        ringText.text = text.ifBlank {
+            val label = t.optString("label")
+            if (label.isBlank()) "Time's up" else "${label.replaceFirstChar { it.uppercase() }} — time's up"
+        }
+        ringCard.visibility = View.VISIBLE
+        ringCard.tag = t.optString("id")
+        awakeUntil = System.currentTimeMillis() + 120_000
+        applyNight()
+    }
+
+    private fun hideRing() { ringCard.visibility = View.GONE; applyNight() }
+
+    private fun stopRinging() {
+        val id = ringCard.tag as? String ?: return
+        Ringer.stop(); hideRing()
+        lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).timerAction(id, "stop") } catch (_: Exception) { } }
+    }
+
+    private fun ringAddTime(seconds: Int) {
+        val id = ringCard.tag as? String ?: return
+        Ringer.stop(); hideRing()
+        lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).timerAction(id, "add", seconds) } catch (_: Exception) { } }
+    }
+
+    private fun drawLists() {
+        if (!::listBox.isInitialized) return
+        listBox.removeAllViews()
+        val shop = House.lists.optJSONArray("shopping") ?: JSONArray()
+        val todo = House.lists.optJSONArray("to do") ?: JSONArray()
+        fun open(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optInt("done") == 0 }
+        val s = open(shop); val t = open(todo)
+        House.tonight().takeIf { it.isNotEmpty() }?.let { dinner ->
+            listBox.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = Ui.round(Ui.ON_BG, dp(14).toFloat())
+                addView(tv("Tonight", 13f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(0, 0, dp(12), 0) })
+                addView(tv(dinner, 18f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                contentDescription = "Dinner tonight: $dinner"
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6) })
+        }
+        if (s.isEmpty()) listBox.addView(tv("Nothing to buy. Try “add milk to the shopping list”.", 15f, Ui.DIM).apply { setPadding(0, dp(8), 0, 0) })
+        s.take(8).forEach { listBox.addView(itemRow(it)) }
+        if (s.size > 8) listBox.addView(tv("+ ${s.size - 8} more", 13f, Ui.DIM).apply { setPadding(dp(38), dp(6), 0, 0) })
+        if (t.isNotEmpty()) {
+            listBox.addView(tv("To do", 13f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(0, dp(12), 0, 0) })
+            t.take(5).forEach { listBox.addView(itemRow(it)) }
+        }
+    }
+
+    private fun itemRow(item: JSONObject) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dp(8), 0, 0)
+        val box = FrameLayout(this@HubActivity).apply { background = Ui.round(Color.TRANSPARENT, dp(13).toFloat(), Ui.ACCENT_SOFT, dp(2)) }
+        addView(box, LinearLayout.LayoutParams(dp(26), dp(26)))
+        addView(tv(item.optString("text"), 18f).apply { setPadding(dp(12), 0, 0, 0); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        contentDescription = "${item.optString("text")}, tap to tick off"
+        isClickable = true
+        setOnClickListener {
+            box.background = Ui.round(Ui.ACCENT_SOFT, dp(13).toFloat())
+            box.addView(Ui.icon(this@HubActivity, R.drawable.ic_check, 18, Ui.BG), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+            alpha = 0.5f
+            lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).listItem(item.optInt("id"), true) } catch (_: Exception) { } }
+        }
+    }
+
+    private fun askListItem() {
+        val input = android.widget.EditText(this).apply { hint = "Milk, bread, eggs"; setSingleLine() }
+        android.app.AlertDialog.Builder(this).setTitle("Add to the shopping list").setView(input)
+            .setPositiveButton("Add") { _, _ ->
+                val text = input.text.toString().trim()
+                if (text.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
+                    try { ServerApi(this@HubActivity).addToList("shopping", text) } catch (_: Exception) { }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun drawNotes() {
+        if (!::notesBox.isInitialized) return
+        notesBox.removeAllViews()
+        val who = person?.lowercase()?.substringBefore(' ')
+        val all = (0 until House.notes.length()).map { House.notes.getJSONObject(it) }
+        val shown = all.filter { n ->
+            val to = n.optString("to_name").lowercase()
+            to.isBlank() || who == null || to.substringBefore(' ') == who
+        }.sortedByDescending { n -> if (who != null && n.optString("to_name").lowercase().startsWith(who)) 1 else 0 }
+        if (shown.isEmpty()) {
+            notesBox.addView(tv("No notes. Try “leave a note for everyone: pizza night Friday”.", 15f, Ui.DIM).apply { setPadding(0, dp(8), 0, 0) })
+            return
+        }
+        shown.take(4).forEach { n ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = Ui.round(Ui.SURFACE2, dp(16).toFloat()); setPadding(dp(14), dp(10), dp(8), dp(10))
+            }
+            val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val meta = listOfNotNull(n.optString("from_name").takeIf { it.isNotBlank() }?.let { "From $it" },
+                n.optString("to_name").takeIf { it.isNotBlank() }?.let { "for $it" } ?: "for everyone").joinToString(" · ")
+            words.addView(tv(meta, 12f, Ui.ACCENT_SOFT))
+            words.addView(tv(n.optString("text"), 17f).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) })
+            row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Ui.iconButton(this, R.drawable.ic_check, "Mark as read", 40, Ui.SURFACE, Ui.TEXT2) {
+                row.alpha = 0.4f
+                lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).noteDone(n.optInt("id")) } catch (_: Exception) { } }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            notesBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        }
+        if (shown.size > 4) notesBox.addView(tv("+ ${shown.size - 4} more — ask Ghost to read them", 13f, Ui.DIM).apply { setPadding(0, dp(6), 0, 0) })
+    }
+
+    private fun askNote() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val to = android.widget.EditText(this).apply { hint = "For (a name, or leave empty for everyone)"; setSingleLine() }
+        val text = android.widget.EditText(this).apply { hint = "The note" }
+        box.addView(to); box.addView(text)
+        android.app.AlertDialog.Builder(this).setTitle("Leave a note").setView(box)
+            .setPositiveButton("Leave it") { _, _ ->
+                val t = text.text.toString().trim()
+                if (t.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
+                    try { ServerApi(this@HubActivity).addNote(t, to.text.toString().trim(), person ?: "") } catch (_: Exception) { }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    // ── presence & Visual ID ─────────────────────────────────────────────────
+    private fun startPresence() {
+        if (presence != null || !HubPrefs.presence(this) || !granted(Manifest.permission.CAMERA)) return
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) }).also {
+            it.recognise = facesOn && HubPrefs.recognise(this)
+            it.start { msg -> lastSaid.text = msg }
+        }
+    }
+
+    private fun someoneArrived() {
+        lastActivity = System.currentTimeMillis()
+        stopPhotos()
+        awakeUntil = System.currentTimeMillis() + 60_000
+        applyNight()
+    }
+
+    /** Runs on the camera's worker thread. */
+    private fun identify(jpeg: ByteArray) {
+        val r = try { ServerApi(this).identify(jpeg) } catch (_: Exception) { return }
+        if (r.optBoolean("disabled")) { facesOn = false; presence?.recognise = false; return }
+        val who = r.optString("for").takeIf { it.isNotBlank() } ?: return
+        ui.post {
+            val changed = !who.equals(person, ignoreCase = true)
+            person = who
+            personUntil = System.currentTimeMillis() + 5 * 60_000
+            personAgenda = r.optJSONArray("agenda") ?: JSONArray()
+            val mine = (r.optJSONArray("notes") ?: JSONArray()).let { a ->
+                (0 until a.length()).count { a.getJSONObject(it).optString("to_name").isNotBlank() }
+            }
+            val greet = r.optString("greet")
+            greetLbl.text = (greet.ifBlank { "Hi ${who.substringBefore(' ')}" }) +
+                    if (mine > 0) "  ·  $mine note${if (mine == 1) "" else "s"} for you" else ""
+            greetLbl.visibility = View.VISIBLE
+            if (changed) { drawNotes(); HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } } }
+            if (greet.isNotBlank() && HubPrefs.sayHello(this) && LiveSession.current == null && !isNight())
+                speak(greet + if (mine > 0) ". You've got $mine note${if (mine == 1) "" else "s"}." else ".")
+        }
+    }
+
+    private fun forgetPerson() {
+        person = null; personAgenda = JSONArray()
+        greetLbl.visibility = View.GONE
+        drawNotes()
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
+    }
+
+    private fun speak(text: String) {
+        val t = tts
+        if (t != null) { t.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "greet"); return }
+        tts = android.speech.tts.TextToSpeech(this) { ok ->
+            if (ok == android.speech.tts.TextToSpeech.SUCCESS) tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "greet")
+        }
+    }
+
+    // ── photo frame ──────────────────────────────────────────────────────────
+    private fun maybePhotos() {
+        if (photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
+        val idle = System.currentTimeMillis() - lastActivity > photoAfterMin * 60_000L
+        if (idle && !isNight() && LiveSession.current == null && banner.visibility != View.VISIBLE &&
+            ringCard.visibility != View.VISIBLE) startPhotos()
+    }
+
+    private fun startPhotos() {
+        lifecycleScope.launch {
+            if (photoIds.length() == 0 || System.currentTimeMillis() - photoIdsAt > 30 * 60_000L) {
+                val r = withContext(Dispatchers.IO) { try { ServerApi(this@HubActivity).photos() } catch (_: Exception) { null } }
+                photoIds = r?.optJSONArray("photos") ?: JSONArray()
+                photoIdsAt = System.currentTimeMillis()
+            }
+            if (photoIds.length() == 0) return@launch      // no photo folder set up: stay on the hub
+            photoLayer.visibility = View.VISIBLE
+            ui.removeCallbacks(photoTick)
+            photoTick.run()
+        }
+    }
+
+    private fun stopPhotos() {
+        if (!::photoLayer.isInitialized) return
+        ui.removeCallbacks(photoTick)
+        if (photoLayer.visibility == View.VISIBLE) {
+            photoLayer.visibility = View.GONE
+            lastActivity = System.currentTimeMillis()
+        }
+    }
+
+    private val photoTick = object : Runnable {
+        override fun run() {
+            if (photoLayer.visibility != View.VISIBLE || photoIds.length() == 0) return
+            val n = photoIds.optInt(photoIndex % photoIds.length()); photoIndex++
+            val width = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    try {
+                        ServerApi.HTTP.newCall(okhttp3.Request.Builder().url(ServerApi(this@HubActivity).photoUrl(n, width)).build())
+                            .execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } else null }
+                    } catch (_: Exception) { null }
+                }
+                if (bmp != null && photoLayer.visibility == View.VISIBLE) {
+                    val (show, hide) = if (photoShowingA) photoB to photoA else photoA to photoB
+                    show.setImageBitmap(bmp)
+                    show.animate().alpha(1f).setDuration(1200).start()
+                    hide.animate().alpha(0f).setDuration(1200).start()
+                    photoShowingA = !photoShowingA
+                }
+            }
+            ui.postDelayed(this, 20_000)
+        }
+    }
+}

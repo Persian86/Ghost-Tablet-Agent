@@ -1,0 +1,101 @@
+package com.adam.ghosttablet
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+/**
+ * Full-screen live security camera view. Ghost Server hands out a short-lived
+ * link (/cam/<token>); this page streams the camera(s) from the server — no
+ * camera passwords or Home Assistant token ever reach this device.
+ * Tap a camera in the grid to see just that one; ✕ or Back closes it.
+ * Closes itself after 10 minutes so a forgotten feed doesn't stream all night.
+ */
+class CameraFeedActivity : AppCompatActivity() {
+    private lateinit var web: WebView
+    private val ui = Handler(Looper.getMainLooper())
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true            // the page reconnects dropped feeds and handles taps
+            settings.mediaPlaybackRequiresUserGesture = false
+            setBackgroundColor(Color.BLACK)
+            webViewClient = object : WebViewClient() {
+                // Ghost Server's own HTTPS certificate: accept it only if it's the pinned one (Tls.kt)
+                override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler,
+                                                error: android.net.http.SslError) {
+                    val x = if (Build.VERSION.SDK_INT >= 29) error.certificate.x509Certificate else null
+                    if (x != null && Tls.on() && Tls.sha256(x) == Tls.pin) handler.proceed() else handler.cancel()
+                }
+            }
+        }
+        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val d = resources.displayMetrics.density
+        root.addView(TextView(this).apply {
+            text = "✕"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#99000000")) }
+            setOnClickListener { finish() }
+        }, FrameLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt(), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, (20 * d).toInt(), (20 * d).toInt())
+        })
+        setContentView(root)
+        load(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        load(intent)
+    }
+
+    private fun load(i: Intent) {
+        val path = i.getStringExtra(EXTRA_PATH) ?: return finish()
+        title = i.getStringExtra(EXTRA_TITLE) ?: "Cameras"
+        web.loadUrl(Prefs.server(this).trimEnd('/') + path)
+        ui.removeCallbacksAndMessages(null)
+        ui.postDelayed({ finish() }, 10 * 60_000L)
+    }
+
+    override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
+        web.loadUrl("about:blank")                      // stop the streams straight away
+        web.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_PATH = "path"
+        const val EXTRA_TITLE = "title"
+
+        fun intent(ctx: Context, path: String, title: String): Intent =
+            Intent(ctx, CameraFeedActivity::class.java)
+                .putExtra(EXTRA_PATH, path).putExtra(EXTRA_TITLE, title)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+}

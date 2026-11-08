@@ -1,0 +1,455 @@
+package com.adam.ghosttablet
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.util.Base64
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.math.sqrt
+
+/**
+ * One Gemini Live voice conversation, straight from the phone to Google.
+ *
+ *   1. GET /api/v1/session from Ghost Server → system instruction (who Ghost
+ *      is, the household's memory and rules, the other devices), the server
+ *      tools, and a single-use Gemini token. The Gemini key never touches the phone.
+ *   2. Open the Live WebSocket with that token; tools = server tools + this
+ *      phone's capabilities.
+ *   3. Stream the mic (16 kHz PCM) up, play Ghost's voice (24 kHz PCM) back.
+ *   4. Tool calls: this phone's own → run here; anything else → Ghost Server.
+ *   5. Each finished exchange is posted to the server so other devices can
+ *      pick up the thread.
+ *
+ * Ends when stop() is called, when the user says goodbye (the stop_listening
+ * tool), or after idleMs with nobody speaking.
+ */
+class LiveSession(
+    private val ctx: Context,
+    private val api: ServerApi,
+    private val caps: Capabilities,
+    private val idleMs: Long = IDLE_MS,
+    private val onEnded: () -> Unit,
+) {
+    companion object {
+        @Volatile var current: LiveSession? = null
+            private set
+        private const val IN_RATE = 16_000
+        private const val OUT_RATE = 24_000
+        private const val IDLE_MS = 90_000L
+        private const val STOP_TOOL = "stop_listening"
+        private const val HOST = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage"
+    }
+
+    private var ws: WebSocket? = null
+    private var recorder: AudioRecord? = null
+    private var track: AudioTrack? = null
+    private var aec: AcousticEchoCanceler? = null
+    private var ns: NoiseSuppressor? = null
+    private val playQ = LinkedBlockingQueue<ByteArray>()
+    private val jobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
+    private var ownTools = setOf<String>()
+    @Volatile private var ready = false
+    @Volatile private var ended = false
+    @Volatile private var lastActivity = System.currentTimeMillis()
+    @Volatile private var speakingUntil = 0L
+    private val heard = StringBuilder()
+    private val said = StringBuilder()
+    private var savedMode = AudioManager.MODE_NORMAL
+    private var savedSpeaker = false
+
+    fun start(scope: CoroutineScope) {
+        current = this
+        lastActivity = System.currentTimeMillis()
+        Bus.post(Bus.Event.Voice("connecting"))
+        jobs += scope.launch {
+            try {
+                val s = try {
+                    api.session(quick = GhostService.instance?.linkUp != true)
+                } catch (e: GhostServerException) {
+                    if (e.unauthorized) throw e
+                    null
+                } catch (e: Exception) {
+                    null                                   // can't reach the server
+                }
+                if (s != null) Offline.saveFromSession(ctx, s)
+                val g = s?.optJSONObject("gemini")
+                if (s != null && g != null && !g.has("error")) {
+                    connect(s, g, scope)
+                } else if (Offline.available(ctx)) {
+                    away = true
+                    Bus.post(Bus.Event.Status(
+                        if (s == null) "Can't reach Ghost Server, so Ghost is running on the phone (away mode)."
+                        else "Server voice isn't working (${g?.optString("error")}), so Ghost is using away mode."))
+                    connect(awaySession(), awayGemini(), scope)
+                } else {
+                    throw GhostServerException(g?.optString("error")?.takeIf { it.isNotEmpty() }
+                        ?: ("Can't reach Ghost Server. To use Ghost away from home, turn on Away mode on the " +
+                            "server admin page while you're home, or paste a Gemini key in ⚙."))
+                }
+            } catch (e: Exception) {
+                Bus.post(Bus.Event.Status(e.message ?: "Couldn't start talking"))
+                stop()
+            }
+        }
+    }
+
+    // ── away mode: straight to Gemini with the phone's copy of the key ─────────
+    @Volatile private var away = false
+
+    /** Something for Ghost to say as soon as it's connected (car briefing, morning briefing…). */
+    @Volatile var firstPrompt: String? = null
+
+    private fun awaySession(): JSONObject = JSONObject()
+        .put("system_instruction", Offline.instruction(ctx))
+        .put("server_tools", JSONArray().put(Offline.rememberDeclaration()))
+
+    private fun awayGemini(): JSONObject = JSONObject()
+        .put("api_key", Offline.key(ctx))
+        .put("model", Offline.liveModel(ctx))
+        .put("voice", Offline.voice(ctx))
+        .put("api_version", "v1alpha")      // same API version as the (working) home path
+
+    // ── connect & set up ─────────────────────────────────────────────────────
+    private fun connect(s: JSONObject, g: JSONObject, scope: CoroutineScope) {
+        val version = g.optString("api_version", "v1alpha")
+        val token = g.optString("token")
+        val req = if (token.isNotEmpty()) {
+            Request.Builder()
+                .url("$HOST.$version.GenerativeService.BidiGenerateContentConstrained")
+                .header("Authorization", "Token $token").build()
+        } else {
+            Request.Builder()
+                .url("$HOST.$version.GenerativeService.BidiGenerateContent?key=" + g.getString("api_key")).build()
+        }
+
+        val own = caps.declarations()
+        ownTools = (0 until own.length()).map { own.getJSONObject(it).getString("name") }.toSet()
+        val decls = JSONArray()
+        val server = s.optJSONArray("server_tools") ?: JSONArray()
+        for (i in 0 until server.length()) decls.put(server.get(i))
+        for (i in 0 until own.length()) decls.put(own.get(i))
+        decls.put(JSONObject().put("name", STOP_TOOL).put("description",
+            "End this voice conversation and go back to waiting for 'Hey Ghost'. Call it when the user says " +
+                    "goodbye, thanks that's all, never mind, stop listening, or otherwise signals they're done. " +
+                    "Say a very short sign-off first."))
+
+        var model = g.optString("model", "gemini-3.1-flash-live-preview")
+        if (!model.startsWith("models/")) model = "models/$model"
+        val instruction = s.optString("system_instruction") +
+                "\n\n[THIS DEVICE]\nYou are talking through the user's Android phone. Tools that are not server tools " +
+                "act on THIS phone. Keep answers short — the user is usually on the move, often hands-free. " +
+                "When they're done, call $STOP_TOOL. If they want you to see something, call look(on=true); " +
+                "camera pictures then arrive about once a second — describe what you actually see, and say so if it's unclear."
+        val setup = JSONObject().put("setup", JSONObject()
+            .put("model", model)
+            .put("generationConfig", JSONObject()
+                .put("responseModalities", JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject()
+                    .put("prebuiltVoiceConfig", JSONObject().put("voiceName", g.optString("voice", "Fenrir"))))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction))))
+            .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls)).also {
+                if (away && useSearch) it.put(JSONObject().put("googleSearch", JSONObject()))   // stands in for the server's web tools
+            })
+            .put("inputAudioTranscription", JSONObject())
+            .put("outputAudioTranscription", JSONObject()))
+
+        val attempt = ++attempts
+        ws = ServerApi.HTTP.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send(setup.toString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) = safely(text, scope)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = safely(bytes.utf8(), scope)
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (attempt != attempts) return
+                val http = response?.let { r ->
+                    val body = try { r.body?.string()?.take(200) } catch (_: Exception) { null }
+                    " (HTTP ${r.code}${if (body.isNullOrBlank()) "" else ": $body"})"
+                } ?: ""
+                dropped("${t.message ?: t.javaClass.simpleName}$http", s, g, scope)
+            }
+
+            // Gemini closes the socket itself when it rejects the setup — that arrives
+            // here, with the reason. (Without this the session sat on "Connecting…".)
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                if (attempt != attempts) return
+                if (code == 1000 && setupDone) stop() else dropped("closed ($code) $reason".trim(), s, g, scope)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (attempt != attempts) return
+                if (code == 1000 && setupDone) stop() else dropped("closed ($code) $reason".trim(), s, g, scope)
+            }
+        })
+        // If Gemini never says it's ready, don't sit on "Connecting…" forever.
+        jobs += scope.launch {
+            delay(15_000)
+            if (!setupDone && !ended && attempt == attempts) dropped("Gemini didn't answer within 15 s", s, g, scope)
+        }
+    }
+
+    @Volatile private var attempts = 0
+    @Volatile private var setupDone = false
+    @Volatile private var useSearch = !Offline.searchBlocked(ctx)
+
+    /** The connection failed or was refused. Away mode retries once without Google Search, then gives up with the reason. */
+    @Synchronized
+    private fun dropped(why: String, s: JSONObject, g: JSONObject, scope: CoroutineScope) {
+        if (ended) return
+        val quota = "quota" in why.lowercase() || "exhausted" in why.lowercase()
+        if (!setupDone && away && useSearch) {
+            // Free Gemini keys get no Google Search allowance with the newer Live models; Gemini
+            // reports that as "exceeded your current quota". Retry without search and remember.
+            useSearch = false
+            if (quota) Offline.setSearchBlocked(ctx, true)
+            Bus.post(Bus.Event.Log("voice: Gemini refused web search on this key — continuing without it"))
+            try { ws?.cancel() } catch (_: Exception) { }
+            connect(s, g, scope)
+            return
+        }
+        if (quota) {
+            Bus.post(Bus.Event.Status("Gemini says this key is out of quota — " +
+                    (if (away) "away mode is using ${Offline.keySource(ctx)}. " else "") +
+                    "Check billing / limits for that key in Google AI Studio (aistudio.google.com)."))
+            stop()
+            return
+        }
+        val where = if (away) "Away mode voice" else "Voice"
+        Bus.post(Bus.Event.Status(if (setupDone) "$where connection dropped: $why" else "$where couldn't connect to Gemini: $why"))
+        stop()
+    }
+
+    // ── messages from Gemini ─────────────────────────────────────────────────
+    private fun safely(raw: String, scope: CoroutineScope) {
+        try { onServer(JSONObject(raw), scope) }
+        catch (e: Exception) { Bus.post(Bus.Event.Log("voice: skipped a message (${e.javaClass.simpleName})")) }
+    }
+
+    private fun onServer(m: JSONObject, scope: CoroutineScope) {
+        if (m.has("setupComplete")) {
+            setupDone = true
+            ready = true
+            firstPrompt?.let { firstPrompt = null; injectText(it) }
+            startAudio(scope)
+            Bus.post(Bus.Event.Voice("listening"))
+            return
+        }
+        m.optJSONObject("serverContent")?.let { sc ->
+            sc.optJSONObject("inputTranscription")?.optString("text")?.let {
+                if (it.isNotBlank()) { heard.append(it); lastActivity = System.currentTimeMillis() }
+            }
+            sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotBlank()) said.append(it) }
+            sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
+                for (i in 0 until parts.length()) {
+                    val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
+                    val pcm = Base64.decode(data, Base64.DEFAULT)
+                    playQ.offer(pcm)
+                    lastActivity = System.currentTimeMillis()
+                    Bus.post(Bus.Event.Voice("speaking"))
+                }
+            }
+            if (sc.optBoolean("interrupted")) {
+                playQ.clear()
+                track?.pause(); track?.flush(); track?.play()
+            }
+            if (sc.optBoolean("turnComplete")) finishTurn(scope)
+        }
+        m.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
+            Bus.post(Bus.Event.Voice("thinking"))
+            jobs += scope.launch { answerTools(calls) }
+        }
+        if (m.has("goAway")) Bus.post(Bus.Event.Status("Voice session ending soon — tap again if it drops."))
+    }
+
+    private suspend fun answerTools(calls: JSONArray) {
+        val responses = JSONArray()
+        for (i in 0 until calls.length()) {
+            val fc = calls.getJSONObject(i)
+            val name = fc.optString("name")
+            val args = fc.optJSONObject("args") ?: JSONObject()
+            if (name == STOP_TOOL) {
+                responses.put(JSONObject().put("id", fc.optString("id")).put("name", name)
+                    .put("response", JSONObject().put("result", "ok")))
+                ws?.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
+                hangUpAfterSpeaking()
+                return
+            }
+            val result = when {
+                name in ownTools -> caps.run(name, args)
+                away && name == Offline.REMEMBER_TOOL -> Offline.remember(ctx, args.optString("fact"), args.optString("section"))
+                away -> "That needs the home server, which this phone can't reach right now."
+                else -> api.callTool(name, args)
+            }
+            Bus.post(Bus.Event.Log("⚙ $name → ${result.take(140)}"))
+            responses.put(JSONObject().put("id", fc.optString("id")).put("name", name)
+                .put("response", JSONObject().put("result", result)))
+        }
+        lastActivity = System.currentTimeMillis()
+        ws?.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
+    }
+
+    /** Let the sign-off finish playing, then end. */
+    private suspend fun hangUpAfterSpeaking() {
+        delay(1_200)
+        val deadline = System.currentTimeMillis() + 6_000
+        while ((playQ.isNotEmpty() || System.currentTimeMillis() < speakingUntil) && System.currentTimeMillis() < deadline) delay(200)
+        delay(500)
+        stop()
+    }
+
+    private fun finishTurn(scope: CoroutineScope) {
+        val u = heard.toString().trim()
+        val a = said.toString().trim()
+        heard.setLength(0); said.setLength(0)
+        if (u.isNotEmpty()) Bus.post(Bus.Event.Heard(u))
+        if (a.isNotEmpty()) Bus.post(Bus.Event.Said(a))
+        if (u.isNotEmpty() || a.isNotEmpty()) jobs += scope.launch { log(u, a) }
+        Bus.post(Bus.Event.Voice("listening"))
+    }
+
+    private fun log(u: String, a: String) {
+        if (away) Offline.logTurns(ctx, u, a) else api.logTurns(u, a)
+    }
+
+    /** A camera frame (JPEG) for Gemini to see. Sent ~1 per second while Ghost's camera is on. */
+    fun sendFrame(jpeg: ByteArray) {
+        if (!ready) return
+        val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+        ws?.send("{\"realtimeInput\":{\"video\":{\"data\":\"$b64\",\"mimeType\":\"image/jpeg\"}}}")
+        lastActivity = System.currentTimeMillis()
+    }
+
+    /** Messages from the server ("dinner's ready") are fed in as a user turn. */
+    fun injectText(text: String) {
+        if (!ready) return
+        ws?.send(JSONObject().put("clientContent", JSONObject()
+            .put("turns", JSONArray().put(JSONObject().put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("turnComplete", true)).toString())
+    }
+
+    // ── audio ────────────────────────────────────────────────────────────────
+    @SuppressLint("MissingPermission")   // checked by MainActivity before talking starts
+    private fun startAudio(scope: CoroutineScope) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        savedMode = am.mode
+        @Suppress("DEPRECATION")
+        savedSpeaker = am.isSpeakerphoneOn
+        // Communication mode turns on the phone's own echo cancellation, so Ghost
+        // doesn't hear itself through the speaker and interrupt its own answers.
+        am.mode = AudioManager.MODE_IN_COMMUNICATION
+        @Suppress("DEPRECATION")
+        am.isSpeakerphoneOn = true
+
+        val inMin = AudioRecord.getMinBufferSize(IN_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, IN_RATE,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inMin, 3200) * 2)
+        recorder = rec
+        if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(rec.audioSessionId)?.also { it.enabled = true }
+        if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(rec.audioSessionId)?.also { it.enabled = true }
+
+        val outMin = AudioTrack.getMinBufferSize(OUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val trk = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(OUT_RATE)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+            .setBufferSizeInBytes(maxOf(outMin, OUT_RATE))   // ~0.5 s
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+        track = trk
+        trk.play()
+
+        // mic → Gemini, 100 ms blocks
+        jobs += scope.launch {
+            val buf = ByteArray(3200)
+            rec.startRecording()
+            while (isActive && !ended) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                val level = rms(buf, n)
+                if (System.currentTimeMillis() > speakingUntil) Bus.post(Bus.Event.Level(level))
+                val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
+                ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"$b64\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+            }
+        }
+        // Gemini → speaker
+        jobs += scope.launch {
+            while (isActive && !ended) {
+                val pcm = playQ.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                speakingUntil = System.currentTimeMillis() + 300
+                Bus.post(Bus.Event.Level(rms(pcm, pcm.size)))
+                trk.write(pcm, 0, pcm.size)
+            }
+        }
+        // hang up after a quiet stretch
+        jobs += scope.launch {
+            while (isActive && !ended) {
+                delay(5_000)
+                if (System.currentTimeMillis() - lastActivity > idleMs && playQ.isEmpty()) {
+                    Bus.post(Bus.Event.Status("Went quiet, so Ghost stopped listening."))
+                    stop()
+                }
+            }
+        }
+    }
+
+    private fun rms(b: ByteArray, n: Int): Float {
+        var sum = 0.0
+        var count = 0
+        var i = 0
+        while (i + 1 < n) {
+            val s = ((b[i + 1].toInt() shl 8) or (b[i].toInt() and 0xff)).toShort().toDouble()
+            sum += s * s; count++; i += 2
+        }
+        if (count == 0) return 0f
+        return (sqrt(sum / count) / 4000.0).toFloat().coerceIn(0f, 1f)
+    }
+
+    fun stop() {
+        if (ended) return
+        ended = true
+        ready = false
+        val u = heard.toString().trim(); val a = said.toString().trim()
+        if (u.isNotEmpty() || a.isNotEmpty()) Thread { log(u, a) }.start()
+        jobs.forEach { it.cancel() }
+        try { ws?.close(1000, "bye") } catch (_: Exception) { }
+        try { recorder?.stop() } catch (_: Exception) { }
+        recorder?.release(); recorder = null
+        aec?.release(); ns?.release()
+        try { track?.stop() } catch (_: Exception) { }
+        track?.release(); track = null
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.mode = savedMode
+        @Suppress("DEPRECATION")
+        am.isSpeakerphoneOn = savedSpeaker
+        if (current === this) current = null
+        Bus.post(Bus.Event.Voice("idle"))
+        Bus.post(Bus.Event.Level(0f))
+        onEnded()
+    }
+}

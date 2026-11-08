@@ -1,0 +1,297 @@
+package com.adam.ghosttablet
+
+import android.content.Context
+import android.os.Build
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/** Saved pairing: which server, and this phone's device key. */
+object Prefs {
+    private const val FILE = "ghost_agent"
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun server(ctx: Context): String {
+        Tls.load(ctx)                  // the pinned HTTPS certificate, before any request goes out
+        return sp(ctx).getString("server", null) ?: BuildConfig.DEFAULT_SERVER
+    }
+    fun setServer(ctx: Context, url: String) { sp(ctx).edit().putString("server", url).apply() }
+
+    // the device key is sealed with the Android Keystore (KeyVault); kept in memory once opened
+    @Volatile private var cachedKey: String? = null
+    fun key(ctx: Context): String = cachedKey ?: KeyVault.get(sp(ctx), "device_key").also { cachedKey = it }
+    fun saveKey(ctx: Context, key: String) {
+        KeyVault.put(sp(ctx), "device_key", key)
+        cachedKey = key
+        sp(ctx).edit().putLong("key_renewed_at", System.currentTimeMillis()).apply()
+    }
+    /** Last time we asked the server whether the key is due for renewal (once a day is plenty). */
+    fun keyCheckedAt(ctx: Context): Long = sp(ctx).getLong("key_checked_at", 0L)
+    fun setKeyCheckedAt(ctx: Context, t: Long) { sp(ctx).edit().putLong("key_checked_at", t).apply() }
+    fun deviceId(ctx: Context): String = sp(ctx).getString("device_id", "") ?: ""
+    fun isPaired(ctx: Context): Boolean = key(ctx).isNotEmpty()
+
+    fun savePairing(ctx: Context, server: String, key: String, id: String) {
+        sp(ctx).edit().putString("server", server).putString("device_id", id).putLong("key_checked_at", 0L).apply()
+        saveKey(ctx, key)
+    }
+
+    /** "Hey Ghost" hands-free listening. On by default. */
+    fun wakeWord(ctx: Context): Boolean = sp(ctx).getBoolean("wake_word", true)
+    fun setWakeWord(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("wake_word", on).apply() }
+
+    /** Say "Hayley is calling" when a call comes in. */
+    fun announceCalls(ctx: Context): Boolean = sp(ctx).getBoolean("announce_calls", false)
+    fun setAnnounceCalls(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("announce_calls", on).apply() }
+
+    /** Read new messages aloud — only while headphones or the car are connected. */
+    fun announceMessages(ctx: Context): Boolean = sp(ctx).getBoolean("announce_messages", false)
+    fun setAnnounceMessages(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("announce_messages", on).apply() }
+
+    /** Morning briefing when the first alarm of the morning is dismissed. */
+    fun morningBriefing(ctx: Context): Boolean = sp(ctx).getBoolean("morning_briefing", false)
+    fun setMorningBriefing(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("morning_briefing", on).apply() }
+    fun lastBriefingDay(ctx: Context): String = sp(ctx).getString("briefing_day", "") ?: ""
+    fun setLastBriefingDay(ctx: Context, d: String) { sp(ctx).edit().putString("briefing_day", d).apply() }
+
+    /** Car mode: when the phone connects to the car's Bluetooth, Ghost starts a short drive briefing. */
+    fun carMode(ctx: Context): Boolean = sp(ctx).getBoolean("car_mode", false)
+    fun setCarMode(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("car_mode", on).apply() }
+    /** Bluetooth names the user marked as their car (in addition to devices that say they're car kits). */
+    fun carNames(ctx: Context): Set<String> = sp(ctx).getStringSet("car_names", emptySet()) ?: emptySet()
+    fun setCarNames(ctx: Context, names: Set<String>) { sp(ctx).edit().putStringSet("car_names", names).apply() }
+
+    /** Also wake on the single word "Ghost" (quicker, more false wakes). */
+    fun bareGhost(ctx: Context): Boolean = sp(ctx).getBoolean("bare_ghost", true)
+    fun setBareGhost(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("bare_ghost", on).apply() }
+
+    fun forget(ctx: Context) {
+        KeyVault.remove(sp(ctx).edit(), "device_key").remove("device_id").commit()
+        cachedKey = null
+    }
+}
+
+class GhostServerException(message: String, val unauthorized: Boolean = false) : Exception(message)
+
+/** The Ghost Server HTTP API (see PROTOCOL.md in the server repo). Blocking calls — use off the main thread. */
+class ServerApi(private val ctx: Context) {
+    private val json = "application/json; charset=utf-8".toMediaType()
+
+    val base: String get() = Prefs.server(ctx).trimEnd('/')
+
+    private fun auth(b: Request.Builder): Request.Builder =
+        b.header("Authorization", "Bearer " + Prefs.key(ctx))
+
+    private fun exec(req: Request, client: OkHttpClient = HTTP): JSONObject {
+        client.newCall(req).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (r.code == 403 && text.contains("approval")) throw GhostServerException(
+                "Waiting for approval — approve this tablet on the Ghost Server admin page (Security).")
+            if (r.code == 401) throw GhostServerException("Ghost Server doesn't recognise this phone — pair it again.", true)
+            if (!r.isSuccessful) {
+                val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
+                throw GhostServerException("Ghost Server error ${r.code}: ${detail.take(200)}")
+            }
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+    }
+
+    fun pair(server: String, code: String): JSONObject = pair(server, code, "")
+
+    /** Ghost Hub: everything for the always-on screen (weather, calendar, home tiles, headlines). */
+    fun dashboard(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/dashboard")).get().build())
+
+    /** A tap on a home tile. Returns {ok, tile} or {ok:false, error}. */
+    fun homeSwitch(entityId: String, action: String = "toggle"): JSONObject {
+        val body = JSONObject().put("entity_id", entityId).put("action", action).toString().toRequestBody(json)
+        return exec(auth(Request.Builder().url("$base/api/v1/home/switch")).post(body).build())
+    }
+
+    fun pair(server: String, code: String, deviceName: String): JSONObject {
+        var url = server.trim().trimEnd('/')
+        if (!url.startsWith("http")) url = "http://$url"
+        url = Tls.upgrade(ctx, url)          // pair over HTTPS when the server has it: the key never crosses Wi-Fi in clear
+        val body = JSONObject()
+            .put("code", code.trim())
+            .put("name", deviceName.trim().ifEmpty { "Kitchen tablet" })
+            .put("kind", "tablet")
+            .put("info", JSONObject().put("platform", "Android ${Build.VERSION.RELEASE}")
+                .put("model", "${Build.MANUFACTURER} ${Build.MODEL}").put("app", "Ghost Hub"))
+        val req = Request.Builder().url("$url/api/v1/pair").post(body.toString().toRequestBody(json)).build()
+        val d = try { exec(req) } catch (e: GhostServerException) {
+            throw GhostServerException(e.message?.replace("Ghost Server error 400: ", "") ?: "Pairing failed")
+        } catch (e: Exception) {
+            throw GhostServerException("Couldn't reach Ghost Server at $url — are you on the home Wi-Fi?")
+        }
+        Prefs.savePairing(ctx, url, d.getString("device_key"), d.getString("device_id"))
+        return d
+    }
+
+    // ── device key renewal ──────────────────────────────────────────────────
+    /** {"rotate_days": 30, "age_days": 12.5} */
+    fun keyInfo(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/key")).get().build(), QUICK)
+
+    /** Swap this device's key for a fresh one; the new key is saved (sealed) before it's returned.
+     *  The server keeps the old key working for a day, so a lost reply can't lock us out. */
+    fun rotateKey(): String {
+        val d = exec(auth(Request.Builder().url("$base/api/v1/key/rotate")).post("{}".toRequestBody(json)).build())
+        val key = d.getString("device_key")
+        Prefs.saveKey(ctx, key)
+        return key
+    }
+
+    /** Called when the live link connects: renew the key if the server says it's old. Quiet on errors. */
+    fun renewKeyIfDue(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - Prefs.keyCheckedAt(ctx) < 20 * 3600_000L) return false
+        return try {
+            val k = keyInfo()
+            Prefs.setKeyCheckedAt(ctx, now)
+            if (k.optDouble("age_days", 0.0) >= k.optInt("rotate_days", 30).coerceAtLeast(1)) { rotateKey(); true } else false
+        } catch (e: Exception) { false }
+    }
+
+    /** Instruction, server tools and Gemini credentials for ONE voice session. */
+    fun session(quick: Boolean = false): JSONObject =
+        exec(auth(Request.Builder().url("$base/api/v1/session")).get().build(), if (quick) QUICK else HTTP)
+
+    fun callTool(name: String, args: JSONObject): String = try {
+        val body = JSONObject().put("name", name).put("args", args).toString().toRequestBody(json)
+        exec(auth(Request.Builder().url("$base/api/v1/tools/call")).post(body).build(), SLOW).optString("result", "Done.")
+    } catch (e: Exception) {
+        "Couldn't reach Ghost Server for $name (${e.message})."
+    }
+
+    fun chat(text: String): JSONObject {
+        val body = JSONObject().put("text", text).toString().toRequestBody(json)
+        return exec(auth(Request.Builder().url("$base/api/v1/chat")).post(body).build(), SLOW)
+    }
+
+    fun logTurns(user: String, assistant: String) {
+        val turns = JSONArray()
+        if (user.isNotBlank()) turns.put(JSONObject().put("role", "user").put("text", user))
+        if (assistant.isNotBlank()) turns.put(JSONObject().put("role", "assistant").put("text", assistant))
+        if (turns.length() == 0) return
+        try {
+            exec(auth(Request.Builder().url("$base/api/v1/turns"))
+                .post(JSONObject().put("turns", turns).toString().toRequestBody(json)).build())
+        } catch (_: Exception) { }
+    }
+
+    fun event(type: String, data: JSONObject) {
+        try {
+            exec(auth(Request.Builder().url("$base/api/v1/events"))
+                .post(JSONObject().put("type", type).put("data", data).toString().toRequestBody(json)).build())
+        } catch (_: Exception) { }
+    }
+
+    /** Share a file (photo…) through the server. Returns {id, name, path:"/files/<id>", bytes}. */
+    fun uploadFile(name: String, bytes: ByteArray): JSONObject {
+        val type = if (name.lowercase().endsWith(".png")) "image/png" else "application/octet-stream"
+        val url = "$base/api/v1/files?name=" + java.net.URLEncoder.encode(name, "UTF-8")
+        return exec(auth(Request.Builder().url(url)).post(bytes.toRequestBody(type.toMediaType())).build(), SLOW)
+    }
+
+    /** Which cameras exist and what Ghost is watching: {cameras:[{name,...}], watching:[...], alerts:[...]}. */
+    /** Do Not Disturb state for this device. */
+    fun quiet(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/quiet")).get().build())
+
+    /** Change Do Not Disturb: {"scope":"house","on":true} and/or settings — returns the new state. */
+    fun setQuiet(body: JSONObject): JSONObject =
+        exec(auth(Request.Builder().url("$base/api/v1/quiet")).post(body.toString().toRequestBody(json)).build())
+
+    fun cameraStatus(): JSONObject = try {
+        exec(auth(Request.Builder().url("$base/api/v1/cameras/status")).get().build())
+    } catch (e: Exception) {
+        // older server without /cameras/status: the plain camera list still works
+        if (e.message?.contains("404") != true) throw e
+        val list = exec(auth(Request.Builder().url("$base/api/v1/cameras")).get().build())
+        JSONObject().put("cameras", list.optJSONArray("cameras") ?: org.json.JSONArray())
+            .put("watching", org.json.JSONArray()).put("alerts", org.json.JSONArray())
+    }
+
+    /** A short-lived live view link for a camera name, or "all". Returns {path, title, count}. */
+    fun cameraView(camera: String = "all"): JSONObject {
+        val body = JSONObject().put("camera", camera).toString().toRequestBody(json)
+        return exec(auth(Request.Builder().url("$base/api/v1/cameras/view")).post(body).build(), SLOW)
+    }
+
+    /** Like event(), but throws if the server can't be reached (so the caller can retry later). */
+    fun eventOrThrow(type: String, data: JSONObject) {
+        exec(auth(Request.Builder().url("$base/api/v1/events"))
+            .post(JSONObject().put("type", type).put("data", data).toString().toRequestBody(json)).build())
+    }
+
+    // ── household: timers, lists, notes ─────────────────────────────────────
+    private fun post(path: String, body: JSONObject, client: OkHttpClient = HTTP): JSONObject =
+        exec(auth(Request.Builder().url("$base$path")).post(body.toString().toRequestBody(json)).build(), client)
+    private fun get(path: String): JSONObject = exec(auth(Request.Builder().url("$base$path")).get().build())
+
+    fun timers(): JSONObject = get("/api/v1/timers")
+    fun setTimer(seconds: Int, label: String = ""): JSONObject =
+        post("/api/v1/timers", JSONObject().put("seconds", seconds).put("label", label))
+    /** action: stop | cancel | add (seconds). */
+    fun timerAction(id: String, action: String, seconds: Int = 60): JSONObject =
+        post("/api/v1/timers/$id", JSONObject().put("action", action).put("seconds", seconds))
+
+    fun lists(): JSONObject = get("/api/v1/lists")
+    fun addToList(list: String, text: String): JSONObject =
+        post("/api/v1/lists", JSONObject().put("list", list).put("text", text))
+    fun listItem(id: Int, done: Boolean, delete: Boolean = false): JSONObject =
+        post("/api/v1/lists/item/$id", JSONObject().put("done", done).put("delete", delete))
+
+    fun notes(who: String = ""): JSONObject =
+        get("/api/v1/notes?who=" + java.net.URLEncoder.encode(who, "UTF-8"))
+    fun addNote(text: String, to: String, from: String): JSONObject =
+        post("/api/v1/notes", JSONObject().put("text", text).put("to", to).put("from", from))
+    fun noteDone(id: Int): JSONObject = post("/api/v1/notes/$id", JSONObject())
+
+    // ── Visual ID ───────────────────────────────────────────────────────────
+    /** {people:[{name,score,box}], guests, faces, greet?, for?, notes?, agenda?} */
+    fun identify(jpeg: ByteArray): JSONObject = post("/api/v1/faces/identify",
+        JSONObject().put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)), QUICK)
+    fun enroll(name: String, jpeg: ByteArray, adminPassword: String, code: String = "", ticket: String = ""): JSONObject =
+        post("/api/v1/faces/enroll", JSONObject().put("name", name).put("admin_password", adminPassword)
+            .put("admin_code", code).put("ticket", ticket)
+            .put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)), SLOW)
+
+    // ── meal planner ────────────────────────────────────────────────────────
+    fun meals(): JSONObject = get("/api/v1/meals")
+
+    // ── photo frame ─────────────────────────────────────────────────────────
+    fun photos(): JSONObject = get("/api/v1/photos")
+    fun photoUrl(n: Int, width: Int): String = "$base/photos/$n?w=$width&k=${Prefs.key(ctx)}"
+
+    fun fileUrl(path: String): String =
+        if (path.startsWith("/files/")) "$base$path?k=${Prefs.key(ctx)}" else path
+
+    companion object {
+        private fun build(): OkHttpClient = Tls.apply(OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
+            .pingInterval(25, TimeUnit.SECONDS)).build()
+
+        // rebuilt when the pinned HTTPS certificate is loaded or changes (Tls.kt)
+        @Volatile var HTTP: OkHttpClient = build()
+            private set
+        // when the link is already down: decide fast so away mode kicks in without a long wait
+        @Volatile var QUICK: OkHttpClient = HTTP.newBuilder().connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS).build()
+            private set
+        // think_deeply / create_document / chat can take a minute or two on the server
+        @Volatile var SLOW: OkHttpClient = HTTP.newBuilder().readTimeout(210, TimeUnit.SECONDS).build()
+            private set
+
+        fun rebuildClients() {
+            val h = build()
+            HTTP = h
+            QUICK = h.newBuilder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+            SLOW = h.newBuilder().readTimeout(210, TimeUnit.SECONDS).build()
+        }
+    }
+}
