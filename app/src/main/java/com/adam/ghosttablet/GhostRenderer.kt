@@ -13,7 +13,8 @@ import kotlin.math.*
 
 internal data class GhostAppearance(val state: String="idle", val level: Float=0f,
     val accessory: String="none", val accent: Int=0xffb8a6ff.toInt(),
-    val season: String="",val bank:Float=0f,val flightPitch:Float=0f,val flightYaw:Float=0f)
+    val season: String="",val bank:Float=0f,val flightPitch:Float=0f,val flightYaw:Float=0f,
+    val mouthOpen:Float=-1f,val mouthWide:Float=0f)
 
 /** GLES 2 renderer: real meshes, depth, lit normals and a deforming cloth sheet. */
 internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Renderer {
@@ -87,14 +88,14 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform3f(u("uAccent"),Color.red(a.accent)/255f,Color.green(a.accent)/255f,Color.blue(a.accent)/255f)
         part("cloth",0f,0f,0f,1f,1f,1f,white,cloth=true)
         for(s in listOf(-1,1)) {
-            val x=s*.27f
-            part("sphere",x,.36f,.52f,.080f,.118f*p.blink,.038f,black,gloss=1f)
-            if(p.blink>.3f) part("sphere",x-.02f,.40f,.56f,.018f,.024f,.013f,Color.WHITE)
+            val x=s*.27f+p.gazeX
+            part("sphere",x,.36f+p.gazeY,.52f,.080f,.118f*p.blink,.038f,black,gloss=1f)
+            if(p.blink>.3f) part("sphere",x-.02f,.40f+p.gazeY,.56f,.018f,.024f,.013f,Color.WHITE)
             part("sphere",s*.43f,.08f,.50f,.105f,.045f,.025f,pink)
         }
         if(a.state=="speaking") {
-            // Actual voice level, no independent mouth-flap oscillator.
-            part("sphere",0f,-.08f,.56f,.075f,.006f+.09f*a.level,.014f,black)
+            val opening=if(a.mouthOpen>=0f) a.mouthOpen else a.level
+            part("sphere",0f,-.08f,.56f,.075f+.035f*a.mouthWide,.006f+.09f*opening,.014f,black)
         } else if(a.state in setOf("thinking","connecting","processing")) {
             part("sphere",0f,-.08f,.56f,.035f,.035f,.014f,black)
         } else for(i in 0..18) {
@@ -185,6 +186,8 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         """.trimIndent()
     }
 }
+
+
 
 
 

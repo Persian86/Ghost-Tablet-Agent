@@ -48,8 +48,11 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     private val tick=object : Runnable {
         override fun run() {
             if(!ready || paused || !isShown || !foreground) return
-            renderer?.appearance=GhostAppearance(state,level,if(dressUp) Season.accessory() else "none",
-                Season.accent(Ui.ACCENT),Season.id(),flightBank,flightPitch,flightYaw)
+            val speech=GhostSpeech.snapshot
+            val displayState=if(speech.enabled && speech.shape.active) "speaking" else state
+            renderer?.appearance=GhostAppearance(displayState,level,if(dressUp) Season.accessory() else "none",
+                Season.accent(Ui.ACCENT),Season.id(),flightBank,flightPitch,flightYaw,
+                if(speech.enabled) speech.shape.opening else -1f,if(speech.enabled) speech.shape.width else 0f)
             surface?.requestFrame()
             postDelayed(this,33)
         }
@@ -114,6 +117,8 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
 }
+
+
 
 
 
