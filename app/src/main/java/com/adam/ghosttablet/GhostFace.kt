@@ -11,6 +11,9 @@ import android.widget.FrameLayout
 
 /** Drop-in avatar: native 3D at useful sizes; lightweight fallback for icons. */
 class GhostFace(ctx: Context) : FrameLayout(ctx) {
+    var flightBank=0f
+    var flightPitch=0f
+    var flightYaw=0f
     var state = "idle"
         set(value) { field=value; legacy.state=value }
     var level = 0f
@@ -46,7 +49,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         override fun run() {
             if(!ready || paused || !isShown || !foreground) return
             renderer?.appearance=GhostAppearance(state,level,if(dressUp) Season.accessory() else "none",
-                Season.accent(Ui.ACCENT),Season.id())
+                Season.accent(Ui.ACCENT),Season.id(),flightBank,flightPitch,flightYaw)
             surface?.requestFrame()
             postDelayed(this,33)
         }
@@ -111,4 +114,6 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
 }
+
+
 

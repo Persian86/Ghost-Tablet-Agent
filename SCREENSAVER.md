@@ -46,3 +46,19 @@ with no voice conversation. Check that Ghost appears within about 70 seconds,
 drifts/tricks animate, a tap returns without activating a button, voice and timer
 events wake it, photo mode remains available, and the night clock takes priority.
 
+
+
+## Flying motion update
+
+The idle companion now follows continuous wide swoops with climbing/diving and
+changing speed, rather than a slow two-axis drift. Bank, pitch and yaw follow
+the path's analytic velocity; a gentle scale change suggests approaching and
+receding. The 3D character and accessories turn together while the clock and hint
+remain upright. The path stays inside the existing screen margins and does not
+change wake, night-mode, seasonal or conversation behaviour.
+
+Three JVM flight tests check 20 minutes of bounds and scale, broad screen
+coverage in both directions, and continuity without position/pose jumps. The
+updated view/renderer sources compile against Android API 35. Native timing,
+framing and appearance still need a check on the tablet after rebuilding.
+

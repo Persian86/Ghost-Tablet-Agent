@@ -10,7 +10,7 @@ import android.widget.TextClock
 import android.widget.TextView
 import kotlin.math.*
 
-/** In-app idle scene. The character, clock and hint all drift across the screen. */
+/** In-app idle scene: flying Ghost with a moving, upright clock and hint. */
 internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLayout(context) {
     private val stage=FrameLayout(context)
     private val ghost=GhostFace(context).apply { rings=false; contentDescription="Ghost screensaver" }
@@ -32,8 +32,13 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
             val margin=dp(20).toFloat()
             val spanX=(width-stage.width-2*margin).coerceAtLeast(0f)
             val spanY=(height-stage.height-2*margin).coerceAtLeast(0f)
-            stage.translationX=margin+spanX*(.5f+.5f*sin(t*.095f))
-            stage.translationY=margin+spanY*(.5f+.5f*sin(t*.073f+.8f))
+            val flight=GhostFlight.frame(t)
+            stage.translationX=margin+spanX*flight.x
+            stage.translationY=margin+spanY*flight.y
+            ghost.flightBank=flight.bank
+            ghost.flightPitch=flight.pitch
+            ghost.flightYaw=flight.yaw
+            ghost.scaleX=flight.scale; ghost.scaleY=flight.scale
             setBackgroundColor(Ui.BG)
             clock.setTextColor(Season.soft(Ui.TEXT2))
             hint.setTextColor(Ui.DIM)
@@ -72,4 +77,6 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
     override fun onDetachedFromWindow() { removeCallbacks(step); super.onDetachedFromWindow() }
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); restart() }
 }
+
+
 
