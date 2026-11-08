@@ -62,9 +62,12 @@ class LiveSession(
     private var ws: WebSocket? = null
     private var recorder: AudioRecord? = null
     private var track: AudioTrack? = null
+    @Volatile private var mouth: GhostAudioMouth? = null
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
-    private val playQ = LinkedBlockingQueue<ByteArray>()
+    private data class PlaybackPacket(val pcm:ByteArray,val generation:Int)
+    private val playQ = LinkedBlockingQueue<PlaybackPacket>()
+    @Volatile private var audioGeneration=0
     private val jobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
     private var ownTools = setOf<String>()
     @Volatile private var ready = false
@@ -265,14 +268,15 @@ class LiveSession(
                 for (i in 0 until parts.length()) {
                     val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
                     val pcm = Base64.decode(data, Base64.DEFAULT)
-                    playQ.offer(pcm)
+                    playQ.offer(PlaybackPacket(pcm,audioGeneration))
                     lastActivity = System.currentTimeMillis()
                     Bus.post(Bus.Event.Voice("speaking"))
                 }
             }
             if (sc.optBoolean("interrupted")) {
+                audioGeneration++
                 playQ.clear()
-                track?.pause(); track?.flush(); track?.play()
+                mouth?.interrupt()
             }
             if (sc.optBoolean("turnComplete")) finishTurn(scope)
         }
@@ -382,6 +386,8 @@ class LiveSession(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         track = trk
+        val mouthDriver = GhostAudioMouth(trk)
+        mouth = mouthDriver
         trk.play()
 
         // mic → Gemini, 100 ms blocks
@@ -400,10 +406,22 @@ class LiveSession(
         // Gemini → speaker
         jobs += scope.launch {
             while (isActive && !ended) {
-                val pcm = playQ.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
-                speakingUntil = System.currentTimeMillis() + 300
-                Bus.post(Bus.Event.Level(rms(pcm, pcm.size)))
-                trk.write(pcm, 0, pcm.size)
+                val packet = playQ.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                if(packet.generation!=audioGeneration) continue
+                mouthDriver.write(packet.pcm) { isActive && !ended && packet.generation==audioGeneration }
+            }
+        }
+        // Drive the face from samples actually reaching playback, not queue arrival.
+        jobs += scope.launch {
+            var wasActive = false
+            while (isActive && !ended) {
+                val shape = mouthDriver.sample()
+                if (shape.active) {
+                    speakingUntil = System.currentTimeMillis() + 100
+                    Bus.post(Bus.Event.Level(shape.level))
+                } else if (wasActive) Bus.post(Bus.Event.Level(0f))
+                wasActive = shape.active
+                delay(20)
             }
         }
         // hang up after a quiet stretch
@@ -441,8 +459,13 @@ class LiveSession(
         try { recorder?.stop() } catch (_: Exception) { }
         recorder?.release(); recorder = null
         aec?.release(); ns?.release()
-        try { track?.stop() } catch (_: Exception) { }
-        track?.release(); track = null
+        val driver=mouth
+        if(driver!=null) driver.close() else {
+            try { track?.stop() } catch (_:Exception) {}
+            track?.release()
+        }
+        mouth = null
+        track = null
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.mode = savedMode
         @Suppress("DEPRECATION")
@@ -453,3 +476,5 @@ class LiveSession(
         onEnded()
     }
 }
+
+
