@@ -23,6 +23,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private val motion=GhostMotion()
     private var epoch=SystemClock.elapsedRealtime()
     private var program=0
+    val isReady: Boolean get() = program != 0
     private val uniforms=HashMap<String,Int>()
     private var pos=0; private var normal=0
     private val projection=FloatArray(16); private val camera=FloatArray(16)
