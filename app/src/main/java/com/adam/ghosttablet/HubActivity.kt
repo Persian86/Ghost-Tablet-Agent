@@ -64,8 +64,16 @@ object HubPrefs {
     fun setRecognise(c: Context, v: Boolean) = sp(c).edit().putBoolean("recognise", v).apply()
     fun sayHello(c: Context) = sp(c).getBoolean("say_hello", true)
     fun setSayHello(c: Context, v: Boolean) = sp(c).edit().putBoolean("say_hello", v).apply()
-    fun photoFrame(c: Context) = sp(c).getBoolean("photo_frame", true)
-    fun setPhotoFrame(c: Context, v: Boolean) = sp(c).edit().putBoolean("photo_frame", v).apply()
+    fun photoFrame(c: Context) = sp(c).getBoolean("photo_frame", true) && !ghostSaver(c)
+    fun setPhotoFrame(c: Context, v: Boolean) = sp(c).edit().putBoolean("photo_frame", v).apply {
+        if(v) putBoolean("ghost_saver",false)
+    }.apply()
+    fun ghostSaver(c: Context) = sp(c).getBoolean("ghost_saver", true)
+    fun setGhostSaver(c: Context,v: Boolean) = sp(c).edit().putBoolean("ghost_saver",v).apply {
+        if(v) putBoolean("photo_frame",false)
+    }.apply()
+    fun ghostDelay(c: Context) = sp(c).getInt("ghost_delay",2).coerceIn(1,30)
+    fun setGhostDelay(c: Context,v: Int) = sp(c).edit().putInt("ghost_delay",v.coerceIn(1,30)).apply()
     fun lastDashboard(c: Context) = sp(c).getString("dash", null)
     fun saveDashboard(c: Context, s: String) = sp(c).edit().putString("dash", s).apply()
 }
@@ -116,7 +124,9 @@ class HubActivity : AppCompatActivity() {
     private var presence: Presence? = null
     private var facesOn = false
     private var photoAfterMin = 5
-    private var lastActivity = System.currentTimeMillis()
+    private var lastActivity = android.os.SystemClock.elapsedRealtime()
+    private lateinit var ghostSaver: GhostScreensaver
+    private lateinit var hubParticles: SeasonParticles
     private var person: String? = null            // who Visual ID last recognised here
     private var personUntil = 0L
     private var personAgenda = JSONArray()
@@ -186,10 +196,10 @@ class HubActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED)
         GhostService.syncWake(this)
         refreshLink()
+        lastActivity = android.os.SystemClock.elapsedRealtime()
         tick.run()
         refresh.run()
         loadCameras()
-        lastActivity = System.currentTimeMillis()
         drawHousehold()
         timerTick.run()
         startPresence()
@@ -215,7 +225,11 @@ class HubActivity : AppCompatActivity() {
 
     /** Any touch counts as someone using the hub: it ends the photo frame and resets the idle clock. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        lastActivity = System.currentTimeMillis()
+        lastActivity = android.os.SystemClock.elapsedRealtime()
+        if (::ghostSaver.isInitialized && ghostSaver.visibility == View.VISIBLE) {
+            if(ev.action == android.view.MotionEvent.ACTION_UP) stopPhotos()
+            return true
+        }
         if (::photoLayer.isInitialized && photoLayer.visibility == View.VISIBLE) {
             if (ev.action == android.view.MotionEvent.ACTION_UP) stopPhotos()
             return true
@@ -374,7 +388,10 @@ class HubActivity : AppCompatActivity() {
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // the season's bats / snow / hearts drifting over the hub (never takes taps)
-        root.addView(SeasonParticles(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        hubParticles=SeasonParticles(this)
+        root.addView(hubParticles, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        ghostSaver=GhostScreensaver(this) { stopPhotos() }.apply { setActive(false) }
+        root.addView(ghostSaver, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // announcement banner (camera alerts, "dinner's ready")
         banner = Ui.text(this, "", 32f, Color.parseColor("#1E1206"), Ui.REGULAR).apply {
@@ -444,6 +461,7 @@ class HubActivity : AppCompatActivity() {
             date.text = dateLine(now)
             photoClock.text = t + "   " + tempText.text
             if (person != null && System.currentTimeMillis() > personUntil) forgetPerson()
+            maybeGhostSaver()
             maybePhotos()
             applyNight()
             ui.postDelayed(this, 10_000)
@@ -463,6 +481,7 @@ class HubActivity : AppCompatActivity() {
     private fun applyNight() {
         val dark = isNight() && System.currentTimeMillis() > awakeUntil && LiveSession.current == null &&
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
+        if(dark) stopGhostSaver()
         night.visibility = if (dark) View.VISIBLE else View.GONE
         window.attributes = window.attributes.apply { screenBrightness = if (dark) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
     }
@@ -736,6 +755,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun showBanner(text: String) {
+        stopGhostSaver()
         banner.text = text
         banner.visibility = View.VISIBLE
         awakeUntil = System.currentTimeMillis() + 90_000
@@ -748,7 +768,7 @@ class HubActivity : AppCompatActivity() {
     private fun onBus(e: Bus.Event) {
         when (e) {
             is Bus.Event.Link -> refreshLink(e.up)
-            is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = System.currentTimeMillis(); stopPhotos() } }
+            is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
             is Bus.Event.Level -> orb.level = e.value
             is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE }
@@ -989,7 +1009,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun someoneArrived() {
-        lastActivity = System.currentTimeMillis()
+        lastActivity = android.os.SystemClock.elapsedRealtime()
         stopPhotos()
         awakeUntil = System.currentTimeMillis() + 60_000
         applyNight()
@@ -1034,9 +1054,30 @@ class HubActivity : AppCompatActivity() {
     }
 
     // ── photo frame ──────────────────────────────────────────────────────────
+    private fun maybeGhostSaver() {
+        if(ghostSaver.visibility==View.VISIBLE) return
+        val allowed=GhostIdlePolicy.shouldStart(HubPrefs.ghostSaver(this),
+            android.os.SystemClock.elapsedRealtime()-lastActivity,HubPrefs.ghostDelay(this),
+            LiveSession.current!=null,isNight(),
+            banner.visibility==View.VISIBLE || ringCard.visibility==View.VISIBLE || photoLayer.visibility==View.VISIBLE)
+        if(allowed) {
+            main.visibility=View.INVISIBLE
+            hubParticles.visibility=View.INVISIBLE
+            ghostSaver.setActive(true)
+        }
+    }
+
+    private fun stopGhostSaver() {
+        if(!::ghostSaver.isInitialized || ghostSaver.visibility!=View.VISIBLE) return
+        ghostSaver.setActive(false)
+        main.visibility=View.VISIBLE
+        hubParticles.visibility=View.VISIBLE
+        lastActivity=android.os.SystemClock.elapsedRealtime()
+    }
+
     private fun maybePhotos() {
-        if (photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
-        val idle = System.currentTimeMillis() - lastActivity > photoAfterMin * 60_000L
+        if (HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
+        val idle = android.os.SystemClock.elapsedRealtime() - lastActivity > photoAfterMin * 60_000L
         if (idle && !isNight() && LiveSession.current == null && banner.visibility != View.VISIBLE &&
             ringCard.visibility != View.VISIBLE) startPhotos()
     }
@@ -1049,6 +1090,10 @@ class HubActivity : AppCompatActivity() {
                 photoIdsAt = System.currentTimeMillis()
             }
             if (photoIds.length() == 0) return@launch      // no photo folder set up: stay on the hub
+            // A photo fetch may finish after a touch, conversation or mode change.
+            if(HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
+                LiveSession.current!=null || isNight() ||
+                android.os.SystemClock.elapsedRealtime()-lastActivity<=photoAfterMin*60_000L) return@launch
             photoLayer.visibility = View.VISIBLE
             ui.removeCallbacks(photoTick)
             photoTick.run()
@@ -1056,11 +1101,12 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun stopPhotos() {
+        stopGhostSaver()
         if (!::photoLayer.isInitialized) return
         ui.removeCallbacks(photoTick)
         if (photoLayer.visibility == View.VISIBLE) {
             photoLayer.visibility = View.GONE
-            lastActivity = System.currentTimeMillis()
+            lastActivity = android.os.SystemClock.elapsedRealtime()
         }
     }
 
@@ -1088,5 +1134,7 @@ class HubActivity : AppCompatActivity() {
         }
     }
 }
+
+
 
 
