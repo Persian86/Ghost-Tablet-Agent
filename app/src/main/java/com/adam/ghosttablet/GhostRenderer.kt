@@ -13,7 +13,7 @@ import kotlin.math.*
 
 internal data class GhostAppearance(val state: String="idle", val level: Float=0f,
     val accessory: String="none", val accent: Int=0xffb8a6ff.toInt(),
-    val season: String="")
+    val season: String="",val bank:Float=0f,val flightPitch:Float=0f,val flightYaw:Float=0f)
 
 /** GLES 2 renderer: real meshes, depth, lit normals and a deforming cloth sheet. */
 internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Renderer {
@@ -80,7 +80,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         Matrix.orthoM(projection,0,-hw,hw,-hh,hh,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
         val p=motion.frame(time,a.state,a.season); wave=p.wave
         Matrix.setIdentityM(parent,0); Matrix.translateM(parent,0,p.x,p.y,0f)
-        Matrix.rotateM(parent,0,p.roll,0f,0f,1f); Matrix.rotateM(parent,0,p.yaw,0f,1f,0f); Matrix.rotateM(parent,0,p.pitch,1f,0f,0f)
+        Matrix.rotateM(parent,0,p.roll+a.bank,0f,0f,1f); Matrix.rotateM(parent,0,p.yaw+a.flightYaw,0f,1f,0f); Matrix.rotateM(parent,0,p.pitch+a.flightPitch,1f,0f,0f)
         Matrix.scaleM(parent,0,1+p.squash*.05f,1+sin(time*1.35f)*.009f-p.squash*.07f,1f)
         glUseProgram(program)
         glUniform1f(u("uTime"),time); glUniform1f(u("uWave"),wave)
@@ -185,4 +185,6 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         """.trimIndent()
     }
 }
+
+
 
