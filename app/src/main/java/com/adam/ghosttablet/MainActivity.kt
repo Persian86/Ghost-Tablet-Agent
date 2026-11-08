@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity() {
     private val TEXT = Color.parseColor("#E6E0FF")
     private val DIM = Color.parseColor("#8A82A8")
 
-    private lateinit var orb: OrbView
+    private lateinit var orb: GhostFace
     private lateinit var stateLabel: TextView
     private lateinit var linkLabel: TextView
     private lateinit var log: LinearLayout
@@ -204,7 +204,7 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(top)
 
-        orb = OrbView(this).apply { setOnClickListener { toggleTalk() } }
+        orb = GhostFace(this).apply { setOnClickListener { toggleTalk() } }
         // Ghost's camera sits in the same spot as the orb and replaces it while it's on.
         val preview = androidx.camera.view.PreviewView(this).apply {
             visibility = View.GONE
@@ -779,3 +779,5 @@ class OrbView(ctx: Context) : View(ctx) {
         postInvalidateDelayed(33)
     }
 }
+
+

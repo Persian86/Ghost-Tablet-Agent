@@ -135,11 +135,11 @@ object Ui {
 }
 
 /**
- * The ghost: a glowing orb with a face. The eyes blink every few seconds; the mouth
+ * Canvas fallback for tiny views and unavailable 3D contexts. The eyes blink; the mouth
  * smiles when idle, makes a small "o" while thinking, and opens and closes with
  * Ghost's voice while speaking. Pulses gently with the mic or voice level.
  */
-class GhostFace(ctx: Context) : View(ctx) {
+class LegacyGhostFace(ctx: Context) : View(ctx) {
     var state = "idle"
         set(v) { field = v; invalidate() }
     var level = 0f
@@ -206,7 +206,7 @@ class GhostFace(ctx: Context) : View(ctx) {
         val my = cy + r * 0.30f
         when (state) {
             "speaking" -> {
-                val open = 0.25f + max(level, 0.35f + 0.25f * sin(t * 18f)) * 0.75f
+                val open = level.coerceIn(0f, 1f)
                 val mw = r * 0.26f
                 val mh = r * 0.22f * open
                 c.drawRoundRect(RectF(cx - mw / 2, my - mh * 0.3f, cx + mw / 2, my + mh * 0.7f), mw / 2, mh / 2, p)
@@ -358,3 +358,5 @@ class FitFrame(ctx: Context) : android.widget.FrameLayout(ctx) {
         }
     }
 }
+
+
