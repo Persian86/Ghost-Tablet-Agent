@@ -5,8 +5,6 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
-import android.graphics.PixelFormat
-import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
@@ -22,10 +20,11 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     var dressUp = true
         set(value) { field=value; legacy.dressUp=value }
     private val legacy=LegacyGhostFace(ctx)
-    private var surface: GLSurfaceView?=null
+    private var surface: GhostSurface?=null
     private var renderer: GhostRenderer?=null
     private var failed=false
     private var paused=true
+    private var renderReady=false
     private var foreground=true
     private var ready=false
     private var watching=false
@@ -48,7 +47,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
             if(!ready || paused || !isShown || !foreground) return
             renderer?.appearance=GhostAppearance(state,level,if(dressUp) Season.accessory() else "none",
                 Season.accent(Ui.ACCENT),Season.id())
-            surface?.requestRender()
+            surface?.requestFrame()
             postDelayed(this,33)
         }
     }
@@ -63,35 +62,32 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
             val supports=(context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).deviceConfigurationInfo.reqGlEsVersion>=0x20000
             if(supports) try {
                 val r=GhostRenderer { post { fallback() } }
-                val view=GLSurfaceView(context)
-                view.setEGLContextClientVersion(2)
-                view.setEGLConfigChooser(8,8,8,8,16,0)
-                view.holder.setFormat(PixelFormat.TRANSLUCENT)
-                view.setZOrderMediaOverlay(true)
-                view.setRenderer(r)
-                view.renderMode=GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                view.onPause()
+                val view=GhostSurface(context,r,{
+                    renderReady=false; legacy.visibility=View.VISIBLE
+                },{
+                    if(surface!=null && !failed) { renderReady=true; legacy.visibility=View.GONE }
+                },{ fallback() })
                 surface=view; renderer=r
                 addView(view,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
             } catch(e: Exception) { android.util.Log.w("Ghost3D","Falling back to canvas",e); fallback() }
         }
         surface?.visibility=if(large) View.VISIBLE else View.GONE
-        legacy.visibility=if(large && surface!=null) View.GONE else View.VISIBLE
+        legacy.visibility=if(large && surface!=null && renderReady) View.GONE else View.VISIBLE
         updateRendering()
     }
     private fun fallback() {
         failed=true
         removeCallbacks(tick)
-        surface?.let { it.onPause(); removeView(it) }
-        surface=null; renderer=null; paused=true
+        surface?.let { it.setRendering(false); removeView(it) }
+        surface=null; renderer=null; paused=true; renderReady=false
         legacy.visibility=View.VISIBLE
     }
     private fun updateRendering() {
         if(!ready) return
         val draw=surface!=null && isAttachedToWindow && isShown && windowVisibility==View.VISIBLE && foreground && surface?.visibility==View.VISIBLE
         removeCallbacks(tick)
-        if(draw) { if(paused) surface?.onResume(); paused=false; post(tick) }
-        else { if(!paused) surface?.onPause(); paused=true }
+        if(draw) { surface?.setRendering(true); paused=false; post(tick) }
+        else { surface?.setRendering(false); paused=true }
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -100,7 +96,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     }
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
-        if(!paused) surface?.onPause()
+        surface?.setRendering(false)
         paused=true
         if(watching) activity?.application?.unregisterActivityLifecycleCallbacks(lifecycle)
         watching=false
