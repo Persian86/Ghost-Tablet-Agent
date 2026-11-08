@@ -369,7 +369,8 @@ class HubActivity : AppCompatActivity() {
         bar.addView(Ui.iconButton(this, R.drawable.ic_settings, "Settings", 56, Ui.SURFACE2, Ui.TEXT2) {
             openConsole(settings = true)
         }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
-        main.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(88)).apply { setMargins(dp(9), dp(9), dp(9), 0) })
+        // Measure the 144dp companion plus padding; the old 88dp strip clipped it.
+        main.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(9), dp(9), dp(9), 0) })
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // the season's bats / snow / hearts drifting over the hub (never takes taps)

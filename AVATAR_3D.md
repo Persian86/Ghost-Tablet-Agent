@@ -37,6 +37,11 @@ the GUI hands it an immutable state/theme snapshot.
 
 ### Rendering visibility correction
 
+The hub's companion strip now measures its content height. The initial change
+enlarged Ghost to 144dp but left its parent fixed at 88dp, clipping the view.
+Photo-frame and night-clock overlays intentionally cover the hub and companion;
+tap the tablet to return to the active dashboard before checking the avatar.
+
 The 3D renderer now targets a transparent `TextureView` with an owned EGL worker.
 Unlike the previous `SurfaceView`, it participates in the normal Android view
 composition instead of relying on a hole through the hub's full-screen Canvas layers.
