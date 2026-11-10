@@ -91,9 +91,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         part("cloth",0f,0f,0f,1f,1f,1f,white,cloth=true)
         for(s in listOf(-1,1)) {
             val x=s*.27f+p.gazeX
-            part("sphere",x,.36f+p.gazeY,.52f,.080f,.118f*p.blink,.038f,black,gloss=1f)
+            part("sphere",x,.36f+p.gazeY,.52f,.080f*p.eyeWidth,.118f*p.blink,.038f,black,gloss=1f)
             if(p.blink>.3f) part("sphere",x-.02f,.40f+p.gazeY,.56f,.018f,.024f,.013f,Color.WHITE)
-            part("sphere",s*.43f,.08f,.50f,.105f,.045f,.025f,pink)
+            part("sphere",s*.43f,.08f,.50f,.105f*p.cheek,.045f*p.cheek,.025f,pink)
         }
         if(a.state=="speaking") {
             val opening=if(a.mouthOpen>=0f) a.mouthOpen else a.level
@@ -102,7 +102,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             part("sphere",0f,-.08f,.56f,.035f,.035f,.014f,black)
         } else for(i in 0..18) {
             val t=PI.toFloat()*(.12f+.76f*i/18)
-            part("sphere",cos(t)*.10f,-.04f-sin(t)*(if(a.state=="listening") .03f else .07f),.56f,.012f,.012f,.010f,black)
+            part("sphere",cos(t)*.10f,-.04f-sin(t)*p.smile,.56f,.012f,.012f,.010f,black)
         }
         accessories(a.accessory,a.accent)
         // Existing SeasonParticles remains responsible for holiday effects.
@@ -188,6 +188,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         """.trimIndent()
     }
 }
+
 
 
 
