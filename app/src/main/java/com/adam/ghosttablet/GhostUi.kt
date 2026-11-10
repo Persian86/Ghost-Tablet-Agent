@@ -139,7 +139,7 @@ object Ui {
  * smiles when idle, makes a small "o" while thinking, and opens and closes with
  * Ghost's voice while speaking. Pulses gently with the mic or voice level.
  */
-class LegacyGhostFace(ctx: Context) : View(ctx) {
+class LegacyGhostFace(ctx: Context) : BudgetAnimationView(ctx) {
     var state = "idle"
         set(v) { field = v; invalidate() }
     var level = 0f
@@ -229,7 +229,8 @@ class LegacyGhostFace(ctx: Context) : View(ctx) {
             val rr = min(edge - stroke.strokeWidth, r * 1.18f)
             c.drawArc(RectF(cx - rr, cy - rr, cx + rr, cy + rr), a, 70f, false, stroke)
         }
-        postInvalidateDelayed(33)
+        nextFrame(AnimationBudget.delay(state in setOf("speaking","listening","thinking","connecting","processing"),
+            sleeping=state in setOf("sleeping","muted","asleep"),saving=powerSaving()))
     }
 }
 
@@ -237,7 +238,7 @@ class LegacyGhostFace(ctx: Context) : View(ctx) {
  * The tablet's live sky: sun with turning rays, drifting clouds, rain, a lightning
  * flash, or stars and a moon at night — following the real weather.
  */
-class WeatherSky(ctx: Context) : View(ctx) {
+class WeatherSky(ctx: Context) : BudgetAnimationView(ctx) {
     var kind = "clear"
         set(v) { field = v; invalidate() }
 
@@ -324,7 +325,7 @@ class WeatherSky(ctx: Context) : View(ctx) {
             if (flash > 0f) { p.color = Color.argb((flash * 200).toInt(), 233, 228, 255); c.drawRect(0f, 0f, w, h, p) }
         }
         c.restore()
-        postInvalidateDelayed(40)
+        nextFrame(if(powerSaving())100L else 50L)
     }
 }
 
@@ -358,5 +359,6 @@ class FitFrame(ctx: Context) : android.widget.FrameLayout(ctx) {
         }
     }
 }
+
 
 

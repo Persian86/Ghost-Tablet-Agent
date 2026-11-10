@@ -22,6 +22,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private data class GpuMesh(val buffer: java.nio.FloatBuffer, val indices: java.nio.ShortBuffer, val count: Int)
     private val meshes=HashMap<String,GpuMesh>()
     private val motion=GhostMotion()
+    @Volatile var performing=false; private set
     private var epoch=SystemClock.elapsedRealtime()
     private var program=0
     val isReady: Boolean get() = program != 0
@@ -80,6 +81,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         val hh=max(half,1.65f/aspect); val hw=hh*aspect
         Matrix.orthoM(projection,0,-hw,hw,-hh,hh,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
         val p=motion.frame(time,a.state,a.season); wave=p.wave
+        performing=motion.trick.isNotEmpty()
         Matrix.setIdentityM(parent,0); Matrix.translateM(parent,0,p.x,p.y,0f)
         Matrix.rotateM(parent,0,p.roll+a.bank,0f,0f,1f); Matrix.rotateM(parent,0,p.yaw+a.flightYaw,0f,1f,0f); Matrix.rotateM(parent,0,p.pitch+a.flightPitch,1f,0f,0f)
         Matrix.scaleM(parent,0,1+p.squash*.05f,1+sin(time*1.35f)*.009f-p.squash*.07f,1f)
@@ -186,6 +188,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         """.trimIndent()
     }
 }
+
 
 
 

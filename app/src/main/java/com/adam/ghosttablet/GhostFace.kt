@@ -31,6 +31,9 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     private var foreground=true
     private var ready=false
     private var watching=false
+    private val power=ctx.applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+    private var powerCheckedAt= -5000L
+    private var powerSaving=false
     private val activity: Activity? = run {
         var c: Context=ctx
         while(c is ContextWrapper && c !is Activity) c=c.baseContext
@@ -54,7 +57,12 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
                 Season.accent(Ui.ACCENT),Season.id(),flightBank,flightPitch,flightYaw,
                 if(speech.enabled) speech.shape.opening else -1f,if(speech.enabled) speech.shape.width else 0f)
             surface?.requestFrame()
-            postDelayed(this,33)
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(now-powerCheckedAt>=5000){powerCheckedAt=now;powerSaving=power?.isPowerSaveMode==true}
+            val active=displayState in setOf("speaking","listening","thinking","connecting","processing")
+            val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true
+            postDelayed(this,AnimationBudget.delay(active,moving,
+                displayState in setOf("sleeping","muted","asleep"),powerSaving))
         }
     }
     init {
@@ -117,6 +125,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
 }
+
 
 
 
