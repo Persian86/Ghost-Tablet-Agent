@@ -78,6 +78,13 @@ class LiveSession(
     private val said = StringBuilder()
     private var savedMode = AudioManager.MODE_NORMAL
     private var savedSpeaker = false
+    private val speakerProbe by lazy { VoiceIdentityProbe(ctx) { who ->
+        if(!ended && current===this) {
+            val label=who?.let { JSONObject.quote(it) } ?: "unknown"
+            Bus.post(Bus.Event.Log("Voice match: ${who ?: "unknown"}"))
+            injectText("[SPEAKER PERSONALISATION] Recent voice match: $label. This is uncertain personalisation, not authentication or permission. Never use it to unlock or reveal private data. If uncertain or corrected, ask who is speaking.")
+        }
+    } }
 
     fun start(scope: CoroutineScope) {
         current = this
@@ -397,6 +404,7 @@ class LiveSession(
             while (isActive && !ended) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
+                speakerProbe.accept(buf,n,System.currentTimeMillis()<speakingUntil)
                 val level = rms(buf, n)
                 if (System.currentTimeMillis() > speakingUntil) Bus.post(Bus.Event.Level(level))
                 val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
@@ -451,6 +459,7 @@ class LiveSession(
     fun stop() {
         if (ended) return
         ended = true
+        speakerProbe.close()
         ready = false
         val u = heard.toString().trim(); val a = said.toString().trim()
         if (u.isNotEmpty() || a.isNotEmpty()) Thread { log(u, a) }.start()
@@ -476,5 +485,6 @@ class LiveSession(
         onEnded()
     }
 }
+
 
 

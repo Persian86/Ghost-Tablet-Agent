@@ -159,6 +159,7 @@ class GhostService : Service() {
      */
     @Synchronized
     private fun syncWake(fromForeground: Boolean) {
+        if(VoiceIdSettings.enrolling) { wake?.stop(); return }
         val want = Prefs.wakeWord(this) && Prefs.isPaired(this) && LiveSession.current == null &&
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!want) {
@@ -224,6 +225,7 @@ class GhostService : Service() {
 
     // ── voice ────────────────────────────────────────────────────────────────
     private fun startVoice(idleMs: Long, firstPrompt: String? = null) {
+        if(VoiceIdSettings.enrolling) return
         if (LiveSession.current != null) return
         wake?.stop()                                 // one microphone user at a time
         try {
@@ -244,6 +246,8 @@ class GhostService : Service() {
         session.firstPrompt = firstPrompt
         session.start(scope)
     }
+
+    fun pauseForVoiceEnrol() { LiveSession.current?.stop(); wake?.stop() }
 
     // ── morning briefing ─────────────────────────────────────────────────────
     /**
@@ -566,3 +570,4 @@ class GhostService : Service() {
         }
     }
 }
+

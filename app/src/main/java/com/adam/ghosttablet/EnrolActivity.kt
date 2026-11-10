@@ -38,6 +38,8 @@ class EnrolActivity : AppCompatActivity() {
     private var password = ""
     private var code = ""          // two-step code, if the server has two-step login on
     private var ticket = ""        // after the first photo is accepted, the server trusts the rest for 10 minutes
+    private var voiceTicket=""
+    private var voiceEnrolled=false
     private var capture: ImageCapture? = null
     private lateinit var preview: PreviewView
     private lateinit var title: TextView
@@ -141,7 +143,11 @@ class EnrolActivity : AppCompatActivity() {
         hint.text = "Checking…"
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) {
-                try { ServerApi(this@EnrolActivity).enroll(name, jpeg, password, code, ticket).also { ticket = it.optString("ticket", ticket) } }
+                try { ServerApi(this@EnrolActivity).enroll(name, jpeg, password, code, ticket).also {
+                    ticket = it.optString("ticket", ticket)
+                    voiceTicket=it.optString("voice_ticket",voiceTicket)
+                    voiceEnrolled=it.optBoolean("voice_enrolled")
+                } }
                 catch (e: Exception) { org.json.JSONObject().put("ok", false).put("error", e.message?.replace(Regex("^Ghost Server error \\d+: "), "")) }
             }
             if (r.optBoolean("ok")) done(true, "") else done(false, r.optString("error", "That didn't work."))
@@ -161,9 +167,19 @@ class EnrolActivity : AppCompatActivity() {
             hint.text = "Ghost will greet ${name.substringBefore(' ')} by name on the hub. Turn Visual ID off any time in Settings."
             button.text = "Done"
             button.setOnClickListener { finish() }
+            if(voiceTicket.isNotBlank() && !voiceEnrolled) {
+                android.app.AlertDialog.Builder(this).setTitle("Learn $name’s voice too?")
+                    .setMessage("Ghost can ask four short phrases to link their voice to this profile. They can skip and do this later in Settings.")
+                    .setPositiveButton("Learn voice"){_,_->
+                        startActivity(android.content.Intent(this,VoiceEnrolActivity::class.java)
+                            .putExtra("person",name).putExtra("voice_ticket",voiceTicket))
+                        finish()
+                    }.setNegativeButton("Not now",null).show()
+            }
             return
         }
         hint.text = prompts[taken.coerceAtMost(prompts.size - 1)]
         button.text = "Take photo ${taken + 1} of $shots"
     }
 }
+
