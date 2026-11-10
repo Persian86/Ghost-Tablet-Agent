@@ -428,6 +428,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         page.section("Voice") {
+            toggle(R.drawable.ic_mic,"Recognise household voices",
+                "Opt-in: send short clips during voice chats to your Ghost Server; matches personalise replies, never unlock anything",
+                isOn={ VoiceIdSettings.enabled(ctx) }) { VoiceIdSettings.setEnabled(ctx,it) }
+            link(R.drawable.ic_mic,"Learn or re-record a voice",{ "Four phrases for an existing Visual ID person; owner password required" }) {
+                startActivity(Intent(ctx,VoiceEnrolActivity::class.java))
+            }
             toggle(R.drawable.ic_mic, "“Hey Ghost” wake word", "Anyone in the room can talk to Ghost hands-free",
                 isOn = { Prefs.wakeWord(ctx) }) { on ->
                 Prefs.setWakeWord(ctx, on)
@@ -784,6 +790,7 @@ class OrbView(ctx: Context) : View(ctx) {
         postInvalidateDelayed(33)
     }
 }
+
 
 
 

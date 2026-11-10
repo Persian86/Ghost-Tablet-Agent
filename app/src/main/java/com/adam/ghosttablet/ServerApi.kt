@@ -267,6 +267,16 @@ class ServerApi(private val ctx: Context) {
     fun photos(): JSONObject = get("/api/v1/photos")
     fun photoUrl(n: Int, width: Int): String = "$base/photos/$n?w=$width&k=${Prefs.key(ctx)}"
 
+    fun startVoiceEnrol(name:String,password:String,code:String,ticket:String):JSONObject =
+        post("/api/v1/voices/enroll/start",JSONObject().put("name",name).put("admin_password",password)
+            .put("admin_code",code).put("ticket",ticket))
+    fun sendVoiceSample(ticket:String,index:Int,pcm:ByteArray):JSONObject =
+        post("/api/v1/voices/enroll/sample",JSONObject().put("ticket",ticket).put("index",index)
+            .put("sample_rate",16000).put("pcm",android.util.Base64.encodeToString(pcm,android.util.Base64.NO_WRAP)))
+    fun identifyVoice(pcm:ByteArray):JSONObject =
+        post("/api/v1/voices/identify",JSONObject().put("sample_rate",16000)
+            .put("pcm",android.util.Base64.encodeToString(pcm,android.util.Base64.NO_WRAP)),QUICK)
+
     fun fileUrl(path: String): String =
         if (path.startsWith("/files/")) "$base$path?k=${Prefs.key(ctx)}" else path
 
@@ -295,3 +305,4 @@ class ServerApi(private val ctx: Context) {
         }
     }
 }
+

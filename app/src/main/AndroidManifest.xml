@@ -43,6 +43,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Ghost"
         android:usesCleartextTraffic="true">
+        <activity android:name=".VoiceEnrolActivity" android:exported="false" />
 
         <!-- Visual ID: add a person (Settings → Visual ID & photo frame) -->
         <activity android:name=".EnrolActivity" android:exported="false"
@@ -140,3 +141,4 @@
         </receiver>
     </application>
 </manifest>
+
