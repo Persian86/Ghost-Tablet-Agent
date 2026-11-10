@@ -293,6 +293,10 @@ class ServerApi(private val ctx: Context) {
         @Volatile var QUICK: OkHttpClient = HTTP.newBuilder().connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS).build()
             private set
+        // Bound only the link handshake; long chat/tool requests retain their existing timeouts.
+        @Volatile var LINK: OkHttpClient = HTTP.newBuilder().connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS).build()
+            private set
         // think_deeply / create_document / chat can take a minute or two on the server
         @Volatile var SLOW: OkHttpClient = HTTP.newBuilder().readTimeout(210, TimeUnit.SECONDS).build()
             private set
@@ -301,8 +305,10 @@ class ServerApi(private val ctx: Context) {
             val h = build()
             HTTP = h
             QUICK = h.newBuilder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
+            LINK = h.newBuilder().connectTimeout(3, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
             SLOW = h.newBuilder().readTimeout(210, TimeUnit.SECONDS).build()
         }
     }
 }
+
 

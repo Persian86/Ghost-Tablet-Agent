@@ -29,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.Request
@@ -56,8 +57,7 @@ class GhostService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var caps: Capabilities
     private lateinit var api: ServerApi
-    private var ws: WebSocket? = null
-    private var linkJob: Job? = null
+    private var connection: ServerConnection? = null
     @Volatile private var stopping = false
     private var wake: WakeWord? = null
     @Volatile private var micHeld = false        // currently a microphone-type foreground service
@@ -106,7 +106,7 @@ class GhostService : Service() {
         LiveSession.current?.stop()
         wake?.stop()
         netCallback?.let { try { (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } catch (_: Exception) { } }
-        ws?.close(1000, "service stopped")
+        connection?.stop()
         scope.cancel()
         instance = null
         super.onDestroy()
@@ -328,10 +328,10 @@ class GhostService : Service() {
                 val switched = current != null && current != network
                 current = network
                 if (first) { first = false; return }
-                if (switched || !linkUp) { ws?.cancel(); startLink() }    // retry on the new network now
+                if (switched || !linkUp) { startLink() }    // retry on the new network now
             }
             override fun onLost(network: Network) {
-                if (network == current) { current = null; ws?.cancel() }
+                if (network == current) { current = null; connection?.disconnect() }
             }
         }
         try { cm.registerDefaultNetworkCallback(cb); netCallback = cb } catch (_: Exception) { }
@@ -341,12 +341,11 @@ class GhostService : Service() {
     @Volatile var linkUp = false
         private set
 
+    @Synchronized
     private fun startLink() {
-        linkJob?.cancel()
-        linkJob = scope.launch {
-            var backoff = 1_000L
-            while (isActive && !stopping) {
-                val closed = kotlinx.coroutines.CompletableDeferred<Int>()
+        if(stopping)return
+        if(connection==null)connection=ServerConnection(scope,
+            connect={ listener ->
                 // move to HTTPS (pinned certificate) as soon as the server offers it
                 Prefs.server(this@GhostService).let { cur ->
                     if (!cur.startsWith("https://")) {
@@ -358,60 +357,44 @@ class GhostService : Service() {
                     }
                 }
                 val url = api.base.replaceFirst("http", "ws") + "/api/v1/agent?key=" + Prefs.key(this@GhostService)
-                ws = ServerApi.HTTP.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
-                    override fun onOpen(webSocket: WebSocket, response: Response) {
-                        val capsArr = JSONArray()
-                        val all = caps.declarations(forModel = false)
-                        for (i in 0 until all.length()) {
-                            val d = all.getJSONObject(i)
-                            if (d.getString("name") !in Capabilities.NOT_REMOTE) capsArr.put(d)
-                        }
-                        webSocket.send(JSONObject().put("type", "hello").put("capabilities", capsArr)
-                            .put("info", JSONObject().put("app", "Ghost Android Agent")).toString())
-                        linkUp = true
-                        backoff = 1_000L
-                        Bus.post(Bus.Event.Link(true))
-                        if (LiveSession.current == null) safeForeground()
-                        scope.launch { backHome() }
-                        scope.launch(Dispatchers.IO) {
-                            if (api.renewKeyIfDue()) Bus.post(Bus.Event.Log("🔑 Renewed this device's key with Ghost Server"))
-                        }
-                    }
-
-                    override fun onMessage(webSocket: WebSocket, text: String) {
-                        handle(webSocket, JSONObject(text))
-                    }
-
-                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                        webSocket.close(code, reason)
-                    }
-
-                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                        closed.complete(code)
-                    }
-
-                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                        closed.complete(-1)
-                    }
-                })
-                val code = closed.await()
-                if (linkUp) Bus.post(Bus.Event.Link(false))
-                linkUp = false
-                if (code == 4403) {                 // paired, but the owner hasn't approved us yet
-                    Bus.post(Bus.Event.Status("Waiting for approval — approve this tablet on the Ghost Server admin page (Security)."))
-                    backoff = 30_000L
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                ServerApi.LINK.newWebSocket(Request.Builder().url(url).build(),listener)
+            },
+            opened={webSocket ->
+                val capsArr = JSONArray()
+                val all = caps.declarations(forModel = false)
+                for (i in 0 until all.length()) {
+                    val d = all.getJSONObject(i)
+                    if (d.getString("name") !in Capabilities.NOT_REMOTE) capsArr.put(d)
                 }
-                if (code == 4401) {
-                    Bus.post(Bus.Event.Status("Ghost Server removed this phone — pair it again in Settings."))
-                    Prefs.forget(this@GhostService)
-                    stopSelf()
-                    return@launch
-                }
+                webSocket.send(JSONObject().put("type", "hello").put("capabilities", capsArr)
+                    .put("info", JSONObject().put("app", "Ghost Android Agent")).toString())
+                linkUp = true
+                Bus.post(Bus.Event.Link(true))
                 if (LiveSession.current == null) safeForeground()
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(30_000L)
-            }
-        }
+                scope.launch { backHome() }
+                scope.launch(Dispatchers.IO) {
+                    if (api.renewKeyIfDue()) Bus.post(Bus.Event.Log("🔑 Renewed this device's key with Ghost Server"))
+                }
+            },
+            message={socket,text ->handle(socket,JSONObject(text))},
+            disconnected={
+                if(linkUp)Bus.post(Bus.Event.Link(false))
+                linkUp=false
+                if(!stopping && LiveSession.current==null)safeForeground()
+            },
+            closed={code ->
+                if(code==4403)Bus.post(Bus.Event.Status("Waiting for approval — approve this tablet on the Ghost Server admin page (Security)."))
+                if(code==4401){
+                    Bus.post(Bus.Event.Status("Ghost Server removed this tablet — pair it again in Settings."))
+                    Prefs.forget(this@GhostService);stopSelf()
+                }
+                code!=4401 && !stopping
+            },
+            retrying={ms ->
+                Bus.post(Bus.Event.Status("Ghost Server unavailable — retrying in ${(ms+999)/1000}s. Check Wi-Fi or your Ghost Server."))
+            })
+        connection?.restart()
     }
 
     private fun handle(socket: WebSocket, msg: JSONObject) {
@@ -570,4 +553,5 @@ class GhostService : Service() {
         }
     }
 }
+
 
