@@ -363,7 +363,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Back from settings: to the hub if that's where we came from, else to the console. */
+    private var privacyOpen=false
+
     private fun leaveSettings() {
+        if(privacyOpen){privacyOpen=false;showSettingsUnlocked();return}
         settingsPage = null
         settingsBack.isEnabled = false
         if (intent?.getBooleanExtra(EXTRA_SETTINGS, false) == true) {
@@ -372,9 +375,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Settings needs the hub PIN (or fingerprint) when one is set; cancelling goes back where we came from. */
+
+    private fun showPrivacyCentre() = HubLock.guard(this, { buildPrivacyCentre() }, { showSettings() })
+
+    private fun buildPrivacyCentre() {
+        privacyOpen=true;settingsBack.isEnabled=true
+        val me=this@MainActivity
+        val page=PrivacyCentre.build(me,
+            onBack={leaveSettings()},
+            onWakeChanged={on ->
+                Prefs.setWakeWord(me,on)
+                if(on && !hasMic())micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                else GhostService.syncWake(me)
+            },
+            stopSession={
+                setCamera(false,true)
+                LiveSession.current?.stop()
+                GhostService.stopTalking(me)
+            },
+            cameraActive={camera?.isOn==true},
+            managePermissions={openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))},
+            manageNotifications={openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))},
+            manageProfiles={
+                val url=if(Prefs.isPaired(me))PrivacyLinks.dashboard(Prefs.server(me)) else null
+                if(url==null)toast("Pair with a valid Ghost Server first")
+                else try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))}catch(_:Exception){toast("No browser is available")}
+            })
+        settingsPage=page
+        setContentView(page.root)
+    }
+
     private fun showSettings() = HubLock.guard(this, { showSettingsUnlocked() }, { leaveSettings() })
 
     private fun showSettingsUnlocked() {
+        privacyOpen=false
         if (!settingsBackAdded) { onBackPressedDispatcher.addCallback(this, settingsBack); settingsBackAdded = true }
         settingsBack.isEnabled = true
         val nm = getSystemService(android.app.NotificationManager::class.java)
@@ -384,6 +418,10 @@ class MainActivity : AppCompatActivity() {
         val ctx = this@MainActivity
         val page = SettingsPage(this, "Settings") { leaveSettings() }
         settingsPage = page
+
+        page.section("Privacy") {
+            link(R.drawable.ic_settings,"Privacy Centre",{"Microphone, camera, recognition and server data"}) {showPrivacyCentre()}
+        }
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) { try { ServerApi(this@MainActivity).quiet() } catch (_: Exception) { null } }
             if (r != null) { Quiet.apply(this@MainActivity, r); settingsPage?.refresh() }
@@ -790,6 +828,7 @@ class OrbView(ctx: Context) : View(ctx) {
         postInvalidateDelayed(33)
     }
 }
+
 
 
 
