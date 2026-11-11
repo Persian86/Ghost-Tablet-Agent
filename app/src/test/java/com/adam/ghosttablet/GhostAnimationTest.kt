@@ -12,7 +12,8 @@ class GhostAnimationTest {
         assertTrue(mesh.indices.all { (it.toInt() and 0xffff)<count })
         val x=(0 until count).map { mesh.vertices[it*6] }
         val y=(0 until count).map { mesh.vertices[it*6+1] }
-        assertTrue(x.max() > 1.35f && x.min() < -1.35f)
+        // Shorter rounded drapes match the expressive desktop Blender model.
+        assertTrue(x.max() in 1.10f..1.30f && x.min() in -1.30f..-1.10f)
         assertTrue(y.max() > 1.09f && y.min() < -.95f)
         assertTrue(mesh.indices.size%3==0)
     }
@@ -53,4 +54,5 @@ class GhostAnimationTest {
         }
     }
 }
+
 
