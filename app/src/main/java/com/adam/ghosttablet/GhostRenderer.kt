@@ -58,7 +58,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeShape","uEyeGaze","uEyeSide","uLidTint").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -117,13 +117,17 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform3f(u("uLidTint"),Color.red(sheet)/255f,Color.green(sheet)/255f,Color.blue(sheet)/255f)
         for(s in listOf(-1,1)) {
             glUniform1f(u("uEyeSide"),s.toFloat())
-            part("sphere",s*.185f,.35f+p.face.surprise*.015f,.53f,.1475f,.1925f*(1+p.face.surprise*.14f),.0675f,
+            part("sphere",s*.185f,.35f+p.face.surprise*.015f,.51f,.1625f,.2075f,.0375f,sheet)
+            part("sphere",s*.185f,.35f+p.face.surprise*.015f,.53f,.1475f,.1925f*(1+p.face.surprise*.14f),.0525f,
                 Color.WHITE,rotation=-s*(4+p.face.worried*5),gloss=1f,eye=true)
             val brow=Color.rgb((Color.red(sheet)*.75f+89*.25f).toInt(),(Color.green(sheet)*.75f+91*.25f).toInt(),(Color.blue(sheet)*.75f+112*.25f).toInt())
             part("sphere",s*.185f-s*p.face.worried*.012f,.58f+p.face.surprise*.04f+p.face.curious*(if(s<0).03f else -.01f),.54f,
                 .115f,.0135f,.016f,brow,rotation=s*(p.face.worried*18-p.face.curious*12))
             part("sphere",s*.43f,.08f,.50f,.105f*p.cheek,.045f*p.cheek,.025f,pink)
         }
+        val mf=p.face.mouth
+        glUniform4f(u("uMouthForm"),mf[0],mf[1],mf[2],mf[3])
+        glUniform2f(u("uMouthDetail"),mf[4],mf[5])
         val speaking=a.state=="speaking"
         glUniform4f(u("uMouthShape"),(if(a.mouthOpen>=0f)a.mouthOpen else a.level).coerceIn(0f,1f),a.mouthWide.coerceIn(-1f,1f),p.expression.toFloat(),if(speaking)1f else 0f)
         part("mouth",0f,-.08f,.64f,.20f,.125f,1f,black)
@@ -194,7 +198,8 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                 float w=fall*fall+side*band*.16;
                 p.x+=w*(uLag.x+.040*sin(uTime*1.7+original.y*3.1)+.014*sin(uTime*2.6+original.x*4.2));
                 p.z+=w*(uLag.y+.052*sin(uTime*2.1+original.x*4.0+original.y*2.0)+.016*sin(uTime*3.2-original.x*5.2));
-                p.y+=fall*fall*(.035*sin(uTime*1.9+original.x*3.4)+.012*sin(uTime*2.8-original.x*5.0));
+                p.y+=fall*fall*(.025*sin(uTime*1.9+original.x*3.4)+.012*sin(uTime*2.8-original.x*5.0));
+                p.z+=fall*fall*fall*fall*.022*sin(uTime*1.3+original.x*2.4);
                 vec3 q=rz(p-vec3(0,.20,0),uHead.z);
                 q=vec3(q.x,cos(uHead.x)*q.y-sin(uHead.x)*q.z,sin(uHead.x)*q.y+cos(uHead.x)*q.z);
                 q=vec3(cos(uHead.y)*q.x+sin(uHead.y)*q.z,q.y,-sin(uHead.y)*q.x+cos(uHead.y)*q.z);
@@ -209,6 +214,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         """.trimIndent()
         private val FRAGMENT="""
             precision mediump float;
+            uniform vec4 uMouthForm;uniform vec2 uMouthDetail;
             uniform float uEye;uniform vec4 uEyeShape;uniform vec2 uEyeGaze;uniform float uEyeSide;uniform vec3 uLidTint;
             uniform vec4 uColor;uniform vec3 uAccent;uniform float uCloth;uniform float uGloss;
             uniform float uPresence;uniform float uTransparency;uniform float uGlow;uniform float uMouth;uniform vec4 uMouthShape;
@@ -230,24 +236,14 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         alpha=1.0-smoothstep(-aa,aa,sdf);
         float tongue=(1.0-smoothstep(0.0,0.06,p.y+h*0.45))*step(-h*0.78,p.y)*step(abs(p.x),w*.65);
         color=mix(color,vec3(.72,.33,.43),tongue*uMouthShape.x*.65);
-    } else if(uMouthShape.z>4.5) {
-        float sdf=length(vec2(p.x/.42,(p.y+.10*p.x*p.x)/.68))-1.0;
-        alpha=1.0-smoothstep(-aa,aa,sdf);
-    } else if(uMouthShape.z>2.5 && uMouthShape.z<3.5) {
-        float upper=.09+.12*p.x*p.x;
-        float lower=-.34+.53*p.x*p.x;
-        alpha=(1.0-smoothstep(.63,.67,abs(p.x)))*smoothstep(lower-aa,lower+aa,p.y)*(1.0-smoothstep(upper-aa,upper+aa,p.y));
-        color=mix(ink,vec3(.98,.95,.94),smoothstep(-.09,-.05,p.y));
-    } else if(uMouthShape.z>3.5) {
-        float kiss=abs(abs(p.x)-.12);
-        float sdf=length(vec2(kiss/.13,p.y/.19))-1.0;
-        alpha=(1.0-smoothstep(-aa,aa,sdf))*.95;
-    } else if(uMouthShape.z>.5 && uMouthShape.z<1.5) {
-        float sdf=length(vec2(p.x/.23,p.y/.36))-1.0;
-        alpha=1.0-smoothstep(-aa,aa,sdf);
     } else {
-        float curve=uMouthShape.z>1.5 ? .10-.48*p.x*p.x : -.10+.48*p.x*p.x;
-        alpha=(1.0-smoothstep(.55,.60,abs(p.x)))*(1.0-smoothstep(.045,.075,abs(p.y-curve)));
+    float w=max(.12,uMouthForm.x), h=max(.03,uMouthForm.y);
+    float xx=mix(p.x,abs(p.x)-.12,uMouthDetail.y);
+    float curve=uMouthForm.z*pow(p.x/w,2.0)+uMouthForm.w;
+    float sdf=length(vec2(xx/w,(p.y-curve)/h))-1.0;
+    alpha=1.0-smoothstep(-aa,aa,sdf);
+    float teeth=smoothstep(-.03,.015,p.y)*uMouthDetail.x;
+    color=mix(ink,vec3(.98,.95,.94),teeth);
     }
 
                     gl_FragColor=vec4(color,alpha*uPresence);return;

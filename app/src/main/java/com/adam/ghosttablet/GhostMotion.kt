@@ -88,7 +88,7 @@ internal class GhostMotion {
         val facePose=face.frame(dt,
             (if(trick=="cheer")arc else 0f)+abs(giggle)+warmth*.5f,
             listening*.7f+thinking*.8f+(if(trick=="think")arc else 0f),
-            fall,fall*.85f,sleeping)
+            fall,fall*.85f,sleeping,expression)
         val calm=1-sleeping*.45f
         return Pose(
             sin(t*.72f)*.016f*calm+peek*.045f,
