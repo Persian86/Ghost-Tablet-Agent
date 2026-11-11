@@ -103,7 +103,11 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         val draw=surface!=null && isAttachedToWindow && isShown && windowVisibility==View.VISIBLE && foreground && surface?.visibility==View.VISIBLE
         removeCallbacks(tick)
         if(draw) { surface?.setRendering(true); paused=false; post(tick) }
-        else { surface?.setRendering(false); paused=true }
+        else { renderer?.cancelQueuedSwoop(); surface?.setRendering(false); paused=true }
+    }
+    fun performSwoop():Boolean {
+        if(paused || !isShown || renderer?.requestSwoop()!=true)return false
+        surface?.requestFrame();return true
     }
     fun showCharacterOptions(): Boolean = GhostStyle.menu(context,this)
     override fun onAttachedToWindow() {
@@ -112,6 +116,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
     override fun onDetachedFromWindow() {
+        renderer?.cancelQueuedSwoop()
         removeCallbacks(tick)
         surface?.setRendering(false)
         paused=true
