@@ -53,14 +53,16 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
             if(!ready || paused || !isShown || !foreground) return
             val speech=GhostSpeech.snapshot
             val displayState=if(speech.enabled && speech.shape.active) "speaking" else state
-            renderer?.appearance=GhostAppearance(displayState,level,if(dressUp) Season.accessory() else "none",
+            renderer?.appearance=GhostAppearance(displayState,level,if(dressUp) GhostStyle.accessory(context,Season.accessory()) else "none",
                 Season.accent(Ui.ACCENT),Season.id(),flightBank,flightPitch,flightYaw,
-                if(speech.enabled) speech.shape.opening else -1f,if(speech.enabled) speech.shape.width else 0f)
+                if(speech.enabled) speech.shape.opening else -1f,if(speech.enabled) speech.shape.width else 0f,
+                GhostStyle.palette(context),GhostStyle.wisp(context),GhostStyle.translucent(context),
+                dressUp && GhostStyle.glasses(context),dressUp && GhostStyle.bowTie(context))
             surface?.requestFrame()
             val now=android.os.SystemClock.elapsedRealtime()
             if(now-powerCheckedAt>=5000){powerCheckedAt=now;powerSaving=power?.isPowerSaveMode==true}
             val active=displayState in setOf("speaking","listening","thinking","connecting","processing")
-            val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true
+            val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true || (!powerSaving && displayState !in setOf("sleeping","muted","asleep"))
             postDelayed(this,AnimationBudget.delay(active,moving,
                 displayState in setOf("sleeping","muted","asleep"),powerSaving))
         }
@@ -103,6 +105,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         if(draw) { surface?.setRendering(true); paused=false; post(tick) }
         else { surface?.setRendering(false); paused=true }
     }
+    fun showCharacterOptions(): Boolean = GhostStyle.menu(context,this)
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if(!watching) { activity?.application?.registerActivityLifecycleCallbacks(lifecycle); watching=true }
@@ -125,6 +128,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
 }
+
 
 
 

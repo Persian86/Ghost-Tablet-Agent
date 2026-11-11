@@ -357,6 +357,7 @@ class HubActivity : AppCompatActivity() {
         orb = GhostFace(this).apply {
             rings = false; contentDescription = "Tap to talk to Ghost"
             setOnClickListener { toggleTalk() }
+            setOnLongClickListener { orb.showCharacterOptions() }
         }
         // Give the shared 3D companion enough space for its drapes and seasonal hats.
         bar.addView(orb, LinearLayout.LayoutParams(dp(144), dp(144)))
@@ -1134,6 +1135,7 @@ class HubActivity : AppCompatActivity() {
         }
     }
 }
+
 
 
 

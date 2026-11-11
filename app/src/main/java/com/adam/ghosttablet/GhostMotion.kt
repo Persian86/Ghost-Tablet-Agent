@@ -16,9 +16,15 @@ internal class GhostMotion {
     private var reaction=""
     private var reactionStarted= -100f
     private var cancelledAt= -1f
+    private val soft=GhostSoftMotion()
+    private val face=GhostFaceMotion()
+    private var blinkAt= -10f
+    private var nextBlink=2.4f
+    private var blinkCount=0
+    fun resetTransient() { trick="";cancelledAt= -1f;next=max(next,last+3f);face.reset() }
     fun startTrick(name:String,t:Float,state:String="idle",seasonalId:String=""):Boolean {
         if(trick.isNotEmpty() || state !in setOf("idle", "ready") || seasonalId=="anzac" ||
-            name !in setOf("wave","twirl","flip","bounce","peek","wiggle"))return false
+            name !in setOf("wave","twirl","flip","bounce","peek","wiggle","giggle","think","cheer","kiss","fall","vanish"))return false
         trick=name;greeted=true;started=t;cancelledAt= -1f
         next=t+30+(Math.random()*25).toFloat()
         return true
@@ -26,8 +32,11 @@ internal class GhostMotion {
     data class Pose(val x:Float,val y:Float,val pitch:Float,val yaw:Float,
                     val roll:Float,val blink:Float,val squash:Float,val wave:Float,
                     val gazeX:Float=0f,val gazeY:Float=0f,
-                    val eyeWidth:Float=1f,val smile:Float=.07f,val cheek:Float=1f)
-    fun frame(t:Float,state:String,seasonalId:String):Pose {
+                    val eyeWidth:Float=1f,val smile:Float=.07f,val cheek:Float=1f,
+                    val soft:GhostSoftMotion.Pose=GhostSoftMotion.Pose(0f,0f,0f,0f,0f,0f,0f),
+                    val presence:Float=1f,val expression:Int=0,
+                    val face:GhostFaceMotion.Pose=GhostFaceMotion.Pose())
+    fun frame(t:Float,state:String,seasonalId:String,travelX:Float=0f,travelY:Float=0f):Pose {
         val dt=(t-last).coerceIn(0f,.1f);last=t
         val rest=state in setOf("sleeping","muted","asleep")
         val busy=state in setOf("thinking","connecting","processing")
@@ -51,9 +60,9 @@ internal class GhostMotion {
         listening+=((if(state=="listening")1f else 0f)-listening)*blend
         if(trick.isNotEmpty() && attentive && cancelledAt<0f){cancelledAt=t;next=t+30f}
         if(trick.isEmpty() && t>=next && !attentive) {
-            startTrick(if(!greeted)"wave" else listOf("wave","twirl","flip","bounce","peek","wiggle").random(),t,state,seasonalId)
+            startTrick(if(!greeted)"wave" else ((listOf("wave","twirl","bounce","peek","wiggle","giggle","think","cheer","kiss","fall")) + if(abs(travelX)+abs(travelY)>.1f) listOf("vanish") else emptyList()).random(),t,state,seasonalId)
         }
-        val p=((t-started)/2.6f).coerceIn(0f,1f)
+        val p=((t-started)/(if(trick=="fall")3.6f else 2.6f)).coerceIn(0f,1f)
         val fade=if(cancelledAt>=0f)(1-(t-cancelledAt)/.4f).coerceIn(0f,1f) else 1f
         // Smoothstep avoids a velocity snap at either end of an interrupted gesture.
         val weight=fade*fade*(3-2*fade)
@@ -63,22 +72,38 @@ internal class GhostMotion {
         val lift=if(trick=="bounce")sin(p*PI.toFloat()*3).pow(2)*.17f*weight else if(trick.isNotEmpty())arc*.10f else 0f
         val peek=if(trick=="peek")arc else 0f
         val wiggle=if(trick=="wiggle")sin(p*PI.toFloat()*6)*arc else 0f
-        val blinkPhase=((t%5.4f)-5.08f)/.28f
+        if(!rest && t>=nextBlink) {
+            blinkAt=t;blinkCount++
+            nextBlink=t+if(blinkCount%5==0).32f else 3.8f+(Math.random()*3.4).toFloat()
+        }
+        val blinkPhase=(t-blinkAt)/.22f
         val blink=if(blinkPhase in 0f..1f)sin(blinkPhase*PI.toFloat()).pow(2) else 0f
+        fun smooth(a:Float,b:Float,x:Float):Float { val u=((x-a)/(b-a)).coerceIn(0f,1f);return u*u*(3-2*u) }
+        val fall=if(trick=="fall")smooth(.08f,.30f,p)*(1-smooth(.58f,.96f,p))*weight else 0f
+        val giggle=if(trick=="giggle")sin(p*PI.toFloat()*12)*arc else 0f
+        val presence=if(trick=="vanish")1-smooth(0f,.36f,p)*(1-smooth(.62f,1f,p))*weight else 1f
+        val expression=when { busy || trick=="think" -> 1; trick=="fall" -> 5; trick in setOf("cheer","giggle") -> 3;trick=="kiss" -> 4;else -> 0 }
+        val wave=(if(trick=="wave")sin(p*PI.toFloat()*6)*arc else wiggle*.6f)
+        val secondary=soft.frame(t,dt,travelX,travelY,sleeping,listening,thinking,wave)
+        val facePose=face.frame(dt,
+            (if(trick=="cheer")arc else 0f)+abs(giggle)+warmth*.5f,
+            listening*.7f+thinking*.8f+(if(trick=="think")arc else 0f),
+            fall,fall*.85f,sleeping)
         val calm=1-sleeping*.45f
         return Pose(
             sin(t*.72f)*.016f*calm+peek*.045f,
-            (sin(t*1.35f)*.032f+sin(t*.63f)*.013f)*calm+lift,
+            (sin(t*1.35f)*.032f+sin(t*.63f)*.013f)*calm+lift-fall*.1f+giggle*.02f,
             sin(t*.95f)*1.2f+nod+(if(trick=="flip")360*eased*weight else 0f),
             sin(t*.5f)*(2+listening*3)+(if(trick=="twirl")360*eased*weight else 0f)+peek*9,
-            -7*sleeping+4*thinking+sin(t*.8f)*2.1f+tilt-peek*9+wiggle*7,
+            -7*sleeping+4*thinking+sin(t*.8f)*2.1f+tilt-peek*9+wiggle*7+fall*82+giggle*2,
             1-.92f*max(sleeping,blink),
             if(trick=="bounce")sin(p*PI.toFloat()*6)*arc else 0f,
-            (if(trick=="wave")sin(p*PI.toFloat()*6)*arc else wiggle*.6f),
-            sin(t*.32f)*.004f+listening*sin(t*.7f)*.005f+peek*.006f,
+            wave,
+            sin(t*.32f)*.0085f+listening*sin(t*.7f)*.005f+peek*.006f+travelX*.018f,
             thinking*.016f,
             1+listening*.06f-thinking*.06f,
             .07f-listening*.04f+warmth*.025f,
-            1+warmth*.16f)
+            1+warmth*.16f,secondary,presence,expression,facePose)
     }
 }
+

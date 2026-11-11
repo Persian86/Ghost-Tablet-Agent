@@ -14,7 +14,9 @@ import kotlin.math.*
 internal data class GhostAppearance(val state: String="idle", val level: Float=0f,
     val accessory: String="none", val accent: Int=0xffb8a6ff.toInt(),
     val season: String="",val bank:Float=0f,val flightPitch:Float=0f,val flightYaw:Float=0f,
-    val mouthOpen:Float=-1f,val mouthWide:Float=0f)
+    val mouthOpen:Float=-1f,val mouthWide:Float=0f,
+    val palette:String="classic",val wisp:Boolean=false,val translucent:Boolean=true,
+    val glasses:Boolean=false,val bowTie:Boolean=false)
 
 /** GLES 2 renderer: real meshes, depth, lit normals and a deforming cloth sheet. */
 internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Renderer {
@@ -37,9 +39,14 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private val pink=Color.rgb(243,169,188); private val red=Color.rgb(214,53,78)
     private val dark=Color.rgb(36,27,53); private val green=Color.rgb(54,172,112)
     private var time=0f; private var wave=0f
+    private var presence=1f
+    private val torso=FloatArray(16)
+    private var currentPose:GhostMotion.Pose?=null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
+            // A recreated surface must prove a visible frame before hiding fallback.
+            motion.resetTransient();performing=false;presence=1f
             fun shader(type: Int, source: String): Int {
                 val s=glCreateShader(type); glShaderSource(s,source); glCompileShader(s)
                 val ok=IntArray(1); glGetShaderiv(s,GL_COMPILE_STATUS,ok,0)
@@ -51,17 +58,17 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeShape","uEyeGaze","uEyeSide","uLidTint").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
             meshes.clear()
-            mapOf("cloth" to GhostMesh.cloth(), "sphere" to GhostMesh.sphere(), "cone" to GhostMesh.cone()).forEach { (name,m) ->
+            mapOf("cloth" to GhostMesh.cloth(), "sphere" to GhostMesh.sphere(), "cone" to GhostMesh.cone(), "mouth" to GhostMesh.mouth()).forEach { (name,m) ->
                 val b=ByteBuffer.allocateDirect(m.vertices.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(m.vertices); position(0) }
                 val i=ByteBuffer.allocateDirect(m.indices.size*2).order(ByteOrder.nativeOrder()).asShortBuffer().apply { put(m.indices); position(0) }
                 meshes[name]=GpuMesh(b,i,m.indices.size)
             }
-            glEnable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA)
+            glEnable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA)
             glClearColor(0f,0f,0f,0f)
             Matrix.setLookAtM(camera,0,0f,0f,7f,0f,0f,0f,0f,1f,0f)
         } catch(e: Exception) {
@@ -76,40 +83,62 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         if(program==0) return
         val a=appearance; time=(SystemClock.elapsedRealtime()-epoch)/1000f
-        val tall=a.accessory in setOf("witch_hat","santa_hat","party_hat","bunny_ears","beanie")
+        val tall=a.wisp || a.accessory in setOf("witch_hat","santa_hat","party_hat","bunny_ears","beanie")
         val half=if(tall) 2.05f else 1.38f
         val hh=max(half,1.65f/aspect); val hw=hh*aspect
         Matrix.orthoM(projection,0,-hw,hw,-hh,hh,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
-        val p=motion.frame(time,a.state,a.season); wave=p.wave
+        val p=motion.frame(time,a.state,a.season,-a.bank/18f,a.flightPitch/9f); wave=p.wave;presence=p.presence;currentPose=p
         performing=motion.trick.isNotEmpty()
         Matrix.setIdentityM(parent,0); Matrix.translateM(parent,0,p.x,p.y,0f)
         Matrix.rotateM(parent,0,p.roll+a.bank,0f,0f,1f); Matrix.rotateM(parent,0,p.yaw+a.flightYaw,0f,1f,0f); Matrix.rotateM(parent,0,p.pitch+a.flightPitch,1f,0f,0f)
         Matrix.scaleM(parent,0,1+p.squash*.05f,1+sin(time*1.35f)*.009f-p.squash*.07f,1f)
+        System.arraycopy(parent,0,torso,0,16)
         glUseProgram(program)
+        glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,p.soft.turn*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
+        glUniform2f(u("uArms"),p.soft.left,p.soft.right)
+        glUniform2f(u("uLag"),p.soft.lagX,p.soft.lagZ)
+        glUniform1f(u("uPresence"),presence)
+        glUniform1f(u("uTransparency"),if(a.translucent)1f else 0f)
+        glUniform1f(u("uGlow"),if(a.palette=="glow") .38f else .06f)
+        val sheet=when(a.palette){"pink"->Color.rgb(255,210,230);"mint"->Color.rgb(201,246,229);"glow"->Color.rgb(187,255,225);else->white}
+
         glUniform1f(u("uTime"),time); glUniform1f(u("uWave"),wave)
         glUniform3f(u("uAccent"),Color.red(a.accent)/255f,Color.green(a.accent)/255f,Color.blue(a.accent)/255f)
-        part("cloth",0f,0f,0f,1f,1f,1f,white,cloth=true)
+        glEnable(GL_CULL_FACE);glCullFace(GL_BACK)
+        part("cloth",0f,0f,0f,1f,1f,1f,sheet,cloth=true)
+        glDisable(GL_CULL_FACE)
+        Matrix.translateM(parent,0,0f,.20f,0f)
+        Matrix.rotateM(parent,0,p.soft.turn,0f,1f,0f)
+        Matrix.rotateM(parent,0,p.soft.pitch,1f,0f,0f)
+        Matrix.rotateM(parent,0,p.soft.tilt,0f,0f,1f)
+        Matrix.translateM(parent,0,0f,-.20f,0f)
+        glUniform4f(u("uEyeShape"),p.blink,p.face.rest,p.face.joy,p.face.curious)
+        glUniform2f(u("uEyeGaze"),p.gazeX*2.6f/.15f,p.gazeY*2.6f/.19f)
+        glUniform3f(u("uLidTint"),Color.red(sheet)/255f,Color.green(sheet)/255f,Color.blue(sheet)/255f)
         for(s in listOf(-1,1)) {
-            val x=s*.27f+p.gazeX
-            part("sphere",x,.36f+p.gazeY,.52f,.080f*p.eyeWidth,.118f*p.blink,.038f,black,gloss=1f)
-            if(p.blink>.3f) part("sphere",x-.02f,.40f+p.gazeY,.56f,.018f,.024f,.013f,Color.WHITE)
+            glUniform1f(u("uEyeSide"),s.toFloat())
+            part("sphere",s*.185f,.35f+p.face.surprise*.015f,.53f,.1475f,.1925f*(1+p.face.surprise*.14f),.0675f,
+                Color.WHITE,rotation=-s*(4+p.face.worried*5),gloss=1f,eye=true)
+            val brow=Color.rgb((Color.red(sheet)*.75f+89*.25f).toInt(),(Color.green(sheet)*.75f+91*.25f).toInt(),(Color.blue(sheet)*.75f+112*.25f).toInt())
+            part("sphere",s*.185f-s*p.face.worried*.012f,.58f+p.face.surprise*.04f+p.face.curious*(if(s<0).03f else -.01f),.54f,
+                .115f,.0135f,.016f,brow,rotation=s*(p.face.worried*18-p.face.curious*12))
             part("sphere",s*.43f,.08f,.50f,.105f*p.cheek,.045f*p.cheek,.025f,pink)
         }
-        if(a.state=="speaking") {
-            val opening=if(a.mouthOpen>=0f) a.mouthOpen else a.level
-            part("sphere",0f,-.08f,.56f,.075f+.035f*a.mouthWide,.006f+.09f*opening,.014f,black)
-        } else if(a.state in setOf("thinking","connecting","processing")) {
-            part("sphere",0f,-.08f,.56f,.035f,.035f,.014f,black)
-        } else for(i in 0..18) {
-            val t=PI.toFloat()*(.12f+.76f*i/18)
-            part("sphere",cos(t)*.10f,-.04f-sin(t)*p.smile,.56f,.012f,.012f,.010f,black)
+        val speaking=a.state=="speaking"
+        glUniform4f(u("uMouthShape"),(if(a.mouthOpen>=0f)a.mouthOpen else a.level).coerceIn(0f,1f),a.mouthWide.coerceIn(-1f,1f),p.expression.toFloat(),if(speaking)1f else 0f)
+        part("mouth",0f,-.08f,.64f,.20f,.125f,1f,black)
+        if(a.wisp) for(i in 0..9) {
+            part("sphere",(i/9f).pow(2)*.08f-p.soft.lagX*i*.07f,1.06f+i*.023f,p.soft.lagZ*i*.06f,
+                .06f-i*.005f,.05f-i*.004f,.045f-i*.0035f,sheet)
         }
         accessories(a.accessory,a.accent)
+        if(a.glasses && a.accessory!="sunglasses") accessories("sunglasses",a.accent)
+        if(a.bowTie && a.accessory!="bow_tie") accessories("bow_tie",a.accent)
         // Existing SeasonParticles remains responsible for holiday effects.
     }
     private fun u(name: String)=uniforms.getValue(name)
     private fun part(mesh: String,x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,color: Int,
-                     rotation: Float=0f,gloss: Float=0f,cloth: Boolean=false) {
+                     rotation: Float=0f,gloss: Float=0f,cloth: Boolean=false,eye:Boolean=false) {
         val m=meshes.getValue(mesh)
         System.arraycopy(parent,0,model,0,16); Matrix.translateM(model,0,x,y,z)
         if(rotation!=0f) Matrix.rotateM(model,0,rotation,0f,0f,1f)
@@ -119,6 +148,8 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniformMatrix4fv(u("uMvp"),1,false,mvp,0); glUniformMatrix4fv(u("uModel"),1,false,model,0)
         glUniformMatrix3fv(u("uNormal"),1,false,normals,0)
         glUniform4f(u("uColor"),Color.red(color)/255f,Color.green(color)/255f,Color.blue(color)/255f,1f)
+        glUniform1f(u("uEye"),if(eye)1f else 0f)
+        glUniform1f(u("uMouth"),if(mesh=="mouth")1f else 0f)
         glUniform1f(u("uCloth"),if(cloth) 1f else 0f); glUniform1f(u("uGloss"),gloss)
         m.buffer.position(0); glVertexAttribPointer(pos,3,GL_FLOAT,false,24,m.buffer); glEnableVertexAttribArray(pos)
         m.buffer.position(3); glVertexAttribPointer(normal,3,GL_FLOAT,false,24,m.buffer); glEnableVertexAttribArray(normal)
@@ -150,48 +181,106 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             attribute vec3 aPosition; attribute vec3 aNormal;
             uniform mat4 uMvp; uniform mat4 uModel; uniform mat3 uNormal;
             uniform float uTime; uniform mediump float uCloth; uniform float uWave;
-            varying mediump vec3 vNormal; varying mediump vec3 vPosition;
+            uniform vec3 uHead;uniform vec2 uArms;uniform vec2 uLag;
+            varying mediump vec3 vNormal; varying mediump vec3 vPosition;varying mediump vec3 vLocal;
+            vec3 rz(vec3 p,float a){return vec3(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y,p.z);}
             vec3 drape(vec3 p) {
-                float fall=1.0-smoothstep(-0.95,0.24,p.y);
-                float side=smoothstep(0.55,1.35,abs(p.x));
-                float w=fall*fall+side*0.35;
-                p.x+=w*0.025*sin(uTime*1.7+p.y*3.1);
-                p.z+=w*0.032*sin(uTime*2.1+p.x*4.0+p.y*2.0);
-                p.y+=w*0.025*sin(uTime*1.9+p.x*3.4)+side*smoothstep(0.0,0.6,p.x)*uWave*0.28;
-                return p;
+                vec3 original=p;
+                float fall=1.0-smoothstep(-0.95,-0.12,p.y);
+                float side=smoothstep(0.58,1.30,abs(p.x));float band=exp(-pow((p.y+0.23)/0.40,2.0));
+                vec3 anchor=vec3(p.x<0.0?-0.60:0.60,-0.15,0.0);
+                p=mix(p,rz(p-anchor,p.x<0.0?uArms.x:uArms.y)+anchor,side*band);
+                p.z+=fall*fall*.028*sin(uTime*1.1+original.y*2.2);
+                float w=fall*fall+side*band*.16;
+                p.x+=w*(uLag.x+.040*sin(uTime*1.7+original.y*3.1)+.014*sin(uTime*2.6+original.x*4.2));
+                p.z+=w*(uLag.y+.052*sin(uTime*2.1+original.x*4.0+original.y*2.0)+.016*sin(uTime*3.2-original.x*5.2));
+                p.y+=fall*fall*(.035*sin(uTime*1.9+original.x*3.4)+.012*sin(uTime*2.8-original.x*5.0));
+                vec3 q=rz(p-vec3(0,.20,0),uHead.z);
+                q=vec3(q.x,cos(uHead.x)*q.y-sin(uHead.x)*q.z,sin(uHead.x)*q.y+cos(uHead.x)*q.z);
+                q=vec3(cos(uHead.y)*q.x+sin(uHead.y)*q.z,q.y,-sin(uHead.y)*q.x+cos(uHead.y)*q.z);
+                return mix(p,q+vec3(0,.20,0),smoothstep(-.50,-.14,p.y));
             }
             void main() {
-                vec3 p=aPosition; vec3 n=aNormal;
-                if(uCloth>0.5) {
-                    vec3 t=normalize(cross(n,abs(n.y)<0.9?vec3(0,1,0):vec3(1,0,0)));
-                    vec3 b=cross(n,t); p=drape(aPosition);
-                    n=normalize(cross(drape(aPosition+t*0.002)-p,drape(aPosition+b*0.002)-p));
-                }
-                vNormal=normalize(uNormal*n); vPosition=(uModel*vec4(p,1)).xyz;
+                vec3 p=aPosition;vec3 n=aNormal;
+                if(uCloth>.5){vec3 t=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0)));vec3 b=cross(n,t);p=drape(aPosition);n=normalize(cross(drape(aPosition+t*.002)-p,drape(aPosition+b*.002)-p));}
+                vNormal=normalize(uNormal*n);vPosition=(uModel*vec4(p,1)).xyz;vLocal=aPosition;
                 gl_Position=uMvp*vec4(p,1);
             }
         """.trimIndent()
         private val FRAGMENT="""
             precision mediump float;
-            uniform vec4 uColor; uniform vec3 uAccent; uniform float uCloth; uniform float uGloss;
-            varying vec3 vNormal; varying vec3 vPosition;
+            uniform float uEye;uniform vec4 uEyeShape;uniform vec2 uEyeGaze;uniform float uEyeSide;uniform vec3 uLidTint;
+            uniform vec4 uColor;uniform vec3 uAccent;uniform float uCloth;uniform float uGloss;
+            uniform float uPresence;uniform float uTransparency;uniform float uGlow;uniform float uMouth;uniform vec4 uMouthShape;
+            varying vec3 vNormal;varying vec3 vPosition;varying vec3 vLocal;
             void main() {
-                vec3 n=normalize(vNormal);
-                if(!gl_FrontFacing) n=-n;
-                vec3 light=normalize(vec3(-0.5,0.8,1.0));
-                float diffuse=max(dot(n,light),0.0);
-                vec3 base=mix(uColor.rgb,mix(uColor.rgb,uAccent,0.07),uCloth);
+                if(uMouth>.5) {
+    vec2 p=vLocal.xy;
+    float aa=0.025;
+    float alpha=0.0;
+    vec3 ink=vec3(0.055,0.045,0.075);
+    vec3 color=ink;
+    if(uMouthShape.w>0.5) {
+        // Playback supplies opening and SIGNED width. Narrow rounded vowels
+        // and wide shapes have distinct contours; no canned talking cycle.
+        float w=0.44+clamp(uMouthShape.y,-1.0,1.0)*0.16;
+        float h=0.035+clamp(uMouthShape.x,0.0,1.0)*0.62;
+        float curve=0.10*p.x*p.x;
+        float sdf=length(vec2(p.x/w,(p.y-curve)/h))-1.0;
+        alpha=1.0-smoothstep(-aa,aa,sdf);
+        float tongue=(1.0-smoothstep(0.0,0.06,p.y+h*0.45))*step(-h*0.78,p.y)*step(abs(p.x),w*.65);
+        color=mix(color,vec3(.72,.33,.43),tongue*uMouthShape.x*.65);
+    } else if(uMouthShape.z>4.5) {
+        float sdf=length(vec2(p.x/.42,(p.y+.10*p.x*p.x)/.68))-1.0;
+        alpha=1.0-smoothstep(-aa,aa,sdf);
+    } else if(uMouthShape.z>2.5 && uMouthShape.z<3.5) {
+        float upper=.09+.12*p.x*p.x;
+        float lower=-.34+.53*p.x*p.x;
+        alpha=(1.0-smoothstep(.63,.67,abs(p.x)))*smoothstep(lower-aa,lower+aa,p.y)*(1.0-smoothstep(upper-aa,upper+aa,p.y));
+        color=mix(ink,vec3(.98,.95,.94),smoothstep(-.09,-.05,p.y));
+    } else if(uMouthShape.z>3.5) {
+        float kiss=abs(abs(p.x)-.12);
+        float sdf=length(vec2(kiss/.13,p.y/.19))-1.0;
+        alpha=(1.0-smoothstep(-aa,aa,sdf))*.95;
+    } else if(uMouthShape.z>.5 && uMouthShape.z<1.5) {
+        float sdf=length(vec2(p.x/.23,p.y/.36))-1.0;
+        alpha=1.0-smoothstep(-aa,aa,sdf);
+    } else {
+        float curve=uMouthShape.z>1.5 ? .10-.48*p.x*p.x : -.10+.48*p.x*p.x;
+        alpha=(1.0-smoothstep(.55,.60,abs(p.x)))*(1.0-smoothstep(.045,.075,abs(p.y-curve)));
+    }
+
+                    gl_FragColor=vec4(color,alpha*uPresence);return;
+                }
+                vec3 surfaceColor=uColor.rgb;float gloss=uGloss;
+                if(uEye>.5) {
+    vec2 p = vLocal.xy;
+    vec2 gaze = vec2(clamp(uEyeGaze.x,-.28,.28), clamp(uEyeGaze.y,-.20,.20));
+    float pupil = 1.0 - smoothstep(.92,1.04,length((p-gaze)/vec2(.32,.43)));
+    vec3 color = mix(vec3(.96,.965,.98),vec3(.025,.022,.045),pupil);
+    float glint = 1.0-smoothstep(.065,.11,length(p-gaze-vec2(-.09,.15)));
+    float smallGlint = 1.0-smoothstep(.018,.04,length(p-gaze-vec2(.10,-.11)));
+    color = mix(color,vec3(1.0),pupil*max(glint,smallGlint*.5));
+    float aperture = clamp(uEyeShape.x*(1.0-uEyeShape.y*.85),.025,1.0);
+    float upper = -1.02 + 2.04*aperture - uEyeShape.w*.24*(uEyeSide>0.0?1.0:.25);
+    float lower = -1.0 + uEyeShape.z*.50*(1.0-p.x*p.x);
+    float lid = max(smoothstep(upper-.045,upper+.045,p.y),
+                    1.0-smoothstep(lower-.045,lower+.045,p.y));
+    color = mix(color,uLidTint*.96,lid);
+    // A small lid crease keeps a fully closed eye readable.
+    float crease = (1.0-smoothstep(.018,.045,abs(p.y-upper)))*(1.0-smoothstep(.65,.90,abs(p.x)));
+    color = mix(color,vec3(.20,.18,.25),crease*(1.0-aperture)*.75);
+                    surfaceColor=color;gloss=mix(.7,.02,lid);
+                }
+                vec3 n=normalize(vNormal);if(!gl_FrontFacing)n=-n;
+                vec3 light=normalize(vec3(-.5,.8,1));float diffuse=max(dot(n,light),0.0);
+                vec3 base=mix(surfaceColor,mix(surfaceColor,uAccent,.07),uCloth);
                 float rim=pow(1.0-max(dot(n,normalize(vec3(0,0,7)-vPosition)),0.0),3.0);
-                float spec=pow(max(dot(n,normalize(light+normalize(vec3(0,0,7)-vPosition))),0.0),48.0)*uGloss;
-                gl_FragColor=vec4(base*(0.40+0.60*diffuse)+uAccent*rim*0.10+vec3(spec*.7),1.0);
+                float spec=pow(max(dot(n,normalize(light+normalize(vec3(0,0,7)-vPosition))),0.0),48.0)*gloss;
+                float hem=1.0-smoothstep(-.93,-.20,vLocal.y);
+                float alpha=mix(1.0,mix(1.0,.94-.54*hem,uTransparency),uCloth)*uPresence;
+                gl_FragColor=vec4(base*(.52+.48*diffuse)+uAccent*rim*.10+vec3(spec*.7)+base*uGlow*uCloth,alpha);
             }
         """.trimIndent()
     }
 }
-
-
-
-
-
-
-
