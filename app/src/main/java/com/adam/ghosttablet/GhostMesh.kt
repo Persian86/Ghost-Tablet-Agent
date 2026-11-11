@@ -43,7 +43,7 @@ internal data class GhostMesh(val vertices: FloatArray, val indices: ShortArray)
             val arm=.36f*exp(-((u-.70f)/.16f).pow(2))*abs(cos(a)).pow(12)
             val r=radius+.075f*fall.pow(1.6f)*cos(10*a+.35f*fall)
             // Reverse angular direction for outward-facing normals.
-            floatArrayOf((r+arm)*cos(a), y+.11f*fall.pow(5)*cos(8*a)+.10f*arm, -r*.72f*sin(a))
+            floatArrayOf((r+arm)*cos(a), y+.065f*fall.pow(5)*cos(8*a)+.10f*arm, -r*.72f*sin(a))
         }
         fun sphere() = surface(16, 24) { u, v ->
             val p=u*PI.toFloat(); val a=v*(PI*2).toFloat()
