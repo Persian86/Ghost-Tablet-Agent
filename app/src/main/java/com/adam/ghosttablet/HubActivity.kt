@@ -1010,11 +1010,11 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun someoneArrived() {
-        orb.acknowledgeArrival()
         lastActivity = android.os.SystemClock.elapsedRealtime()
         stopPhotos()
         awakeUntil = System.currentTimeMillis() + 60_000
         applyNight()
+        orb.post { orb.acknowledgeArrival() }
     }
 
     /** Runs on the camera's worker thread. */
