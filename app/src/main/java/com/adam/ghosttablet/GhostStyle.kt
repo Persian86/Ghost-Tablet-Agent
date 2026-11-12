@@ -26,11 +26,17 @@ internal object GhostStyle {
         p.menu.add(0,11,11,"Translucent sheet").apply { isCheckable=true;isChecked=translucent(c) }
         p.menu.add(0,12,12,"Sunglasses").apply { isCheckable=true;isChecked=glasses(c) }
         p.menu.add(0,13,13,"Bow tie").apply { isCheckable=true;isChecked=bowTie(c) }
+        p.menu.add(0,30,30,"Ghost swoop & surprise")
         val outfit=p.menu.addSubMenu("Hat / seasonal accessory")
         listOf("Automatic seasonal","None","Witch hat","Christmas hat","Party hat","Beanie").forEachIndexed { i,label ->
             outfit.add(0,20+i,i,label).apply { isCheckable=true;isChecked=prefs(c).getString("hat","auto")==hats[i] }
         }
         p.setOnMenuItemClickListener { item ->
+            if(item.itemId==30){
+                if((anchor as? GhostFace)?.performSwoop()!=true)
+                    android.widget.Toast.makeText(c,"Ghost needs to be idle and visible to swoop",android.widget.Toast.LENGTH_SHORT).show()
+                return@setOnMenuItemClickListener true
+            }
             val e=prefs(c).edit()
             when(item.itemId) { in 0..3 -> e.putString("palette",keys[item.itemId]);10 -> e.putBoolean("wisp",!wisp(c));11 -> e.putBoolean("translucent",!translucent(c));12 -> e.putBoolean("glasses",!glasses(c));13 -> e.putBoolean("bowTie",!bowTie(c));in 20..25 -> e.putString("hat",hats[item.itemId-20]) }
             e.apply();true

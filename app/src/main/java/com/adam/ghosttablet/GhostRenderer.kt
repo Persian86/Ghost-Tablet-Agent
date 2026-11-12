@@ -24,6 +24,12 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private data class GpuMesh(val buffer: java.nio.FloatBuffer, val indices: java.nio.ShortBuffer, val count: Int)
     private val meshes=HashMap<String,GpuMesh>()
     private val motion=GhostMotion()
+    private val pendingSwoop=java.util.concurrent.atomic.AtomicBoolean(false)
+    fun cancelQueuedSwoop(){pendingSwoop.set(false)}
+    fun requestSwoop():Boolean {
+        if(!isReady || performing || appearance.state !in setOf("idle","ready") || appearance.season=="anzac")return false
+        return pendingSwoop.compareAndSet(false,true)
+    }
     @Volatile var performing=false; private set
     private var epoch=SystemClock.elapsedRealtime()
     private var program=0
@@ -46,7 +52,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
             // A recreated surface must prove a visible frame before hiding fallback.
-            motion.resetTransient();performing=false;presence=1f
+            pendingSwoop.set(false);motion.resetTransient();performing=false;presence=1f
             fun shader(type: Int, source: String): Int {
                 val s=glCreateShader(type); glShaderSource(s,source); glCompileShader(s)
                 val ok=IntArray(1); glGetShaderiv(s,GL_COMPILE_STATUS,ok,0)
@@ -58,7 +64,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -87,14 +93,15 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         val half=if(tall) 2.05f else 1.38f
         val hh=max(half,1.65f/aspect); val hw=hh*aspect
         Matrix.orthoM(projection,0,-hw,hw,-hh,hh,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
+        if(pendingSwoop.getAndSet(false))motion.startTrick("swoop",time,a.state,a.season)
         val p=motion.frame(time,a.state,a.season,-a.bank/18f,a.flightPitch/9f); wave=p.wave;presence=p.presence;currentPose=p
         performing=motion.trick.isNotEmpty()
         Matrix.setIdentityM(parent,0); Matrix.translateM(parent,0,p.x,p.y,0f)
         Matrix.rotateM(parent,0,p.roll+a.bank,0f,0f,1f); Matrix.rotateM(parent,0,p.yaw+a.flightYaw,0f,1f,0f); Matrix.rotateM(parent,0,p.pitch+a.flightPitch,1f,0f,0f)
-        Matrix.scaleM(parent,0,1+p.squash*.05f,1+sin(time*1.35f)*.009f-p.squash*.07f,1f)
+        Matrix.scaleM(parent,0,(1+p.squash*.05f-p.stretch*.55f)*p.fit,(1+sin(time*1.35f)*.009f-p.squash*.07f+p.stretch)*p.fit,p.fit)
         System.arraycopy(parent,0,torso,0,16)
         glUseProgram(program)
-        glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,p.soft.turn*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
+        glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,(p.soft.turn-p.notice*8)*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
         glUniform2f(u("uArms"),p.soft.left,p.soft.right)
         glUniform2f(u("uLag"),p.soft.lagX,p.soft.lagZ)
         glUniform1f(u("uPresence"),presence)
@@ -108,10 +115,11 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         part("cloth",0f,0f,0f,1f,1f,1f,sheet,cloth=true)
         glDisable(GL_CULL_FACE)
         Matrix.translateM(parent,0,0f,.20f,0f)
-        Matrix.rotateM(parent,0,p.soft.turn,0f,1f,0f)
+        Matrix.rotateM(parent,0,p.soft.turn-p.notice*8,0f,1f,0f)
         Matrix.rotateM(parent,0,p.soft.pitch,1f,0f,0f)
         Matrix.rotateM(parent,0,p.soft.tilt,0f,0f,1f)
         Matrix.translateM(parent,0,0f,-.20f,0f)
+        glUniform1f(u("uEyeSkeptic"),p.notice)
         glUniform4f(u("uEyeShape"),p.blink,p.face.rest,p.face.joy,p.face.curious)
         glUniform2f(u("uEyeGaze"),p.gazeX*2.6f/.15f,p.gazeY*2.6f/.19f)
         glUniform3f(u("uLidTint"),Color.red(sheet)/255f,Color.green(sheet)/255f,Color.blue(sheet)/255f)
@@ -215,7 +223,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         private val FRAGMENT="""
             precision mediump float;
             uniform vec4 uMouthForm;uniform vec2 uMouthDetail;
-            uniform float uEye;uniform vec4 uEyeShape;uniform vec2 uEyeGaze;uniform float uEyeSide;uniform vec3 uLidTint;
+            uniform float uEyeSkeptic;uniform float uEye;uniform vec4 uEyeShape;uniform vec2 uEyeGaze;uniform float uEyeSide;uniform vec3 uLidTint;
             uniform vec4 uColor;uniform vec3 uAccent;uniform float uCloth;uniform float uGloss;
             uniform float uPresence;uniform float uTransparency;uniform float uGlow;uniform float uMouth;uniform vec4 uMouthShape;
             varying vec3 vNormal;varying vec3 vPosition;varying vec3 vLocal;
@@ -259,6 +267,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     color = mix(color,vec3(1.0),pupil*max(glint,smallGlint*.5));
     float aperture = clamp(uEyeShape.x*(1.0-uEyeShape.y*.85),.025,1.0);
     float upper = -1.02 + 2.04*aperture - uEyeShape.w*.24*(uEyeSide>0.0?1.0:.25);
+    upper -= uEyeSkeptic * (.82 + p.x * uEyeSide * .16);
     float lower = -1.0 + uEyeShape.z*.50*(1.0-p.x*p.x);
     float lid = max(smoothstep(upper-.045,upper+.045,p.y),
                     1.0-smoothstep(lower-.045,lower+.045,p.y));
