@@ -83,7 +83,7 @@ internal class GhostMotion {
             nextBlink=t+if(blinkCount%5==0).32f else 3.8f+(Math.random()*3.4).toFloat()
         }
         val blinkPhase=(t-blinkAt)/.22f
-        val blink=if(blinkPhase in 0f..1f)sin(blinkPhase*PI.toFloat()).pow(2) else 0f
+        val blink=GhostSoftMotion.blinkClosure(blinkPhase)
         fun smooth(a:Float,b:Float,x:Float):Float { val u=((x-a)/(b-a)).coerceIn(0f,1f);return u*u*(3-2*u) }
         val fall=if(trick=="fall")smooth(.08f,.30f,p)*(1-smooth(.58f,.96f,p))*weight else 0f
         val giggle=if(trick=="giggle")sin(p*PI.toFloat()*12)*arc else 0f
@@ -112,7 +112,7 @@ internal class GhostMotion {
             1-.92f*max(sleeping,blink),
             if(trick=="bounce")sin(p*PI.toFloat()*6)*arc else 0f,
             wave,
-            sin(t*.32f)*.0085f+listening*sin(t*.7f)*.005f+peek*.006f+travelX*.018f,
+            sin(t*.32f)*.0035f+listening*sin(t*.7f)*.002f+peek*.006f+travelX*.018f,
             thinking*.016f,
             1+listening*.06f-thinking*.06f,
             .07f-listening*.04f+warmth*.025f,

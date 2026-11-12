@@ -24,6 +24,11 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
+      - name: Compile the actual OpenGL ES shaders
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools
+          python tools/check_avatar_shaders.py
       - name: Verify shared avatar sources
         run: python tools/check_avatar_source.py
       - name: Use CI Java instead of a workstation-specific daemon download
@@ -41,3 +46,4 @@ jobs:
         with:
           name: unit-test-results
           path: app/build/reports/tests/
+
