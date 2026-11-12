@@ -58,6 +58,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         override fun onActivitySaveInstanceState(a: Activity,b: Bundle) {}
         override fun onActivityDestroyed(a: Activity) {}
     }
+    private val frameClock:GhostFrameClock=GhostFrameClock { tick.run() }
     private val tick=object : Runnable {
         override fun run() {
             if(!ready || paused || !isShown || !foreground) return
@@ -78,7 +79,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
             if(now-powerCheckedAt>=5000){powerCheckedAt=now;powerSaving=power?.isPowerSaveMode==true}
             val active=displayState in setOf("speaking","listening","thinking","connecting","processing")
             val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true || (!powerSaving && cachedAppearance.temperament!="quiet" && displayState !in setOf("sleeping","muted","asleep"))
-            postDelayed(this,AnimationBudget.delay(active,moving,
+            frameClock.schedule(AnimationBudget.delay(active,moving,
                 (displayState in setOf("sleeping","muted","asleep") || (cachedAppearance.temperament=="quiet" && !active)),powerSaving))
         }
     }
@@ -112,7 +113,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         val delay=recovery.failed(android.os.SystemClock.elapsedRealtime())
         removeCallbacks(retryRenderer)
         if(delay!=null)postDelayed(retryRenderer,delay)
-        removeCallbacks(tick)
+        frameClock.cancel()
         surface?.let { it.setRendering(false); removeView(it) }
         surface=null; renderer=null; paused=true; renderReady=false
         legacy.visibility=View.VISIBLE
@@ -121,8 +122,8 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         if(!ready) return
         if(failed && isShown && foreground && isAttachedToWindow && recovery.allowed(android.os.SystemClock.elapsedRealtime())) { removeCallbacks(retryRenderer);post(retryRenderer) }
         val draw=surface!=null && isAttachedToWindow && isShown && windowVisibility==View.VISIBLE && foreground && surface?.visibility==View.VISIBLE
-        removeCallbacks(tick)
-        if(draw) { surface?.setRendering(true); paused=false; post(tick) }
+        frameClock.cancel()
+        if(draw) { surface?.setRendering(true); paused=false; frameClock.schedule(0) }
         else { recovery.hidden(); renderer?.cancelQueuedSwoop(); surface?.setRendering(false); paused=true }
     }
     fun acknowledgeArrival():Boolean {
@@ -143,7 +144,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         removeCallbacks(retryRenderer)
         recovery.hidden()
         renderer?.cancelQueuedSwoop()
-        removeCallbacks(tick)
+        frameClock.cancel()
         surface?.setRendering(false)
         paused=true
         if(watching) activity?.application?.unregisterActivityLifecycleCallbacks(lifecycle)
@@ -159,6 +160,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
 }
+
 
 
 

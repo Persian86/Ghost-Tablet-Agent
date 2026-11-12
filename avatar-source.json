@@ -5,11 +5,13 @@
   "sha256": {
     "GhostActing.kt": "3c978041c2fba0dd364b941de9ba3ddc9a59789d5572c33f62c8c1d5d88c33c9",
     "GhostFaceMotion.kt": "2ac32ad2b05661695e356a4c26b7ebe3b1884a33c142c7c1d3ebb8f6058a7f1f",
+    "GhostFrameCadence.kt": "a5caee0cbe0292fa4572ec9d2495ecd92df1672b8a9e416fca52a4e4f044c891",
+    "GhostFrameClock.kt": "7532af9c9887ccb7d03fd85aaeb502f77179b2f407041c15862f7cffaf219022",
     "GhostMesh.kt": "4b436f4b6554bb66e715dc3aae368e192c0f4c21664801a78fd1f72cae8262a3",
     "GhostMind.kt": "c2faf8c1fb33ddb34e775f217298747912e33e6a40b462adc1be45eb778ad410",
-    "GhostMotion.kt": "e0e56e5970e527c382326307df3bbc41d9fce51652d06415013246ba943eee61",
+    "GhostMotion.kt": "93a1a35fd66f53284855d45178cf4de0c5854b7463ca380e7cd155673a0ae4a9",
     "GhostRecovery.kt": "9abd7700852a3b78ee8697e53f04f7ee637ab7b05a46d2c361b77f84024b1324",
-    "GhostRenderer.kt": "9ea06e1273c0c0f6f1f94965bd2de66899665f4f97dd1c56d9a732bfcb0bec0f",
-    "GhostSoftMotion.kt": "274db5a68324b9288be8a277a9963804fd0369692122ac0c8a23065d77d4fd82"
+    "GhostRenderer.kt": "d0828785f9ac8fc9f7a8a1a6603c2c8d09f50c25425919f9e5139837f294a463",
+    "GhostSoftMotion.kt": "c22dd5a83aa2afe9a019c60b7892832084290d37992a367a60a5eaa221058eda"
   }
 }

@@ -64,7 +64,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -103,6 +103,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,(p.soft.turn+p.attentionHead-p.notice*8)*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
         glUniform2f(u("uArms"),p.soft.left,p.soft.right)
         glUniform2f(u("uLag"),p.soft.lagX,p.soft.lagZ)
+        glUniform3f(u("uFlutter"),p.soft.flutterX,p.soft.flutterZ,p.soft.flutterLift)
         glUniform1f(u("uPresence"),presence)
         glUniform1f(u("uTransparency"),if(a.translucent)1f else 0f)
         glUniform1f(u("uGlow"),if(a.palette=="glow") .38f else .06f)
@@ -192,7 +193,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             attribute vec3 aPosition; attribute vec3 aNormal;
             uniform mat4 uMvp; uniform mat4 uModel; uniform mat3 uNormal;
             uniform float uTime; uniform mediump float uCloth; uniform float uWave;
-            uniform vec3 uHead;uniform vec2 uArms;uniform vec2 uLag;
+            uniform vec3 uHead;uniform vec2 uArms;uniform vec2 uLag;uniform vec3 uFlutter;
             varying mediump vec3 vNormal; varying mediump vec3 vPosition;varying mediump vec3 vLocal;
             vec3 rz(vec3 p,float a){return vec3(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y,p.z);}
             vec3 drape(vec3 p) {
@@ -207,6 +208,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                 p.z+=w*(uLag.y+.052*sin(uTime*2.1+original.x*4.0+original.y*2.0)+.016*sin(uTime*3.2-original.x*5.2));
                 p.y+=fall*fall*(.025*sin(uTime*1.9+original.x*3.4)+.012*sin(uTime*2.8-original.x*5.0));
                 p.z+=fall*fall*fall*fall*.022*sin(uTime*1.3+original.x*2.4);
+                float lower=fall*fall;float ripple=lower*lower*sin(original.y*3.2-original.x*2.1);
+                p.x+=lower*clamp(uFlutter.x,-.045,.045)*(1.0+.25*ripple);
+                p.z+=lower*clamp(uFlutter.y,-.04,.04)*(1.0-.25*ripple);
+                p.y+=lower*clamp(uFlutter.z,-.025,.025)*(.7+.3*cos(original.x*4.0));
                 vec3 q=rz(p-vec3(0,.20,0),uHead.z);
                 q=vec3(q.x,cos(uHead.x)*q.y-sin(uHead.x)*q.z,sin(uHead.x)*q.y+cos(uHead.x)*q.z);
                 q=vec3(cos(uHead.y)*q.x+sin(uHead.y)*q.z,q.y,-sin(uHead.y)*q.x+cos(uHead.y)*q.z);
@@ -259,11 +264,21 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                 if(uEye>.5) {
     vec2 p = vLocal.xy;
     vec2 gaze = vec2(clamp(uEyeGaze.x,-.28,.28), clamp(uEyeGaze.y,-.20,.20));
-    float pupil = 1.0 - smoothstep(.92,1.04,length((p-gaze)/vec2(.32,.43)));
-    vec3 color = mix(vec3(.96,.965,.98),vec3(.025,.022,.045),pupil);
-    float glint = 1.0-smoothstep(.065,.11,length(p-gaze-vec2(-.09,.15)));
-    float smallGlint = 1.0-smoothstep(.018,.04,length(p-gaze-vec2(.10,-.11)));
-    color = mix(color,vec3(1.0),pupil*max(glint,smallGlint*.5));
+    vec2 irisPoint = (p-gaze)/vec2(.54,.65);
+    float radius = length(irisPoint);
+    float iris = 1.0-smoothstep(.94,1.02,radius);
+    float pupil = 1.0-smoothstep(.37,.43,radius);
+    float angle = atan(irisPoint.y,irisPoint.x+.00001);
+    float fibres = .5+.5*sin(angle*28.0+radius*12.0)*sin(angle*17.0-radius*8.0);
+    vec3 irisColor = mix(vec3(.055,.19,.29),vec3(.20,.53,.68),smoothstep(.24,.72,radius));
+    irisColor *= .94+.06*fibres;
+    irisColor = mix(irisColor,vec3(.025,.085,.13),smoothstep(.77,1.0,radius)*.85);
+    vec3 sclera = mix(vec3(.98,.985,.99),vec3(.86,.89,.94),smoothstep(.55,1.25,length(p))*.35);
+    vec3 color = mix(sclera,irisColor,iris);
+    color = mix(color,vec3(.012,.021,.035),pupil);
+    float glint = 1.0-smoothstep(.065,.13,length(p-gaze-vec2(-.14,.20)));
+    float smallGlint = 1.0-smoothstep(.022,.055,length(p-gaze-vec2(.16,-.16)));
+    color = mix(color,vec3(1.0),iris*max(glint,smallGlint*.65));
     float aperture = clamp(uEyeShape.x*(1.0-uEyeShape.y*.85),.025,1.0);
     float upper = -1.02 + 2.04*aperture - uEyeShape.w*.24*(uEyeSide>0.0?1.0:.25);
     upper -= uEyeSkeptic * (.82 + p.x * uEyeSide * .16);
@@ -277,13 +292,21 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                     surfaceColor=color;gloss=mix(.7,.02,lid);
                 }
                 vec3 n=normalize(vNormal);if(!gl_FrontFacing)n=-n;
-                vec3 light=normalize(vec3(-.5,.8,1));float diffuse=max(dot(n,light),0.0);
+                vec3 light=normalize(vec3(-.5,.8,1));float diffuse=max((dot(n,light)+.28)/1.28,0.0);
+                float fill=max(dot(n,normalize(vec3(.7,.2,-.8))),0.0);
                 vec3 base=mix(surfaceColor,mix(surfaceColor,uAccent,.07),uCloth);
                 float rim=pow(1.0-max(dot(n,normalize(vec3(0,0,7)-vPosition)),0.0),3.0);
                 float spec=pow(max(dot(n,normalize(light+normalize(vec3(0,0,7)-vPosition))),0.0),48.0)*gloss;
                 float hem=1.0-smoothstep(-.93,-.20,vLocal.y);
                 float alpha=mix(1.0,mix(1.0,.94-.54*hem,uTransparency),uCloth)*uPresence;
-                gl_FragColor=vec4(base*(.52+.48*diffuse)+uAccent*rim*.10+vec3(spec*.7)+base*uGlow*uCloth,alpha);
+                float angle=atan(vLocal.z/.72,vLocal.x);float fall=clamp((.32-vLocal.y)/1.26,0.0,1.0);
+                float cavity=(.5+.5*cos(angle*10.0+.35*fall))*hem*.045;
+                float edge=smoothstep(-.006,.060,vLocal.y+.94-.065*cos(angle*8.0));
+                alpha*=mix(1.0,edge,uTransparency*uCloth);
+                base*=1.0-cavity*uCloth;
+                vec3 lighting=vec3(.43+.50*diffuse)+uAccent*fill*.08;
+                float sheen=pow(1.0-abs(dot(n,normalize(vec3(0,0,7)-vPosition))),3.0)*.045;
+                gl_FragColor=vec4(base*lighting+uAccent*rim*.075+vec3(spec*.65)+base*(uGlow+sheen)*uCloth,alpha);
             }
         """.trimIndent()
     }
