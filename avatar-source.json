@@ -1,0 +1,15 @@
+{
+  "source_repository": "Persian86/DESK-TOP-AI",
+  "source_path": "shared/android-avatar",
+  "schema": 1,
+  "sha256": {
+    "GhostActing.kt": "3c978041c2fba0dd364b941de9ba3ddc9a59789d5572c33f62c8c1d5d88c33c9",
+    "GhostFaceMotion.kt": "2ac32ad2b05661695e356a4c26b7ebe3b1884a33c142c7c1d3ebb8f6058a7f1f",
+    "GhostMesh.kt": "4b436f4b6554bb66e715dc3aae368e192c0f4c21664801a78fd1f72cae8262a3",
+    "GhostMind.kt": "c2faf8c1fb33ddb34e775f217298747912e33e6a40b462adc1be45eb778ad410",
+    "GhostMotion.kt": "e0e56e5970e527c382326307df3bbc41d9fce51652d06415013246ba943eee61",
+    "GhostRecovery.kt": "9abd7700852a3b78ee8697e53f04f7ee637ab7b05a46d2c361b77f84024b1324",
+    "GhostRenderer.kt": "9ea06e1273c0c0f6f1f94965bd2de66899665f4f97dd1c56d9a732bfcb0bec0f",
+    "GhostSoftMotion.kt": "274db5a68324b9288be8a277a9963804fd0369692122ac0c8a23065d77d4fd82"
+  }
+}

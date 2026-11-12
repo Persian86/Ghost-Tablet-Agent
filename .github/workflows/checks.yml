@@ -1,0 +1,40 @@
+name: Check and build Ghost Android
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: android-actions/setup-android@v3
+      - name: Verify shared avatar sources
+        run: python tools/check_avatar_source.py
+      - name: Use CI Java instead of a workstation-specific daemon download
+        run: |
+          if [ -f gradle/gradle-daemon-jvm.properties ]; then rm gradle/gradle-daemon-jvm.properties; fi
+          chmod +x gradlew
+      - name: Build complete development app and run unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug -Pghost.versionCode=$(($(date +%s) / 60)) -Pghost.revision="$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghost-development-apk
+          path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/

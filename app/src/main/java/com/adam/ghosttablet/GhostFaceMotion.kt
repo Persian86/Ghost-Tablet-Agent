@@ -14,16 +14,14 @@ internal class GhostFaceMotion {
     fun reset(){mouth=floatArrayOf(.57f,.055f,.17f,-.08f,0f,0f);joy=Spring();curious=Spring();worried=Spring();surprise=Spring()}
     fun frame(dt:Float,j:Float,c:Float,w:Float,s:Float,rest:Float,expression:Int=0):Pose {
         val d=dt.coerceIn(0f,.1f)
-        val target=when(expression){
-            1->floatArrayOf(.23f,.36f,0f,0f,0f,0f)
-            2->floatArrayOf(.57f,.055f,-.17f,.08f,0f,0f)
-            3->floatArrayOf(.65f,.21f,.12f,-.06f,1f,0f)
-            4->floatArrayOf(.13f,.19f,0f,0f,0f,1f)
-            5->floatArrayOf(.42f,.68f,0f,0f,0f,0f)
-            else->floatArrayOf(.57f,.055f,.17f,-.08f,0f,0f)
-        }
+        val target=FORMS[expression.coerceIn(0,5)]
         val blend=1-exp(-d*18)
         for(i in mouth.indices)mouth[i]+=(target[i]-mouth[i])*blend
         return Pose(joy.step(j,16f,d),curious.step(c,13f,d),worried.step(w,16f,d),surprise.step(s,18f,d),rest.coerceIn(0f,1f),mouth.copyOf())
+    }
+    companion object {
+        private val FORMS=arrayOf(floatArrayOf(.57f,.055f,.17f,-.08f,0f,0f),floatArrayOf(.23f,.36f,0f,0f,0f,0f),
+            floatArrayOf(.57f,.055f,-.17f,.08f,0f,0f),floatArrayOf(.65f,.21f,.12f,-.06f,1f,0f),
+            floatArrayOf(.13f,.19f,0f,0f,0f,1f),floatArrayOf(.42f,.68f,0f,0f,0f,0f))
     }
 }

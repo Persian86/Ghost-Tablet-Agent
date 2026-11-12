@@ -16,6 +16,7 @@ internal class GhostMotion {
     private var reaction=""
     private var reactionStarted= -100f
     private var cancelledAt= -1f
+    private val mind=GhostMind()
     private val soft=GhostSoftMotion()
     private val face=GhostFaceMotion()
     private var blinkAt= -10f
@@ -26,6 +27,7 @@ internal class GhostMotion {
         if(trick.isNotEmpty() || state !in setOf("idle", "ready") || seasonalId=="anzac" ||
             name !in setOf("swoop","wave","twirl","flip","bounce","peek","wiggle","giggle","think","cheer","kiss","fall","vanish"))return false
         trick=name;greeted=true;started=t;cancelledAt= -1f
+        mind.record(name)
         next=t+30+(Math.random()*25).toFloat()
         return true
     }
@@ -36,9 +38,10 @@ internal class GhostMotion {
                     val soft:GhostSoftMotion.Pose=GhostSoftMotion.Pose(0f,0f,0f,0f,0f,0f,0f),
                     val presence:Float=1f,val expression:Int=0,
                     val face:GhostFaceMotion.Pose=GhostFaceMotion.Pose(),
-                    val fit:Float=1f,val stretch:Float=0f,val notice:Float=0f)
-    fun frame(t:Float,state:String,seasonalId:String,travelX:Float=0f,travelY:Float=0f):Pose {
+                    val fit:Float=1f,val stretch:Float=0f,val notice:Float=0f,val attentionGaze:Float=0f,val attentionHead:Float=0f)
+    fun frame(t:Float,state:String,seasonalId:String,travelX:Float=0f,travelY:Float=0f,temperament:String="playful",level:Float=0f):Pose {
         val dt=(t-last).coerceIn(0f,.1f);last=t
+        val attention=mind.frame(t,dt,if(state in setOf("idle","ready") && (abs(travelX)+abs(travelY)>.1f || trick=="swoop"))"travelling" else state,temperament,Math.random().toFloat(),level)
         val rest=state in setOf("sleeping","muted","asleep")
         val busy=state in setOf("thinking","connecting","processing")
         val attentive=rest || busy || state in setOf("speaking","listening") || seasonalId=="anzac"
@@ -60,8 +63,10 @@ internal class GhostMotion {
         thinking+=((if(busy)1f else 0f)-thinking)*blend
         listening+=((if(state=="listening")1f else 0f)-listening)*blend
         if(trick.isNotEmpty() && attentive && cancelledAt<0f){cancelledAt=t;next=t+30f}
-        if(trick.isEmpty() && t>=next && !attentive) {
-            startTrick(if(!greeted)"wave" else ((listOf("swoop","wave","twirl","bounce","peek","wiggle","giggle","think","cheer","kiss","fall")) + if(abs(travelX)+abs(travelY)>.1f) listOf("vanish") else emptyList()).random(),t,state,seasonalId)
+        if(trick.isEmpty() && t>=next && !attentive && temperament!="quiet") {
+            val names=listOf("swoop","wave","twirl","bounce","peek","wiggle","giggle","think","cheer","kiss","fall") + if(abs(travelX)+abs(travelY)>.1f)listOf("vanish") else emptyList()
+            val chosen=if(!greeted)"wave" else mind.choose(names,temperament,Math.random().toFloat())
+            if(chosen!=null && startTrick(chosen,t,state,seasonalId) && temperament=="calm")next+=35f
         }
         val p=((t-started)/(if(trick=="swoop")7.6f else if(trick=="fall")3.6f else 2.6f)).coerceIn(0f,1f)
         val fade=if(cancelledAt>=0f)(1-(t-cancelledAt)/.4f).coerceIn(0f,1f) else 1f
@@ -92,15 +97,15 @@ internal class GhostMotion {
         val fit=1-(if(trick=="swoop")window(0f,.12f,.90f,1f) else 0f)*.16f
         val expression=when { busy || trick=="think" -> 1; startle>.15f -> 5; relief>.1f -> 3; notice>.1f -> 2; trick=="fall" -> 5; trick in setOf("cheer","giggle") -> 3;trick=="kiss" -> 4;else -> 0 }
         val wave=(if(trick=="wave")sin(p*PI.toFloat()*6)*arc else wiggle*.6f)
-        val secondary=soft.frame(t,dt,travelX+acting.vx*actingWeight,travelY+acting.vy*actingWeight,sleeping,listening,thinking,wave)
+        val secondary=soft.frame(t,dt,travelX+acting.vx*actingWeight,travelY+acting.vy*actingWeight,sleeping,listening,thinking,wave,attention.nod)
         val facePose=face.frame(dt,
             (if(trick=="cheer")arc else 0f)+abs(giggle)+warmth*.5f+relief,
             listening*.7f+thinking*.8f+(if(trick=="think")arc else 0f)+notice,
             max(fall,startle),max(fall*.85f,startle),sleeping,expression)
         val calm=1-sleeping*.45f
         return Pose(
-            sin(t*.72f)*.016f*calm+peek*.045f+acting.x*actingWeight,
-            (sin(t*1.35f)*.032f+sin(t*.63f)*.013f)*calm+lift-fall*.1f+giggle*.02f+acting.y*actingWeight,
+            sin(t*.72f)*.016f*calm*attention.energy+peek*.045f+acting.x*actingWeight,
+            (sin(t*1.35f)*.032f*attention.energy+sin(t*.63f)*.013f)*calm+lift-fall*.1f+giggle*.02f+acting.y*actingWeight,
             sin(t*.95f)*1.2f+nod+(if(trick=="flip")360*eased*weight else 0f),
             sin(t*.5f)*(2+listening*3)+(if(trick=="twirl")360*eased*weight else 0f)+peek*9+acting.yaw*actingWeight,
             -7*sleeping+4*thinking+sin(t*.8f)*2.1f+tilt-peek*9+wiggle*7+fall*82+giggle*2+acting.roll*actingWeight,
@@ -111,7 +116,7 @@ internal class GhostMotion {
             thinking*.016f,
             1+listening*.06f-thinking*.06f,
             .07f-listening*.04f+warmth*.025f,
-            1+warmth*.16f,secondary,presence,expression,facePose,fit,acting.stretch*actingWeight,notice)
+            1+warmth*.16f,secondary,presence,expression,facePose,fit,acting.stretch*actingWeight,notice,attention.gaze,attention.head)
     }
 }
 

@@ -1010,6 +1010,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun someoneArrived() {
+        orb.acknowledgeArrival()
         lastActivity = android.os.SystemClock.elapsedRealtime()
         stopPhotos()
         awakeUntil = System.currentTimeMillis() + 60_000
@@ -1135,6 +1136,7 @@ class HubActivity : AppCompatActivity() {
         }
     }
 }
+
 
 
 

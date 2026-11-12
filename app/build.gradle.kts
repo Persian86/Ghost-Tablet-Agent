@@ -3,6 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Set release credentials outside source control. Debug builds remain installable.
+val ghostStore=providers.gradleProperty("ghost.keystore").orNull ?: System.getenv("GHOST_KEYSTORE")
+val ghostStorePass=System.getenv("GHOST_KEYSTORE_PASSWORD")
+val ghostAlias=System.getenv("GHOST_KEY_ALIAS")
+val ghostKeyPass=System.getenv("GHOST_KEY_PASSWORD")
+val ghostSigned=listOf(ghostStore,ghostStorePass,ghostAlias,ghostKeyPass).all{!it.isNullOrBlank()}
+val ghostLocalRevision=try {
+    if(!rootProject.file(".git").exists())null else providers.exec { workingDir(rootProject.projectDir);commandLine("git","rev-parse","--short=12","HEAD");isIgnoreExitValue=true }.standardOutput.asText.get().trim().takeIf{it.matches(Regex("[0-9a-fA-F]{7,40}"))}
+}catch(_:Exception){null}
+val ghostRevision=(providers.gradleProperty("ghost.revision").orNull ?: System.getenv("GITHUB_SHA") ?: ghostLocalRevision ?: "local").replace(Regex("[^A-Za-z0-9._-]"),"").take(40)
+
 android {
     namespace = "com.adam.ghosttablet"
     compileSdk = 35
@@ -11,17 +22,22 @@ android {
         applicationId = "com.adam.ghosttablet"
         minSdk = 26          // Android 8+
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = (project.findProperty("ghost.versionCode") as String?)?.toInt() ?: (System.currentTimeMillis()/60000).toInt()
+        versionName = "0.2.0"
+        buildConfigField("String", "REVISION", "\"$ghostRevision\"")
         buildConfigField("String", "DEFAULT_SERVER",
             "\"${(project.findProperty("ghost.server") as String? ?: "").trim()}\"")
     }
 
+    signingConfigs {
+        if(ghostSigned)create("ghostRelease") {
+            storeFile=file(ghostStore!!);storePassword=ghostStorePass;keyAlias=ghostAlias;keyPassword=ghostKeyPass
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key like your other apps, so it installs straight from Android Studio.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("ghostRelease")
         }
     }
     compileOptions {
@@ -54,3 +70,10 @@ dependencies {
 
 
 
+
+
+tasks.configureEach {
+    if(name=="packageRelease" || name=="bundleRelease")doFirst {
+        check(ghostSigned){"Release signing requires GHOST_KEYSTORE, GHOST_KEYSTORE_PASSWORD, GHOST_KEY_ALIAS and GHOST_KEY_PASSWORD. Use assembleDebug for a development build."}
+    }
+}

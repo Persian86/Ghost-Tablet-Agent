@@ -284,6 +284,7 @@ class LiveSession(
                 audioGeneration++
                 playQ.clear()
                 mouth?.interrupt()
+                Bus.post(Bus.Event.Voice("listening"))
             }
             if (sc.optBoolean("turnComplete")) finishTurn(scope)
         }
@@ -485,6 +486,7 @@ class LiveSession(
         onEnded()
     }
 }
+
 
 
 
