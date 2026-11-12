@@ -1014,6 +1014,7 @@ class HubActivity : AppCompatActivity() {
         stopPhotos()
         awakeUntil = System.currentTimeMillis() + 60_000
         applyNight()
+        orb.post { orb.acknowledgeArrival() }
     }
 
     /** Runs on the camera's worker thread. */
@@ -1135,6 +1136,7 @@ class HubActivity : AppCompatActivity() {
         }
     }
 }
+
 
 
 

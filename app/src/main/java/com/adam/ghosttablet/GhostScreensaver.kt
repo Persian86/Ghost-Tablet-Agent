@@ -21,6 +21,7 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
     private val hint=TextView(context).apply {
         text="Tap anywhere to return"; textSize=13f; gravity=Gravity.CENTER
     }
+    private val power=context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
     private var active=false
     private var built=false
     private var started=0L
@@ -42,7 +43,7 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
             setBackgroundColor(Ui.BG)
             clock.setTextColor(Season.soft(Ui.TEXT2))
             hint.setTextColor(Ui.DIM)
-            postDelayed(this,33)
+            postDelayed(this,AnimationBudget.delay(false,moving=true,saving=power?.isPowerSaveMode==true))
         }
     }
     init {
@@ -77,6 +78,7 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
     override fun onDetachedFromWindow() { removeCallbacks(step); super.onDetachedFromWindow() }
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); restart() }
 }
+
 
 
 

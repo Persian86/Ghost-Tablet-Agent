@@ -26,6 +26,16 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     private var surface: GhostSurface?=null
     private var renderer: GhostRenderer?=null
     private var failed=false
+    private val recovery=GhostRecovery()
+    private var appearanceAt= -1000L
+    private var appearanceRevision= -1
+    private var appearanceDressUp=true
+    private var cachedAppearance=GhostAppearance()
+    private val retryRenderer=Runnable {
+        if(isAttachedToWindow && isShown && foreground && recovery.allowed(android.os.SystemClock.elapsedRealtime())){
+            failed=false;onSizeChanged(width,height,width,height)
+        }
+    }
     private var paused=true
     private var renderReady=false
     private var foreground=true
@@ -53,18 +63,23 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
             if(!ready || paused || !isShown || !foreground) return
             val speech=GhostSpeech.snapshot
             val displayState=if(speech.enabled && speech.shape.active) "speaking" else state
-            renderer?.appearance=GhostAppearance(displayState,level,if(dressUp) GhostStyle.accessory(context,Season.accessory()) else "none",
-                Season.accent(Ui.ACCENT),Season.id(),flightBank,flightPitch,flightYaw,
-                if(speech.enabled) speech.shape.opening else -1f,if(speech.enabled) speech.shape.width else 0f,
-                GhostStyle.palette(context),GhostStyle.wisp(context),GhostStyle.translucent(context),
-                dressUp && GhostStyle.glasses(context),dressUp && GhostStyle.bowTie(context))
+            if(renderReady && !failed)recovery.visible(android.os.SystemClock.elapsedRealtime())
+            val appearanceNow=android.os.SystemClock.elapsedRealtime()
+            if(appearanceNow-appearanceAt>=1000 || appearanceRevision!=GhostStyle.revision || appearanceDressUp!=dressUp){
+                cachedAppearance=GhostAppearance(accessory=if(dressUp)GhostStyle.accessory(context,Season.accessory()) else "none",
+                    accent=Season.accent(Ui.ACCENT),season=Season.id(),palette=GhostStyle.palette(context),wisp=GhostStyle.wisp(context),
+                    translucent=GhostStyle.translucent(context),glasses=dressUp && GhostStyle.glasses(context),bowTie=dressUp && GhostStyle.bowTie(context),temperament=GhostStyle.temperament(context))
+                appearanceAt=appearanceNow;appearanceRevision=GhostStyle.revision;appearanceDressUp=dressUp
+            }
+            renderer?.appearance=cachedAppearance.copy(state=displayState,level=level,bank=flightBank,flightPitch=flightPitch,flightYaw=flightYaw,
+                mouthOpen=if(speech.enabled)speech.shape.opening else -1f,mouthWide=if(speech.enabled)speech.shape.width else 0f)
             surface?.requestFrame()
             val now=android.os.SystemClock.elapsedRealtime()
             if(now-powerCheckedAt>=5000){powerCheckedAt=now;powerSaving=power?.isPowerSaveMode==true}
             val active=displayState in setOf("speaking","listening","thinking","connecting","processing")
-            val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true || (!powerSaving && displayState !in setOf("sleeping","muted","asleep"))
+            val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true || (!powerSaving && cachedAppearance.temperament!="quiet" && displayState !in setOf("sleeping","muted","asleep"))
             postDelayed(this,AnimationBudget.delay(active,moving,
-                displayState in setOf("sleeping","muted","asleep"),powerSaving))
+                (displayState in setOf("sleeping","muted","asleep") || (cachedAppearance.temperament=="quiet" && !active)),powerSaving))
         }
     }
     init {
@@ -77,11 +92,11 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         if(large && surface==null && !failed) {
             val supports=(context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).deviceConfigurationInfo.reqGlEsVersion>=0x20000
             if(supports) try {
-                val r=GhostRenderer { post { fallback() } }
+                val r=GhostRenderer { }
                 val view=GhostSurface(context,r,{
                     renderReady=false; legacy.visibility=View.VISIBLE
                 },{
-                    if(surface!=null && !failed) { renderReady=true; legacy.visibility=View.GONE }
+                    if(surface!=null && !failed) { renderReady=true; recovery.visible(android.os.SystemClock.elapsedRealtime()); legacy.visibility=View.GONE }
                 },{ fallback() })
                 surface=view; renderer=r
                 addView(view,LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT))
@@ -92,7 +107,11 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
     private fun fallback() {
+        if(failed)return
         failed=true
+        val delay=recovery.failed(android.os.SystemClock.elapsedRealtime())
+        removeCallbacks(retryRenderer)
+        if(delay!=null)postDelayed(retryRenderer,delay)
         removeCallbacks(tick)
         surface?.let { it.setRendering(false); removeView(it) }
         surface=null; renderer=null; paused=true; renderReady=false
@@ -100,10 +119,15 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     }
     private fun updateRendering() {
         if(!ready) return
+        if(failed && isShown && foreground && isAttachedToWindow && recovery.allowed(android.os.SystemClock.elapsedRealtime())) { removeCallbacks(retryRenderer);post(retryRenderer) }
         val draw=surface!=null && isAttachedToWindow && isShown && windowVisibility==View.VISIBLE && foreground && surface?.visibility==View.VISIBLE
         removeCallbacks(tick)
         if(draw) { surface?.setRendering(true); paused=false; post(tick) }
-        else { renderer?.cancelQueuedSwoop(); surface?.setRendering(false); paused=true }
+        else { recovery.hidden(); renderer?.cancelQueuedSwoop(); surface?.setRendering(false); paused=true }
+    }
+    fun acknowledgeArrival():Boolean {
+        if(paused || !isShown || renderer?.requestGreeting()!=true)return false
+        surface?.requestFrame();return true
     }
     fun performSwoop():Boolean {
         if(paused || !isShown || renderer?.requestSwoop()!=true)return false
@@ -116,6 +140,8 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         updateRendering()
     }
     override fun onDetachedFromWindow() {
+        removeCallbacks(retryRenderer)
+        recovery.hidden()
         renderer?.cancelQueuedSwoop()
         removeCallbacks(tick)
         surface?.setRendering(false)

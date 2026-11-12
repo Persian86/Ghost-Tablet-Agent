@@ -16,7 +16,7 @@ internal data class GhostAppearance(val state: String="idle", val level: Float=0
     val season: String="",val bank:Float=0f,val flightPitch:Float=0f,val flightYaw:Float=0f,
     val mouthOpen:Float=-1f,val mouthWide:Float=0f,
     val palette:String="classic",val wisp:Boolean=false,val translucent:Boolean=true,
-    val glasses:Boolean=false,val bowTie:Boolean=false)
+    val glasses:Boolean=false,val bowTie:Boolean=false,val temperament:String="playful")
 
 /** GLES 2 renderer: real meshes, depth, lit normals and a deforming cloth sheet. */
 internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Renderer {
@@ -24,15 +24,17 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private data class GpuMesh(val buffer: java.nio.FloatBuffer, val indices: java.nio.ShortBuffer, val count: Int)
     private val meshes=HashMap<String,GpuMesh>()
     private val motion=GhostMotion()
-    private val pendingSwoop=java.util.concurrent.atomic.AtomicBoolean(false)
-    fun cancelQueuedSwoop(){pendingSwoop.set(false)}
-    fun requestSwoop():Boolean {
+    private val pendingSwoop=java.util.concurrent.atomic.AtomicReference<String?>(null)
+    fun cancelQueuedSwoop(){pendingSwoop.set(null)}
+    fun requestSwoop()=requestAction("swoop")
+    fun requestGreeting()=requestAction("wave")
+    private fun requestAction(name:String):Boolean {
         if(!isReady || performing || appearance.state !in setOf("idle","ready") || appearance.season=="anzac")return false
-        return pendingSwoop.compareAndSet(false,true)
+        return pendingSwoop.compareAndSet(null,name)
     }
     @Volatile var performing=false; private set
     private var epoch=SystemClock.elapsedRealtime()
-    private var program=0
+    @Volatile private var program=0
     val isReady: Boolean get() = program != 0
     private val uniforms=HashMap<String,Int>()
     private var pos=0; private var normal=0
@@ -46,13 +48,11 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private val dark=Color.rgb(36,27,53); private val green=Color.rgb(54,172,112)
     private var time=0f; private var wave=0f
     private var presence=1f
-    private val torso=FloatArray(16)
-    private var currentPose:GhostMotion.Pose?=null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
             // A recreated surface must prove a visible frame before hiding fallback.
-            pendingSwoop.set(false);motion.resetTransient();performing=false;presence=1f
+            pendingSwoop.set(null);motion.resetTransient();performing=false;presence=1f
             fun shader(type: Int, source: String): Int {
                 val s=glCreateShader(type); glShaderSource(s,source); glCompileShader(s)
                 val ok=IntArray(1); glGetShaderiv(s,GL_COMPILE_STATUS,ok,0)
@@ -93,15 +93,14 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         val half=if(tall) 2.05f else 1.38f
         val hh=max(half,1.65f/aspect); val hw=hh*aspect
         Matrix.orthoM(projection,0,-hw,hw,-hh,hh,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
-        if(pendingSwoop.getAndSet(false))motion.startTrick("swoop",time,a.state,a.season)
-        val p=motion.frame(time,a.state,a.season,-a.bank/18f,a.flightPitch/9f); wave=p.wave;presence=p.presence;currentPose=p
+        pendingSwoop.getAndSet(null)?.let { motion.startTrick(it,time,a.state,a.season) }
+        val p=motion.frame(time,a.state,a.season,-a.bank/18f,a.flightPitch/9f,a.temperament,a.level); wave=p.wave;presence=p.presence
         performing=motion.trick.isNotEmpty()
         Matrix.setIdentityM(parent,0); Matrix.translateM(parent,0,p.x,p.y,0f)
         Matrix.rotateM(parent,0,p.roll+a.bank,0f,0f,1f); Matrix.rotateM(parent,0,p.yaw+a.flightYaw,0f,1f,0f); Matrix.rotateM(parent,0,p.pitch+a.flightPitch,1f,0f,0f)
         Matrix.scaleM(parent,0,(1+p.squash*.05f-p.stretch*.55f)*p.fit,(1+sin(time*1.35f)*.009f-p.squash*.07f+p.stretch)*p.fit,p.fit)
-        System.arraycopy(parent,0,torso,0,16)
         glUseProgram(program)
-        glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,(p.soft.turn-p.notice*8)*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
+        glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,(p.soft.turn+p.attentionHead-p.notice*8)*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
         glUniform2f(u("uArms"),p.soft.left,p.soft.right)
         glUniform2f(u("uLag"),p.soft.lagX,p.soft.lagZ)
         glUniform1f(u("uPresence"),presence)
@@ -115,13 +114,13 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         part("cloth",0f,0f,0f,1f,1f,1f,sheet,cloth=true)
         glDisable(GL_CULL_FACE)
         Matrix.translateM(parent,0,0f,.20f,0f)
-        Matrix.rotateM(parent,0,p.soft.turn-p.notice*8,0f,1f,0f)
+        Matrix.rotateM(parent,0,p.soft.turn+p.attentionHead-p.notice*8,0f,1f,0f)
         Matrix.rotateM(parent,0,p.soft.pitch,1f,0f,0f)
         Matrix.rotateM(parent,0,p.soft.tilt,0f,0f,1f)
         Matrix.translateM(parent,0,0f,-.20f,0f)
         glUniform1f(u("uEyeSkeptic"),p.notice)
         glUniform4f(u("uEyeShape"),p.blink,p.face.rest,p.face.joy,p.face.curious)
-        glUniform2f(u("uEyeGaze"),p.gazeX*2.6f/.15f,p.gazeY*2.6f/.19f)
+        glUniform2f(u("uEyeGaze"),(p.gazeX*2.6f+p.attentionGaze*.01f)/.15f,p.gazeY*2.6f/.19f)
         glUniform3f(u("uLidTint"),Color.red(sheet)/255f,Color.green(sheet)/255f,Color.blue(sheet)/255f)
         for(s in listOf(-1,1)) {
             glUniform1f(u("uEyeSide"),s.toFloat())
