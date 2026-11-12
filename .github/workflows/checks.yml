@@ -21,6 +21,9 @@ jobs:
         with:
           python-version: '3.12'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+          log-accepted-android-sdk-licenses: false
       - name: Verify shared avatar sources
         run: python tools/check_avatar_source.py
       - name: Use CI Java instead of a workstation-specific daemon download
