@@ -36,13 +36,13 @@ class GhostExpressiveTest {
     @Test fun mouthMorphsWithoutSnappingAndResetsToSmile(){
         val f=GhostFaceMotion()
         val first=f.frame(0f,0f,0f,0f,0f,0f,5).mouth
-        assertEquals(.055f,first[1],0f)
+        assertEquals(.37f,first[1],0f)
         var p=f.frame(1/60f,0f,0f,0f,0f,0f,5).mouth
-        assertTrue(p[1]>.055f && p[1]<.68f)
+        assertTrue(p[1]>.37f && p[1]<.68f)
         for(i in 1..60)p=f.frame(1/60f,0f,0f,0f,0f,0f,5).mouth
         assertTrue(p[1]>.67f)
         val next=f.frame(1/60f,0f,0f,0f,0f,0f,0).mouth
-        assertTrue(next[1]>.055f && next[1]<p[1])
-        f.reset();assertEquals(.055f,f.frame(0f,0f,0f,0f,0f,0f).mouth[1],0f)
+        assertTrue(next[1]>.37f && next[1]<p[1])
+        f.reset();assertEquals(.37f,f.frame(0f,0f,0f,0f,0f,0f).mouth[1],0f)
     }
 }

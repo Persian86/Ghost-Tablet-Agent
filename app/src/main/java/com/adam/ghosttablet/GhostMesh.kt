@@ -34,17 +34,20 @@ internal data class GhostMesh(val vertices: FloatArray, val indices: ShortArray)
             }
             return GhostMesh(vertices, indices.toShortArray())
         }
-        fun cloth() = surface(48, 96) { u, v ->
-            val a = v * (PI*2).toFloat()
-            val fall = ((u-.42f)/.58f).coerceIn(0f,1f)
-            val radius: Float; val y: Float
-            if (u < .48f) { val t = u/.48f*(PI/2).toFloat(); radius=max(.0001f,.76f*sin(t)); y=.32f+.78f*cos(t) }
-            else { val t=(u-.48f)/.52f; radius=.76f+.10f*t*t; y=.32f-1.26f*t }
-            val arm=.36f*exp(-((u-.70f)/.16f).pow(2))*abs(cos(a)).pow(12)
-            val r=radius+.075f*fall.pow(1.6f)*cos(10*a+.35f*fall)
-            // Reverse angular direction for outward-facing normals.
-            floatArrayOf((r+arm)*cos(a), y+.065f*fall.pow(5)*cos(8*a)+.10f*arm, -r*.72f*sin(a))
+        private fun smooth(a:Float,b:Float,x:Float):Float {val t=((x-a)/(b-a)).coerceIn(0f,1f);return t*t*(3-2*t)}
+        /** Approved Ghost Sheet 2.1 Long, converted from Blender Z-up to Y-up. */
+        fun sheetPoint(u:Float,a:Float):FloatArray {
+            if(u<.38f){val h=u/.38f*(PI/2).toFloat();return floatArrayOf(.86f*sin(h)*cos(a),.55f+.94f*cos(h),-.6536f*sin(h)*sin(a))}
+            val v=(u-.38f)/.62f
+            val ripple=(.165f*cos(7*a+.65f*v)+.045f*cos(11*a-.8f*v))*smooth(.06f,.72f,v)
+            var radius=.86f+.14f*smooth(0f,.9f,v)+ripple
+            val wing=.24f*exp(-((v-.25f)/.17f).pow(2))*abs(cos(a)).pow(12)*smooth(0f,.12f,v)
+            val roll=smooth(.83f,1f,v)
+            radius+=wing-.13f*(1-cos(roll*(PI/2).toFloat()))
+            val y=.55f-2.45f*v+(.13f*cos(7*a+.65f)+.035f*cos(3*a))*smooth(.35f,1f,v)+.14f*sin(roll*(PI/2).toFloat())+wing*.32f
+            return floatArrayOf(radius*cos(a)+.035f*v*v*sin(a+.4f),y,-radius*.76f*sin(a))
         }
+        fun cloth() = surface(64,128) {u,v->sheetPoint(u,v*(PI*2).toFloat())}
         fun sphere() = surface(16, 24) { u, v ->
             val p=u*PI.toFloat(); val a=v*(PI*2).toFloat()
             floatArrayOf(sin(p)*cos(a), cos(p), -sin(p)*sin(a))

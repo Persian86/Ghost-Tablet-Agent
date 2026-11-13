@@ -64,7 +64,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -90,9 +90,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         if(program==0) return
         val a=appearance; time=(SystemClock.elapsedRealtime()-epoch)/1000f
         val tall=a.wisp || a.accessory in setOf("witch_hat","santa_hat","party_hat","bunny_ears","beanie")
-        val half=if(tall) 2.05f else 1.38f
-        val hh=max(half,1.65f/aspect); val hw=hh*aspect
-        Matrix.orthoM(projection,0,-hw,hw,-hh,hh,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
+        val half=if(tall) 2.90f else 2.50f
+        val hh=max(half,(if(tall)2.50f else 2.25f)/aspect); val hw=hh*aspect
+        Matrix.orthoM(projection,0,-hw,hw,-hh-.20f,hh-.20f,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
         pendingSwoop.getAndSet(null)?.let { motion.startTrick(it,time,a.state,a.season) }
         val p=motion.frame(time,a.state,a.season,-a.bank/18f,a.flightPitch/9f,a.temperament,a.level); wave=p.wave;presence=p.presence
         performing=motion.trick.isNotEmpty()
@@ -107,40 +107,41 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform1f(u("uPresence"),presence)
         glUniform1f(u("uTransparency"),if(a.translucent)1f else 0f)
         glUniform1f(u("uGlow"),if(a.palette=="glow") .38f else .06f)
+        glUniform1f(u("uRest"),p.face.rest)
         val sheet=when(a.palette){"pink"->Color.rgb(255,210,230);"mint"->Color.rgb(201,246,229);"glow"->Color.rgb(187,255,225);else->white}
 
         glUniform1f(u("uTime"),time); glUniform1f(u("uWave"),wave)
         glUniform3f(u("uAccent"),Color.red(a.accent)/255f,Color.green(a.accent)/255f,Color.blue(a.accent)/255f)
-        glEnable(GL_CULL_FACE);glCullFace(GL_BACK)
+        glDisable(GL_CULL_FACE) // The open sheet is visible from both sides.
         part("cloth",0f,0f,0f,1f,1f,1f,sheet,cloth=true)
         glDisable(GL_CULL_FACE)
-        Matrix.translateM(parent,0,0f,.20f,0f)
+        Matrix.translateM(parent,0,0f,.55f,0f)
         Matrix.rotateM(parent,0,p.soft.turn+p.attentionHead-p.notice*8,0f,1f,0f)
         Matrix.rotateM(parent,0,p.soft.pitch,1f,0f,0f)
         Matrix.rotateM(parent,0,p.soft.tilt,0f,0f,1f)
-        Matrix.translateM(parent,0,0f,-.20f,0f)
+        Matrix.translateM(parent,0,0f,-.55f,0f)
         glUniform1f(u("uEyeSkeptic"),p.notice)
         glUniform4f(u("uEyeShape"),p.blink,p.face.rest,p.face.joy,p.face.curious)
         glUniform2f(u("uEyeGaze"),(p.gazeX*2.6f+p.attentionGaze*.01f)/.15f,p.gazeY*2.6f/.19f)
         glUniform3f(u("uLidTint"),Color.red(sheet)/255f,Color.green(sheet)/255f,Color.blue(sheet)/255f)
         for(s in listOf(-1,1)) {
             glUniform1f(u("uEyeSide"),s.toFloat())
-            part("sphere",s*.185f,.35f+p.face.surprise*.015f,.51f,.1625f,.2075f,.0375f,sheet)
-            part("sphere",s*.185f,.35f+p.face.surprise*.015f,.53f,.1475f,.1925f*(1+p.face.surprise*.14f),.0525f,
+            part("sphere",s*.305f,.83f+p.face.surprise*.015f,.57f,.245f,.22f,.035f,sheet)
+            part("sphere",s*.305f,.83f+p.face.surprise*.015f,.59f,.233f,.20f*(1+p.face.surprise*.14f),.06f,
                 Color.WHITE,rotation=-s*(4+p.face.worried*5),gloss=1f,eye=true)
             val brow=Color.rgb((Color.red(sheet)*.75f+89*.25f).toInt(),(Color.green(sheet)*.75f+91*.25f).toInt(),(Color.blue(sheet)*.75f+112*.25f).toInt())
-            part("sphere",s*.185f-s*p.face.worried*.012f,.58f+p.face.surprise*.04f+p.face.curious*(if(s<0).03f else -.01f),.54f,
-                .115f,.0135f,.016f,brow,rotation=s*(p.face.worried*18-p.face.curious*12))
-            part("sphere",s*.43f,.08f,.50f,.105f*p.cheek,.045f*p.cheek,.025f,pink)
+            part("sphere",s*.305f-s*p.face.worried*.012f,1.11f+p.face.surprise*.04f+p.face.curious*(if(s<0).03f else -.01f),.49f,
+                .14f,.0135f,.016f,brow,rotation=s*(p.face.worried*18-p.face.curious*12))
+            // Soft blush is shaded directly into the cloth.
         }
         val mf=p.face.mouth
         glUniform4f(u("uMouthForm"),mf[0],mf[1],mf[2],mf[3])
         glUniform2f(u("uMouthDetail"),mf[4],mf[5])
         val speaking=a.state=="speaking"
         glUniform4f(u("uMouthShape"),(if(a.mouthOpen>=0f)a.mouthOpen else a.level).coerceIn(0f,1f),a.mouthWide.coerceIn(-1f,1f),p.expression.toFloat(),if(speaking)1f else 0f)
-        part("mouth",0f,-.08f,.64f,.20f,.125f,1f,black)
+        part("mouth",0f,.29f,.69f,.38f,.23f,1f,black)
         if(a.wisp) for(i in 0..9) {
-            part("sphere",(i/9f).pow(2)*.08f-p.soft.lagX*i*.07f,1.06f+i*.023f,p.soft.lagZ*i*.06f,
+            part("sphere",(i/9f).pow(2)*.08f-p.soft.lagX*i*.07f,1.45f+i*.023f,p.soft.lagZ*i*.06f,
                 .06f-i*.005f,.05f-i*.004f,.045f-i*.0035f,sheet)
         }
         accessories(a.accessory,a.accent)
@@ -167,7 +168,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         m.buffer.position(3); glVertexAttribPointer(normal,3,GL_FLOAT,false,24,m.buffer); glEnableVertexAttribArray(normal)
         m.indices.position(0); glDrawElements(GL_TRIANGLES,m.count,GL_UNSIGNED_SHORT,m.indices)
     }
+    private val accessoryParent=FloatArray(16)
     private fun accessories(kind: String, accent: Int) {
+        System.arraycopy(parent,0,accessoryParent,0,16)
+        if(kind!="sunglasses" && kind!="bow_tie")Matrix.translateM(parent,0,0f,.39f,0f)
         fun ball(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int)=part("sphere",x,y,z,sx,sy,sz,c)
         when(kind) {
             "witch_hat" -> { ball(0f,1.13f,0f,.55f,.025f,.43f,dark); part("cone",0f,1.14f,0f,.34f,.62f,.32f,dark,10f); ball(0f,1.21f,.01f,.31f,.04f,.30f,accent) }
@@ -175,8 +179,8 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             "party_hat" -> { part("cone",0f,1.10f,0f,.29f,.65f,.29f,accent); ball(0f,1.76f,0f,.065f,.065f,.065f,pink) }
             "bunny_ears" -> for(s in listOf(-1,1)) { ball(s*.22f,1.40f,0f,.11f,.39f,.08f,Color.WHITE); ball(s*.22f,1.40f,.075f,.06f,.30f,.02f,pink) }
             "beanie" -> { ball(0f,1.12f,0f,.41f,.19f,.36f,accent); ball(0f,1.05f,0f,.42f,.04f,.37f,Color.WHITE); ball(0f,1.37f,0f,.085f,.085f,.085f,Color.WHITE) }
-            "sunglasses" -> { for(s in listOf(-1,1)) ball(s*.27f,.36f,.59f,.19f,.14f,.03f,dark); ball(0f,.36f,.60f,.28f,.015f,.02f,dark) }
-            "bow_tie" -> { ball(-.1f,-.27f,.58f,.12f,.075f,.03f,accent); ball(.1f,-.27f,.58f,.12f,.075f,.03f,accent); ball(0f,-.27f,.61f,.05f,.05f,.035f,accent) }
+            "sunglasses" -> { for(s in listOf(-1,1)) ball(s*.305f,.83f,.67f,.25f,.20f,.03f,dark); ball(0f,.83f,.69f,.31f,.015f,.02f,dark) }
+            "bow_tie" -> { ball(-.1f, .02f,.69f,.12f,.075f,.03f,accent); ball(.1f, .02f,.69f,.12f,.075f,.03f,accent); ball(0f, .02f,.72f,.05f,.05f,.035f,accent) }
             "heart" -> {
                 ball(.38f,.89f,.28f,.065f,.065f,.025f,red); ball(.48f,.89f,.28f,.065f,.065f,.025f,red)
                 part("cone",.43f,.88f,.28f,.09f,.13f,.025f,red,180f)
@@ -187,36 +191,46 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                 ball(.43f,.85f,.31f,.04f,.04f,.025f,if(kind=="poppy") dark else accent)
             }
         }
+        System.arraycopy(accessoryParent,0,parent,0,16)
     }
     companion object {
         private val VERTEX="""
             attribute vec3 aPosition; attribute vec3 aNormal;
             uniform mat4 uMvp; uniform mat4 uModel; uniform mat3 uNormal;
             uniform float uTime; uniform mediump float uCloth; uniform float uWave;
-            uniform vec3 uHead;uniform vec2 uArms;uniform vec2 uLag;uniform vec3 uFlutter;
+            uniform vec3 uHead;uniform vec2 uArms;uniform vec2 uLag;uniform vec3 uFlutter;uniform float uRest;
             varying mediump vec3 vNormal; varying mediump vec3 vPosition;varying mediump vec3 vLocal;
-            vec3 rz(vec3 p,float a){return vec3(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y,p.z);}
-            vec3 drape(vec3 p) {
-                vec3 original=p;
-                float fall=1.0-smoothstep(-0.95,-0.12,p.y);
-                float side=smoothstep(0.58,1.30,abs(p.x));float band=exp(-pow((p.y+0.23)/0.40,2.0));
-                vec3 anchor=vec3(p.x<0.0?-0.60:0.60,-0.15,0.0);
-                p=mix(p,rz(p-anchor,p.x<0.0?uArms.x:uArms.y)+anchor,side*band);
-                p.z+=fall*fall*.028*sin(uTime*1.1+original.y*2.2);
-                float w=fall*fall+side*band*.16;
-                p.x+=w*(uLag.x+.040*sin(uTime*1.7+original.y*3.1)+.014*sin(uTime*2.6+original.x*4.2));
-                p.z+=w*(uLag.y+.052*sin(uTime*2.1+original.x*4.0+original.y*2.0)+.016*sin(uTime*3.2-original.x*5.2));
-                p.y+=fall*fall*(.025*sin(uTime*1.9+original.x*3.4)+.012*sin(uTime*2.8-original.x*5.0));
-                p.z+=fall*fall*fall*fall*.022*sin(uTime*1.3+original.x*2.4);
-                float lower=fall*fall;float ripple=lower*lower*sin(original.y*3.2-original.x*2.1);
-                p.x+=lower*clamp(uFlutter.x,-.045,.045)*(1.0+.25*ripple);
-                p.z+=lower*clamp(uFlutter.y,-.04,.04)*(1.0-.25*ripple);
-                p.y+=lower*clamp(uFlutter.z,-.025,.025)*(.7+.3*cos(original.x*4.0));
-                vec3 q=rz(p-vec3(0,.20,0),uHead.z);
-                q=vec3(q.x,cos(uHead.x)*q.y-sin(uHead.x)*q.z,sin(uHead.x)*q.y+cos(uHead.x)*q.z);
-                q=vec3(cos(uHead.y)*q.x+sin(uHead.y)*q.z,q.y,-sin(uHead.y)*q.x+cos(uHead.y)*q.z);
-                return mix(p,q+vec3(0,.20,0),smoothstep(-.50,-.14,p.y));
-            }
+vec3 rotateZ(vec3 p, float a) {
+    return vec3(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y,p.z);
+}
+vec3 headPose(vec3 p) {
+    vec3 q=p-vec3(0.0,.55,0.0);
+    float ax=uHead.x,ay=uHead.y;
+    q=rotateZ(q,uHead.z);
+    q=vec3(q.x,cos(ax)*q.y-sin(ax)*q.z,sin(ax)*q.y+cos(ax)*q.z);
+    q=vec3(cos(ay)*q.x+sin(ay)*q.z,q.y,-sin(ay)*q.x+cos(ay)*q.z);
+    return mix(p,q+vec3(0.0,.55,0.0),smoothstep(-.15,.15,p.y));
+}
+vec3 drape(vec3 p) {
+    vec3 original=p;
+    float fall=clamp((.55-original.y)/2.45,0.0,1.0);
+    float lower=pow(fall*fall*(3.0-2.0*fall),1.25);
+    float awake=1.0-uRest*.65;
+    float angle=atan(-original.z/.76,original.x);
+    float phase=uTime*1.5-lower*4.8;
+    float side=smoothstep(.58,1.3,abs(p.x));
+    float armBand=exp(-pow((p.y+.06)/.35,2.0));
+    vec3 anchor=vec3(p.x<0.0?-.64:.64,.02,0.0);
+    p=mix(p,rotateZ(p-anchor,p.x<0.0?uArms.x:uArms.y)+anchor,side*armBand);
+    p.x+=lower*(uLag.x+awake*(.095*sin(phase)+.035*sin(uTime*1.5+angle*3.0)));
+    p.z+=lower*(uLag.y-awake*.115*sin(phase+angle*2.0));
+    p.y+=lower*awake*.14*sin(phase+angle*3.0);
+    float ripple=lower*lower*sin(angle*3.0-original.y*1.8);
+    p.x+=lower*clamp(uFlutter.x,-.045,.045)*(1.0+.25*ripple);
+    p.z+=lower*clamp(uFlutter.y,-.04,.04)*(1.0-.25*ripple);
+    p.y+=lower*clamp(uFlutter.z,-.025,.025)*(.7+.3*cos(angle*4.0));
+    return headPose(p);
+}
             void main() {
                 vec3 p=aPosition;vec3 n=aNormal;
                 if(uCloth>.5){vec3 t=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0)));vec3 b=cross(n,t);p=drape(aPosition);n=normalize(cross(drape(aPosition+t*.002)-p,drape(aPosition+b*.002)-p));}
@@ -238,6 +252,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     float alpha=0.0;
     vec3 ink=vec3(0.055,0.045,0.075);
     vec3 color=ink;
+    float contour=0.0;
     if(uMouthShape.w>0.5) {
         // Playback supplies opening and SIGNED width. Narrow rounded vowels
         // and wide shapes have distinct contours; no canned talking cycle.
@@ -246,6 +261,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         float curve=0.10*p.x*p.x;
         float sdf=length(vec2(p.x/w,(p.y-curve)/h))-1.0;
         alpha=1.0-smoothstep(-aa,aa,sdf);
+        contour=1.0-smoothstep(.012,.065,abs(sdf));
         float tongue=(1.0-smoothstep(0.0,0.06,p.y+h*0.45))*step(-h*0.78,p.y)*step(abs(p.x),w*.65);
         color=mix(color,vec3(.72,.33,.43),tongue*uMouthShape.x*.65);
     } else {
@@ -254,24 +270,30 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     float curve=uMouthForm.z*pow(p.x/w,2.0)+uMouthForm.w;
     float sdf=length(vec2(xx/w,(p.y-curve)/h))-1.0;
     alpha=1.0-smoothstep(-aa,aa,sdf);
+        contour=1.0-smoothstep(.012,.065,abs(sdf));
     float teeth=smoothstep(-.03,.015,p.y)*uMouthDetail.x;
     color=mix(ink,vec3(.98,.95,.94),teeth);
+    if(uMouthShape.z<.5) {
+        float tongue=1.0-smoothstep(.90,1.08,length((p-vec2(0.0,-.40))/vec2(.23,.12)));
+        color=mix(color,vec3(.88,.32,.46),tongue);
     }
-
-                    gl_FragColor=vec4(color,alpha*uPresence);return;
+    }
+    color=mix(color,uLidTint*.92,contour*.70);
+    alpha=max(alpha,contour*.80);
+gl_FragColor=vec4(color,alpha*uPresence);return;
                 }
                 vec3 surfaceColor=uColor.rgb;float gloss=uGloss;
                 if(uEye>.5) {
     vec2 p = vLocal.xy;
     vec2 gaze = vec2(clamp(uEyeGaze.x,-.28,.28), clamp(uEyeGaze.y,-.20,.20));
-    vec2 irisPoint = (p-gaze)/vec2(.54,.65);
+    vec2 irisPoint = (p-gaze)/vec2(.68,.80);
     float radius = length(irisPoint);
     float iris = 1.0-smoothstep(.94,1.02,radius);
     float pupil = 1.0-smoothstep(.37,.43,radius);
     float angle = atan(irisPoint.y,irisPoint.x+.00001);
-    float fibres = .5+.5*sin(angle*28.0+radius*12.0)*sin(angle*17.0-radius*8.0);
-    vec3 irisColor = mix(vec3(.055,.19,.29),vec3(.20,.53,.68),smoothstep(.24,.72,radius));
-    irisColor *= .94+.06*fibres;
+    float fibres = .5+.5*sin(angle*47.0+radius*12.0)*sin(angle*17.0-radius*8.0);
+    vec3 irisColor = mix(vec3(.018,.12,.34),vec3(.05,.53,.94),smoothstep(.24,.72,radius));
+    irisColor *= .88+.12*fibres;
     irisColor = mix(irisColor,vec3(.025,.085,.13),smoothstep(.77,1.0,radius)*.85);
     vec3 sclera = mix(vec3(.98,.985,.99),vec3(.86,.89,.94),smoothstep(.55,1.25,length(p))*.35);
     vec3 color = mix(sclera,irisColor,iris);
@@ -297,13 +319,17 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                 vec3 base=mix(surfaceColor,mix(surfaceColor,uAccent,.07),uCloth);
                 float rim=pow(1.0-max(dot(n,normalize(vec3(0,0,7)-vPosition)),0.0),3.0);
                 float spec=pow(max(dot(n,normalize(light+normalize(vec3(0,0,7)-vPosition))),0.0),48.0)*gloss;
-                float hem=1.0-smoothstep(-.93,-.20,vLocal.y);
-                float alpha=mix(1.0,mix(1.0,.94-.54*hem,uTransparency),uCloth)*uPresence;
-                float angle=atan(vLocal.z/.72,vLocal.x);float fall=clamp((.32-vLocal.y)/1.26,0.0,1.0);
-                float cavity=(.5+.5*cos(angle*10.0+.35*fall))*hem*.045;
-                float edge=smoothstep(-.006,.060,vLocal.y+.94-.065*cos(angle*8.0));
-                alpha*=mix(1.0,edge,uTransparency*uCloth);
-                base*=1.0-cavity*uCloth;
+                float fall=clamp((.55-vLocal.y)/2.45,0.0,1.0);float hem=smoothstep(.50,1.0,fall);
+                float angle=atan(-vLocal.z/.76,vLocal.x);float hemLine=-1.76+.13*cos(7.0*angle+.65)+.035*cos(3.0*angle);
+                float edge=smoothstep(-.008,.055,vLocal.y-hemLine);
+                if(uCloth>.5 && !gl_FrontFacing && vLocal.y>.20)discard;
+                float alpha=mix(1.0,(.96-.18*hem)*edge,uTransparency*uCloth*hem)*uPresence;
+                float cavity=(.5+.5*cos(7.0*angle+.65*fall))*hem*.035;
+                vec3 pearl=mix(base,base*vec3(.77,.84,1.0),hem*.40)*(1.0-cavity);
+                float cheek=exp(-pow((abs(vLocal.x)-.405)/.15,2.0)-pow((vLocal.y-.49)/.085,2.0))*smoothstep(.35,.55,vLocal.z);
+                pearl=mix(pearl,vec3(1.0,.37,.49),cheek*.62);
+                base=mix(base,pearl,uCloth);
+                if(!gl_FrontFacing && uCloth>.5){base*=vec3(.86,.82,.97);alpha*=mix(1.0,.45,uTransparency*hem);}
                 vec3 lighting=vec3(.43+.50*diffuse)+uAccent*fill*.08;
                 float sheen=pow(1.0-abs(dot(n,normalize(vec3(0,0,7)-vPosition))),3.0)*.045;
                 gl_FragColor=vec4(base*lighting+uAccent*rim*.075+vec3(spec*.65)+base*(uGlow+sheen)*uCloth,alpha);
