@@ -7,6 +7,8 @@ import kotlin.math.*
 
 /** Shaded weather artwork is cached; only drift, precipitation and sunlight animate. */
 internal class FrostedWeatherSky(context:Context):BudgetAnimationView(context) {
+    var covered=false
+        set(value) {if(field!=value) {field=value;invalidate()}}
     var kind="clear"
         set(value) { if(field!=value) { field=value;artDirty=true;invalidate() } }
     private val p=Paint(Paint.ANTI_ALIAS_FLAG)
@@ -67,6 +69,7 @@ internal class FrostedWeatherSky(context:Context):BudgetAnimationView(context) {
     }
 
     override fun onDraw(c:Canvas) {
+        if(covered)return
         val w=width.toFloat();val h=height.toFloat();if(w<=0 || h<=0)return
         if(artDirty)buildArt()
         val t=(SystemClock.elapsedRealtime()-start)/1000f

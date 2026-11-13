@@ -510,6 +510,7 @@ class HubActivity : AppCompatActivity() {
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark) View.VISIBLE else View.GONE
+        syncWeatherVisibility()
         window.attributes = window.attributes.apply { screenBrightness = if (dark) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
     }
 
@@ -1133,9 +1134,15 @@ class HubActivity : AppCompatActivity() {
                 LiveSession.current!=null || isNight() ||
                 android.os.SystemClock.elapsedRealtime()-lastActivity<=photoAfterMin*60_000L) return@launch
             photoLayer.visibility = View.VISIBLE
+            syncWeatherVisibility()
             ui.removeCallbacks(photoTick)
             photoTick.run()
         }
+    }
+
+    private fun syncWeatherVisibility() {
+        if(::sky.isInitialized)sky.covered=(::night.isInitialized && night.visibility==View.VISIBLE) ||
+            (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
     }
 
     private fun stopPhotos() {
@@ -1144,6 +1151,7 @@ class HubActivity : AppCompatActivity() {
         ui.removeCallbacks(photoTick)
         if (photoLayer.visibility == View.VISIBLE) {
             photoLayer.visibility = View.GONE
+            syncWeatherVisibility()
             lastActivity = android.os.SystemClock.elapsedRealtime()
         }
     }
