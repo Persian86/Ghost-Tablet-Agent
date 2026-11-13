@@ -5,17 +5,25 @@ import org.junit.Test
 import kotlin.math.*
 
 class GhostAnimationTest {
-    @Test fun clothIsIndexedFiniteAndHasOutstretchedDrapes() {
+    @Test fun clothIsIndexedFiniteAndHasLongScallopedHem() {
         val mesh=GhostMesh.cloth()
         assertTrue(mesh.vertices.all { it.isFinite() })
         val count=mesh.vertices.size/6
         assertTrue(mesh.indices.all { (it.toInt() and 0xffff)<count })
         val x=(0 until count).map { mesh.vertices[it*6] }
         val y=(0 until count).map { mesh.vertices[it*6+1] }
-        // Shorter rounded drapes match the expressive desktop Blender model.
+        // The approved long sheet retains a rounded dome and extends below -1.8.
         assertTrue(x.max() in 1.10f..1.30f && x.min() in -1.30f..-1.10f)
-        assertTrue(y.max() > 1.09f && y.min() < -.95f)
+        assertTrue(y.max() > 1.48f && y.min() < -1.8f)
         assertTrue(mesh.indices.size%3==0)
+    }
+    @Test fun approvedHeadLandmarksAndHemSeamRemainStable() {
+        val top=GhostMesh.sheetPoint(0f,0f);assertEquals(1.49f,top[1],.0001f)
+        val collar=GhostMesh.sheetPoint(.38f,(-PI/2).toFloat())
+        assertEquals(.55f,collar[1],.0001f);assertEquals(.6536f,collar[2],.0001f)
+        val first=GhostMesh.sheetPoint(1f,0f);val last=GhostMesh.sheetPoint(1f,(PI*2).toFloat())
+        for(i in 0..2)assertEquals(first[i],last[i],.0001f)
+        assertTrue(first[1]<-1.5f)
     }
     @Test fun frontClothNormalsFaceTheCamera() {
         val mesh=GhostMesh.cloth()
