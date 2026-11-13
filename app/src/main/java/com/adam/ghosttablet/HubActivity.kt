@@ -771,7 +771,8 @@ class HubActivity : AppCompatActivity() {
             .putExtra("camera", camera))
     }
 
-    private fun setVoice(s: String) {
+    private fun setVoice(incoming: String) {
+        val s=HubNavigation.stateForSession(incoming,LiveSession.current!=null)
         if(::hubPages.isInitialized)hubPages.voice(s)
         orb.state = s
         status.text = when (s) {

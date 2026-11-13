@@ -34,4 +34,11 @@ class HubNavigationTest {
         assertEquals(HubNavigation.Page.CALENDAR,navigation.page)
         navigation.restore("untrusted-page");assertEquals(HubNavigation.Page.HOME,navigation.page)
     }
+    @Test fun lateVoiceCallbackCannotReopenGhostAfterEnd() {
+        val navigation=HubNavigation();navigation.voice("listening");navigation.voice("idle")
+        navigation.voice(HubNavigation.stateForSession("speaking",false))
+        assertEquals(HubNavigation.Page.HOME,navigation.page);assertFalse(navigation.talking)
+        navigation.voice(HubNavigation.stateForSession("connecting",true))
+        assertEquals(HubNavigation.Page.GHOST,navigation.page)
+    }
 }
