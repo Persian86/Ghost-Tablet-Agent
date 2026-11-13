@@ -6,7 +6,7 @@ internal class GhostFrameCadence {
     private var period=16_666_667L
     fun reset(){next=0L}
     fun request(delay:Long) {
-        val value=if(delay<=16L)16_666_667L else delay*1_000_000L
+        val value=when { delay<=16L -> 16_666_667L; delay==33L -> 33_333_333L; else -> delay*1_000_000L }
         if(value!=period){period=value;next=0L}
     }
     fun due(now:Long):Boolean {

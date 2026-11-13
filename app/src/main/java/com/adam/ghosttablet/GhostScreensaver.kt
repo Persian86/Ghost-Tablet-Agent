@@ -26,6 +26,7 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
     private var built=false
     private var started=0L
     private fun dp(value: Int)=(value*resources.displayMetrics.density).toInt()
+    private val flightClock:GhostFrameClock=GhostFrameClock { step.run() }
     private val step=object : Runnable {
         override fun run() {
             if(!active || !isAttachedToWindow || !isShown || windowVisibility!=View.VISIBLE) return
@@ -43,7 +44,7 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
             setBackgroundColor(Ui.BG)
             clock.setTextColor(Season.soft(Ui.TEXT2))
             hint.setTextColor(Ui.DIM)
-            postDelayed(this,AnimationBudget.delay(false,moving=true,saving=power?.isPowerSaveMode==true))
+            flightClock.schedule(AnimationBudget.delay(false,moving=true,saving=power?.isPowerSaveMode==true))
         }
     }
     init {
@@ -73,9 +74,9 @@ internal class GhostScreensaver(context: Context, onWake: () -> Unit) : FrameLay
         visibility=if(value) View.VISIBLE else View.GONE
         restart()
     }
-    private fun restart() { if(!built) return; removeCallbacks(step); if(active && isAttachedToWindow) post(step) }
+    private fun restart() { if(!built) return; flightClock.cancel(); if(active && isAttachedToWindow && isShown && windowVisibility==View.VISIBLE) flightClock.schedule(0) }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); restart() }
-    override fun onDetachedFromWindow() { removeCallbacks(step); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { flightClock.cancel(); super.onDetachedFromWindow() }
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); restart() }
 }
 
