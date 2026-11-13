@@ -22,7 +22,7 @@ internal class HubPages(
     dashboard:View, private val bar:LinearLayout, private val ghost:GhostFace,
     private val talk:()->Unit, private val endTalk:()->Unit, private val settings:()->Unit,
     private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
-    private val makeTile:(JSONObject)->View, private val interacted:()->Unit
+    private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -52,6 +52,10 @@ internal class HubPages(
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         pages[HubNavigation.Page.HOME]=dashboard
+        // In portrait Home scrolls; keep the single overlaid avatar on its card.
+        if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
+            if(navigation.page==HubNavigation.Page.HOME)requestLayout()
+        }
         val conversation=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
             setPadding(dp(12),dp(8),dp(12),dp(8))
@@ -74,15 +78,24 @@ internal class HubPages(
         pages[HubNavigation.Page.ROOMS]=scroll(roomRows)
         pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
-        val nav=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(8),0,0) }
+        val nav=LinearLayout(context).apply {
+            orientation=LinearLayout.HORIZONTAL;setPadding(dp(5),dp(5),dp(5),dp(5))
+            background=FrostedUi.glass(context,24)
+        }
         HubNavigation.Page.values().forEach { page ->
             val button=label(page.title,14f)
             decorate(button) { select(page) }
+            val icon=when(page) {
+                HubNavigation.Page.HOME->R.drawable.ic_house;HubNavigation.Page.GHOST->R.drawable.ic_ghost_line
+                HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
+                HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
+            }
+            navigationIcon(button,icon)
             buttons[page]=button
-            nav.addView(button,LinearLayout.LayoutParams(0,dp(56),1f).apply { setMargins(dp(2),0,dp(2),0) })
+            nav.addView(button,LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(2),0,dp(2),0) })
         }
-        nav.addView(label("Settings",14f).also { decorate(it) { interacted();settings() } },
-            LinearLayout.LayoutParams(0,dp(56),1f).apply { setMargins(dp(2),0,dp(2),0) })
+        nav.addView(label("Settings",14f).also { decorate(it) { interacted();settings() };navigationIcon(it,R.drawable.ic_settings) },
+            LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(2),0,dp(2),0) })
         column.addView(nav,LinearLayout.LayoutParams(-1,-2))
         addView(column,LayoutParams(-1,-1))
         // This is the same GhostFace from the status bar. Never detach it on page switches.
@@ -91,6 +104,12 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
+    private fun navigationIcon(view:TextView,res:Int) {
+        val icon=context.getDrawable(res)?.mutate() ?: return
+        icon.setTint(Ui.TEXT2);icon.setBounds(0,0,dp(23),dp(23))
+        view.setCompoundDrawables(null,icon,null,null);view.compoundDrawablePadding=dp(4)
+        view.background=FrostedUi.glass(context,17)
+    }
     private fun decorate(view:TextView,clicked:()->Unit) {
         view.gravity=Gravity.CENTER;view.minHeight=dp(48);view.isClickable=true;view.isFocusable=true
         view.setPadding(dp(10),dp(8),dp(10),dp(8))
@@ -112,19 +131,23 @@ internal class HubPages(
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=if(navigation.page in setOf(HubNavigation.Page.HOME,HubNavigation.Page.GHOST))View.GONE else View.VISIBLE
-        ghost.visibility=if(navigation.page==HubNavigation.Page.HOME)View.INVISIBLE else View.VISIBLE
+        ghost.visibility=View.VISIBLE
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
             view.setTextColor(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT)
-            view.background=Ui.round(if(view.isSelected)Ui.ON_BG else Ui.SURFACE2,dp(16).toFloat(),
-                if(view.isSelected)Ui.ACCENT else Ui.LINE,dp(1))
+            view.background=FrostedUi.glass(context,17,view.isSelected)
+            view.compoundDrawables[1]?.setTint(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT2)
             view.contentDescription=page.title+if(view.isSelected)", selected" else ", open page"
         }
         requestLayout()
     }
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
         super.onLayout(changed,left,top,right,bottom)
-        val target=if(navigation.page==HubNavigation.Page.GHOST)viewport else dock
+        val target=when(navigation.page) {
+            HubNavigation.Page.GHOST->viewport
+            HubNavigation.Page.HOME->homeGhost ?: dock
+            else->dock
+        }
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px

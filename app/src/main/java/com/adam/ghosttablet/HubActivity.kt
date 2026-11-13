@@ -261,19 +261,20 @@ class HubActivity : AppCompatActivity() {
         Ui.text(this, s, size, color, if (bold) Ui.MEDIUM else Ui.REGULAR)
     private fun panel() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = Ui.card(this@HubActivity, 26)
-        setPadding(dp(22), dp(20), dp(22), dp(20))
+        FrostedUi.card(this, 24)
+        setPadding(dp(18), dp(16), dp(18), dp(16))
     }
     private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight).apply {
-        setMargins(dp(9), dp(9), dp(9), dp(9))
+        setMargins(dp(5), dp(5), dp(5), dp(5))
     }
     private fun heading(s: String, icon: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(Ui.icon(this@HubActivity, icon, 18, Ui.ACCENT_SOFT))
-        addView(tv(s, 14f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(dp(8), 0, 0, 0) })
+        addView(Ui.icon(this@HubActivity, icon, 22, Ui.ACCENT_SOFT))
+        addView(tv(s, 21f, Ui.TEXT, bold = true).apply { setPadding(dp(8), 0, 0, 0) })
     }
 
-    private lateinit var sky: WeatherSky
+    private lateinit var sky: FrostedWeatherSky
+    private lateinit var cityText: TextView
     private var quietLbl: TextView? = null
 
     /** "☾ House quiet · until 6am" in the bottom bar while house quiet mode is on. */
@@ -289,76 +290,75 @@ class HubActivity : AppCompatActivity() {
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
-        main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(19), dp(19), dp(19), dp(19)) }
+        root = FrameLayout(this).apply { background = FrostedUi.backdrop() }
+        main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        val masthead=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),0,dp(6),dp(6)) }
+        masthead.addView(tv("Ghost",24f,Ui.TEXT,bold=true))
+        masthead.addView(tv("Your smart home companion",14f,Ui.TEXT2).apply {
+            setPadding(dp(18),0,dp(10),0);maxLines=1;ellipsize=TextUtils.TruncateAt.END
+        },LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+        masthead.addView(tv("Music & timers",13f,Ui.TEXT2).apply {
+            background=FrostedUi.glass(this@HubActivity,16);gravity=Gravity.CENTER
+            setPadding(dp(14),dp(10),dp(14),dp(10));minHeight=dp(44);isClickable=true;isFocusable=true
+            setOnClickListener { showUtilities() }
+        })
+        main.addView(masthead,LinearLayout.LayoutParams(-1,-2))
         val top = LinearLayout(this).apply { orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
 
-        // left: clock + live sky
-        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        clock = Ui.text(this, "", if (landscape) 104f else 96f, Ui.TEXT, Ui.THIN).apply { letterSpacing = -0.03f; setPadding(dp(10), 0, 0, 0) }
-        date = Ui.text(this, "", 22f, Ui.DIM).apply { setPadding(dp(12), dp(6), 0, dp(14)) }
-        greetLbl = Ui.text(this, "", 26f, Ui.ACCENT_SOFT, Ui.LIGHT).apply { setPadding(dp(12), 0, 0, dp(12)); visibility = View.GONE }
-        left.addView(clock); left.addView(date); left.addView(greetLbl)
-        val skyBox = FrameLayout(this).apply { background = Ui.round(Color.TRANSPARENT, dp(26).toFloat(), Ui.LINE, dp(1)) }
-        sky = WeatherSky(this)
-        skyBox.addView(sky, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val wxWords = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, dp(18), dp(16)) }
-        val nowRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        tempText = Ui.text(this, "—", 56f, Ui.TEXT, Ui.LIGHT)
-        descText = Ui.text(this, "", 17f, Color.parseColor("#F2EEFF")).apply { setPadding(dp(12), 0, 0, dp(10)); maxLines = 2 }
-        nowRow.addView(tempText); nowRow.addView(descText)
-        wxWords.addView(nowRow)
-        forecast = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0) }
-        wxWords.addView(forecast)
-        skyBox.addView(wxWords, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        left.addView(skyBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Approved Frosted Glass layout: weather left, household cards middle, news right.
+        val left=panel()
+        val clockRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
+        val homeGhostDock=FrameLayout(this).apply { contentDescription="Ghost — tap to talk" }
+        clockRow.addView(homeGhostDock,LinearLayout.LayoutParams(dp(124),dp(140)))
+        val clockWords=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL }
+        clock=Ui.text(this,"",54f,Ui.TEXT,Ui.MEDIUM).apply {letterSpacing=-.04f;maxLines=1}
+        date=Ui.text(this,"",14f,Ui.TEXT2).apply {setPadding(0,dp(6),0,dp(8));maxLines=2;ellipsize=TextUtils.TruncateAt.END}
+        cityText=Ui.text(this,"",14f,Ui.TEXT2).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END}
+        greetLbl=Ui.text(this,"",17f,Ui.ACCENT_SOFT,Ui.LIGHT).apply {setPadding(0,dp(5),0,0);visibility=View.GONE;maxLines=2}
+        clockWords.addView(clock);clockWords.addView(date);clockWords.addView(cityText);clockWords.addView(greetLbl)
+        clockRow.addView(clockWords,LinearLayout.LayoutParams(0,-2,1f));left.addView(clockRow)
+        sky=FrostedWeatherSky(this).apply {contentDescription="Animated weather"}
+        left.addView(sky,LinearLayout.LayoutParams(-1,0,1f))
+        val nowRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(4),0,dp(10))}
+        tempText=Ui.text(this,"—",54f,Ui.TEXT,Ui.LIGHT)
+        descText=Ui.text(this,"",17f,Ui.TEXT2).apply {setPadding(dp(14),0,0,0);maxLines=2}
+        nowRow.addView(tempText);nowRow.addView(descText,LinearLayout.LayoutParams(0,-2,1f));left.addView(nowRow)
+        forecast=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL}
+        left.addView(forecast)
 
-        // middle: household day, notes and shopping
-        val mid = panel()
-        mid.addView(heading("Today", R.drawable.ic_calendar))
-        agenda = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mid.addView(agenda)
-        fun divider() = mid.addView(View(this).apply { setBackgroundColor(Ui.LINE) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(14); bottomMargin = dp(14) })
-        divider()
-        mid.addView(headingWithAdd("Notes", R.drawable.ic_note, "Leave a note") { askNote() })
-        notesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mid.addView(notesBox)
-        divider()
-        mid.addView(headingWithAdd("Shopping", R.drawable.ic_cart, "Add to the shopping list") { askListItem() })
-        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mid.addView(listBox)
-        val midScroll = ScrollView(this).apply { addView(mid); isVerticalScrollBarEnabled = false }
-        // middle column: now playing, timers and household day
-        val midCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        midCol.addView(NowPlayingCard(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-        midCol.addView(midScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        fun householdCard(title:String,icon:Int,content:LinearLayout,add:(()->Unit)?=null):LinearLayout {
+            val card=panel()
+            card.addView(if(add==null)heading(title,icon) else headingWithAdd(title,icon,"Add to $title",add))
+            card.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(content)},LinearLayout.LayoutParams(-1,0,1f))
+            return card
+        }
+        agenda=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        notesBox=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        listBox=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        val midCol=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        midCol.addView(householdCard("Today",R.drawable.ic_calendar,agenda),LinearLayout.LayoutParams(-1,0,1.1f).apply {bottomMargin=dp(12)})
+        midCol.addView(householdCard("Notes",R.drawable.ic_note,notesBox){askNote()},LinearLayout.LayoutParams(-1,0,1f).apply {bottomMargin=dp(12)})
+        midCol.addView(householdCard("Shopping",R.drawable.ic_cart,listBox){askListItem()},LinearLayout.LayoutParams(-1,0,1.15f))
+        timerRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
 
-        timerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        midCol.addView(android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false; addView(timerRow)
-        }, 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-        // Right: a dedicated readable news panel. Rooms and cameras have their own pages.
-        val newsPanel = panel()
-        newsPanel.addView(heading("News highlights", R.drawable.ic_news))
-        newsPanel.addView(tv("Top stories · tap to read", 13f, Ui.DIM).apply { setPadding(0, dp(6), 0, dp(12)) })
-        news = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        news.addView(tv("Loading headlines…", 16f, Ui.DIM))
-        newsPanel.addView(news)
-        val right = ScrollView(this).apply { addView(newsPanel); isVerticalScrollBarEnabled = false }
+        val newsPanel=panel()
+        newsPanel.addView(heading("News highlights",R.drawable.ic_news))
+        newsPanel.addView(tv("Top stories · tap to read",12f,Ui.TEXT2).apply {setPadding(0,dp(5),0,dp(12))})
+        news=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        news.addView(tv("Loading headlines…",16f,Ui.TEXT2))
+        newsPanel.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(news)},LinearLayout.LayoutParams(-1,0,1f))
+        val right:View=newsPanel
 
         if (landscape) {
-            top.addView(left, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            top.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.08f))
-            top.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.04f))
+            top.addView(left, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, .31f))
+            top.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, .24f))
+            top.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, .43f))
         } else {
-            top.addView(left, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(480)))
+            top.addView(left, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(600)))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             row.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            top.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(540)))
+            top.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(640)))
         }
 
         val dashboard:View=if(landscape)top else ScrollView(this).apply {
@@ -408,7 +408,7 @@ class HubActivity : AppCompatActivity() {
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
-            })
+            },homeGhost=homeGhostDock)
         hubPages.cameraLoading(openingCameras)
         main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val fit = FitFrame(this).apply { addView(main) }
@@ -510,6 +510,7 @@ class HubActivity : AppCompatActivity() {
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark) View.VISIBLE else View.GONE
+        syncWeatherVisibility()
         window.attributes = window.attributes.apply { screenBrightness = if (dark) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
     }
 
@@ -552,19 +553,20 @@ class HubActivity : AppCompatActivity() {
             if (!was && facesOn && presence == null) startPresence()
         }
         d.optJSONObject("weather")?.let { w ->
-            sky.kind = Ui.sky(w.optInt("code"), w.optBoolean("is_day", true))
+            sky.kind = if(w.optInt("code") in 71..77 || w.optInt("code") in 85..86) "snow" else Ui.sky(w.optInt("code"), w.optBoolean("is_day", true))
             tempText.text = "${w.optInt("temp")}°"
-            descText.text = "${w.optString("desc").replaceFirstChar { it.uppercase() }} · ${w.optString("city")}"
+            descText.text = w.optString("desc").replaceFirstChar { it.uppercase() }
+            cityText.text = w.optString("city")
             forecast.removeAllViews()
             val days = w.optJSONArray("days") ?: JSONArray()
-            for (i in 0 until minOf(4, days.length())) {
+            for (i in 0 until minOf(3, days.length())) {
                 val x = days.getJSONObject(i)
                 val label = if (i == 0) "Today" else try {
                     SimpleDateFormat("EEE", Locale.getDefault()).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(x.optString("date"))!!)
                 } catch (_: Exception) { "" }
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                    background = Ui.round(Color.parseColor("#B30B0A12"), dp(14).toFloat())
+                    background = FrostedUi.glass(this@HubActivity,14)
                     setPadding(dp(6), dp(8), dp(6), dp(8))
                 }
                 fun line(t: String, size: Float, c: Int = Ui.TEXT) = tv(t, size, c).apply { maxLines = 1; gravity = Gravity.CENTER }
@@ -605,53 +607,60 @@ class HubActivity : AppCompatActivity() {
         addView(tv(e.optString("title"), 19f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
     }
 
-    private fun renderNews(items: JSONArray) {
-        val signature = items.toString()
-        if (signature == lastNewsJson) return
-        lastNewsJson = signature
-        news.removeAllViews()
-        if (items.length() == 0) {
-            news.addView(tv("No headlines available. Ghost will try again on the next refresh.", 16f, Ui.DIM))
-            return
-        }
-        for (i in 0 until minOf(5, items.length())) {
-            val item = items.getJSONObject(i)
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-                background = Ui.round(if (i == 0) Ui.ON_BG else Ui.SURFACE2, dp(18).toFloat(), Ui.LINE, dp(1))
-                elevation = dp(if (i == 0) 3 else 1).toFloat()
+    private fun renderNews(items:JSONArray) {
+        val signature=items.toString();if(signature==lastNewsJson)return
+        lastNewsJson=signature;news.removeAllViews()
+        if(items.length()==0) {news.addView(tv("Headlines are temporarily unavailable. Ghost will try again on the next refresh.",16f,Ui.TEXT2));return}
+        for(i in 0 until minOf(5,items.length())) {
+            val item=items.getJSONObject(i);val featured=i==0
+            val row=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(if(featured)10 else 0),dp(10),dp(if(featured)10 else 0),dp(10))
+                if(featured)background=FrostedUi.glass(this@HubActivity,18)
             }
-            val source = item.optString("source").ifBlank { item.optString("provider", "News") }
-            val published = try {
-                val instant = java.time.Instant.parse(item.optString("published"))
-                java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
-                    .withZone(java.time.ZoneId.systemDefault()).format(instant)
-            } catch (_: Exception) { "" }
-            card.addView(tv(listOf(source, published).filter { it.isNotBlank() }.joinToString(" · "), 12f, Ui.ACCENT_SOFT))
-            card.addView(tv(item.optString("title"), if (i == 0) 22f else 17f, Ui.TEXT, bold = i == 0).apply {
-                maxLines = if (i == 0) 4 else 3; ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(8), 0, 0)
+            val picture=ImageView(this).apply {
+                scaleType=ImageView.ScaleType.CENTER_CROP
+                background=FrostedUi.glass(this@HubActivity,12);clipToOutline=true
+                setImageResource(R.drawable.ic_news)
+                imageTintList=android.content.res.ColorStateList.valueOf(Ui.ACCENT_SOFT)
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            row.addView(picture,LinearLayout.LayoutParams(dp(if(featured)156 else 84),dp(if(featured)156 else 60)).apply {rightMargin=dp(12)})
+            val words=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+            val source=item.optString("source").ifBlank {item.optString("provider","News")}
+            val published=try {java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm",Locale.getDefault())
+                .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.parse(item.optString("published")))}catch(_:Exception){""}
+            words.addView(tv(item.optString("title"),if(featured)20f else 16f,Ui.TEXT,bold=featured).apply {
+                maxLines=if(featured)4 else 2;ellipsize=TextUtils.TruncateAt.END
             })
-            if (i == 0 && item.optString("summary").isNotBlank()) {
-                card.addView(tv(item.optString("summary"), 15f, Ui.TEXT2).apply {
-                    maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(10), 0, 0)
-                })
+            words.addView(tv(listOf(source,published).filter {it.isNotBlank()}.joinToString(" · "),12f,Ui.ACCENT_SOFT).apply {
+                maxLines=1;ellipsize=TextUtils.TruncateAt.END;setPadding(0,dp(6),0,0)
+            })
+            if(featured && item.optString("summary").isNotBlank())words.addView(tv(item.optString("summary"),13f,Ui.TEXT2).apply {
+                maxLines=2;ellipsize=TextUtils.TruncateAt.END;setPadding(0,dp(8),0,0)
+            })
+            row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+            val uri=android.net.Uri.parse(item.optString("url"))
+            if(uri.scheme=="https" && !uri.host.isNullOrBlank() && uri.userInfo==null) {
+                row.isClickable=true;row.isFocusable=true
+                row.contentDescription="${item.optString("title")}, $source. Open article."
+                row.setOnClickListener {try {startActivity(Intent(Intent.ACTION_VIEW,uri))}catch(_:android.content.ActivityNotFoundException) {
+                    Toast.makeText(this,"No browser available to open this article",Toast.LENGTH_SHORT).show()
+                }}
             }
-            val url = item.optString("url")
-            val uri = android.net.Uri.parse(url)
-            if (uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null) {
-                card.isClickable = true; card.isFocusable = true
-                card.contentDescription = "${item.optString("title")}, $source. Open article."
-                card.setOnClickListener {
-                    try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                    catch (_: android.content.ActivityNotFoundException) {
-                        Toast.makeText(this, "No browser available to open this article", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            news.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+            news.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(if(featured)8 else 0)})
+            if(i>0)news.addView(View(this).apply {setBackgroundColor(0x33c9bcff)},LinearLayout.LayoutParams(-1,dp(1)))
+            NewsImages.load(this,item.optString("image"),picture)
         }
+    }
+
+    private fun showUtilities() {
+        val content=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(16))}
+        content.addView(NowPlayingCard(this),LinearLayout.LayoutParams(-1,-2))
+        (timerRow.parent as? ViewGroup)?.removeView(timerRow)
+        content.addView(android.widget.HorizontalScrollView(this).apply {addView(timerRow)},LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(16)})
+        drawTimers()
+        android.app.AlertDialog.Builder(this).setTitle("Music & timers").setView(content).setPositiveButton("Close",null).show()
     }
 
     private fun tile(t: JSONObject): View {
@@ -1125,9 +1134,15 @@ class HubActivity : AppCompatActivity() {
                 LiveSession.current!=null || isNight() ||
                 android.os.SystemClock.elapsedRealtime()-lastActivity<=photoAfterMin*60_000L) return@launch
             photoLayer.visibility = View.VISIBLE
+            syncWeatherVisibility()
             ui.removeCallbacks(photoTick)
             photoTick.run()
         }
+    }
+
+    private fun syncWeatherVisibility() {
+        if(::sky.isInitialized)sky.covered=(::night.isInitialized && night.visibility==View.VISIBLE) ||
+            (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
     }
 
     private fun stopPhotos() {
@@ -1136,6 +1151,7 @@ class HubActivity : AppCompatActivity() {
         ui.removeCallbacks(photoTick)
         if (photoLayer.visibility == View.VISIBLE) {
             photoLayer.visibility = View.GONE
+            syncWeatherVisibility()
             lastActivity = android.os.SystemClock.elapsedRealtime()
         }
     }
