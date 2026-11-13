@@ -129,7 +129,10 @@ internal class HubPages(
         ghost.layout(bounds.left,bounds.top,bounds.right,bounds.bottom)
     }
     fun voice(state:String) {
-        if(navigation.voice(state)) { heard.text="";said.text="";interacted() }
+        val wasTalking=navigation.talking
+        val started=navigation.voice(state)
+        if(started) { heard.text="";said.text="" }
+        if(started || (wasTalking && !navigation.talking))interacted()
         ghostTitle.text=when(state) {
             "connecting"->"Connecting to Ghost…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
             "speaking"->"Ghost is speaking";else->"Ghost"
