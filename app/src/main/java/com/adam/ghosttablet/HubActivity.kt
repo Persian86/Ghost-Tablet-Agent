@@ -21,7 +21,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -82,14 +81,9 @@ object HubPrefs {
 /**
  * Ghost Hub — the shared tablet's always-on screen.
  *
- *   ┌──────────────── clock / date ─────────────┬── today ───────┬── home ─────────┐
- *   │ 7:42                                      │ 09:00 Swimming │ [Kitchen  on ]  │
- *   │ Wednesday 4 November                      │ 17:30 Dinner   │ [Lounge   off]  │
- *   │ 18° clear · Melbourne    Thu Fri Sat      │ tomorrow …     │ [Heater  20°]   │
- *   │                                           │ headlines …    │                 │
- *   ├───────────────────────────────────────────┴────────────────┴─────────────────┤
- *   │ (orb)  Say “Hey Ghost”     You: …  Ghost: …                          👁  ⚙    │
- *   └──────────────────────────────────────────────────────────────────────────────┘
+ *   Home: clock / weather | today / notes / shopping | news highlights.
+ *   Persistent navigation opens Ghost, Cameras, Rooms, Calendar and Settings.
+ *   The full companion and gestures live on the Ghost conversation page.
  *
  * Messages from other devices ("dinner's ready!") appear as a big banner. At night it
  * dims to just the clock; a touch wakes it. The screen stays on while charging.
@@ -106,7 +100,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var forecast: LinearLayout
     private lateinit var agenda: LinearLayout
     private lateinit var news: LinearLayout
-    private lateinit var tiles: GridLayout
+    private var lastNewsJson = ""
     private lateinit var orb: GhostFace
     private lateinit var status: TextView
     private lateinit var lastHeard: TextView
@@ -234,7 +228,7 @@ class HubActivity : AppCompatActivity() {
         AppState.inForeground = false
         Bus.unlisten(busListener)
         try { unregisterReceiver(battery) } catch (_: Exception) { }
-        ui.removeCallbacks(tick); ui.removeCallbacks(refresh); ui.removeCallbacks(camTick)
+        ui.removeCallbacks(tick); ui.removeCallbacks(refresh)
         ui.removeCallbacks(timerTick); ui.removeCallbacks(photoTick)
         presence?.close(); presence = null;roomPresent=null
         stopPhotos()
@@ -291,9 +285,6 @@ class HubActivity : AppCompatActivity() {
     }
     private lateinit var tempText: TextView
     private lateinit var descText: TextView
-    private lateinit var camGrid: LinearLayout
-    private val camImages = mutableListOf<ImageView>()
-    private var camPath: String? = null
     private var openingCameras=false
 
     private fun build() {
@@ -322,7 +313,7 @@ class HubActivity : AppCompatActivity() {
         skyBox.addView(wxWords, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         left.addView(skyBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // middle: today + headlines
+        // middle: household day, notes and shopping
         val mid = panel()
         mid.addView(heading("Today", R.drawable.ic_calendar))
         agenda = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -337,27 +328,26 @@ class HubActivity : AppCompatActivity() {
         mid.addView(headingWithAdd("Shopping", R.drawable.ic_cart, "Add to the shopping list") { askListItem() })
         listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mid.addView(listBox)
-        divider()
-        mid.addView(heading("Headlines", R.drawable.ic_news))
-        news = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        mid.addView(news)
         val midScroll = ScrollView(this).apply { addView(mid); isVerticalScrollBarEnabled = false }
-        // middle column = now playing on top, today + headlines under it
+        // middle column: now playing, timers and household day
         val midCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         midCol.addView(NowPlayingCard(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
         midCol.addView(midScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // right: home tiles + two live camera stills
-        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         timerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        right.addView(android.widget.HorizontalScrollView(this).apply {
+        midCol.addView(android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; addView(timerRow)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        tiles = GridLayout(this).apply { columnCount = 2; useDefaultMargins = false }
-        right.addView(tiles)
-        camGrid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        right.addView(camGrid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(12) })
+        }, 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        // Right: a dedicated readable news panel. Rooms and cameras have their own pages.
+        val newsPanel = panel()
+        newsPanel.addView(heading("News highlights", R.drawable.ic_news))
+        newsPanel.addView(tv("Top stories · tap to read", 13f, Ui.DIM).apply { setPadding(0, dp(6), 0, dp(12)) })
+        news = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        news.addView(tv("Loading headlines…", 16f, Ui.DIM))
+        newsPanel.addView(news)
+        val right = ScrollView(this).apply { addView(newsPanel); isVerticalScrollBarEnabled = false }
 
         if (landscape) {
             top.addView(left, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
@@ -604,14 +594,7 @@ class HubActivity : AppCompatActivity() {
             agenda.addView(tv("${person!!.substringBefore(' ')}'s day", 13f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(0, dp(14), 0, 0) })
             for (i in 0 until personAgenda.length()) agenda.addView(event(personAgenda.getJSONObject(i)))
         }
-        news.removeAllViews()
-        val n = d.optJSONArray("headlines") ?: JSONArray()
-        for (i in 0 until minOf(5, n.length())) {
-            news.addView(tv(n.getJSONObject(i).optString("title"), 16f).apply {
-                maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(10), 0, 0)
-            })
-        }
-        renderTiles(d.optJSONObject("home") ?: JSONObject())
+        renderNews(d.optJSONArray("headlines") ?: JSONArray())
         hubPages.updateDashboard(d)
     }
 
@@ -622,22 +605,53 @@ class HubActivity : AppCompatActivity() {
         addView(tv(e.optString("title"), 19f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
     }
 
-    private fun renderTiles(home: JSONObject) {
-        tiles.removeAllViews()
-        if (!home.optBoolean("connected")) {
-            tiles.addView(tv("Connect Home Assistant on the server admin page.", 15f, Ui.DIM))
+    private fun renderNews(items: JSONArray) {
+        val signature = items.toString()
+        if (signature == lastNewsJson) return
+        lastNewsJson = signature
+        news.removeAllViews()
+        if (items.length() == 0) {
+            news.addView(tv("No headlines available. Ghost will try again on the next refresh.", 16f, Ui.DIM))
             return
         }
-        val list = home.optJSONArray("tiles") ?: JSONArray()
-        val total = tiles.width.takeIf { it > 0 } ?: dp(380)
-        val cols = if (total < dp(320)) 1 else 2
-        tiles.columnCount = cols
-        val gap = dp(10)
-        val w = (total - gap * (cols - 1)) / cols
-        for (i in 0 until minOf(8, list.length())) tiles.addView(tile(list.getJSONObject(i)), GridLayout.LayoutParams().apply {
-            width = w; height = dp(80); setMargins(if (i % cols != 0) gap else 0, 0, 0, gap)
-        })
-        if (tiles.width == 0) tiles.post { if (tiles.width > 0) renderTiles(home) }
+        for (i in 0 until minOf(5, items.length())) {
+            val item = items.getJSONObject(i)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = Ui.round(if (i == 0) Ui.ON_BG else Ui.SURFACE2, dp(18).toFloat(), Ui.LINE, dp(1))
+                elevation = dp(if (i == 0) 3 else 1).toFloat()
+            }
+            val source = item.optString("source").ifBlank { item.optString("provider", "News") }
+            val published = try {
+                val instant = java.time.Instant.parse(item.optString("published"))
+                java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())
+                    .withZone(java.time.ZoneId.systemDefault()).format(instant)
+            } catch (_: Exception) { "" }
+            card.addView(tv(listOf(source, published).filter { it.isNotBlank() }.joinToString(" · "), 12f, Ui.ACCENT_SOFT))
+            card.addView(tv(item.optString("title"), if (i == 0) 22f else 17f, Ui.TEXT, bold = i == 0).apply {
+                maxLines = if (i == 0) 4 else 3; ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(8), 0, 0)
+            })
+            if (i == 0 && item.optString("summary").isNotBlank()) {
+                card.addView(tv(item.optString("summary"), 15f, Ui.TEXT2).apply {
+                    maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(10), 0, 0)
+                })
+            }
+            val url = item.optString("url")
+            val uri = android.net.Uri.parse(url)
+            if (uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null) {
+                card.isClickable = true; card.isFocusable = true
+                card.contentDescription = "${item.optString("title")}, $source. Open article."
+                card.setOnClickListener {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(this, "No browser available to open this article", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            news.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        }
     }
 
     private fun tile(t: JSONObject): View {
@@ -684,61 +698,15 @@ class HubActivity : AppCompatActivity() {
         return box
     }
 
-    // ── camera stills on the hub (tap = live) ────────────────────────────────
+    // Camera connections open on demand from the Cameras page, not on Home.
     private fun loadCameras() {
         lifecycleScope.launch {
-            val api = ServerApi(this@HubActivity)
-            val (names, view, available) = withContext(Dispatchers.IO) {
-                val st = try { api.cameraStatus() } catch (_: Exception) { null }
+            val (names, available) = withContext(Dispatchers.IO) {
+                val st = try { ServerApi(this@HubActivity).cameraStatus() } catch (_: Exception) { null }
                 val cams = st?.optJSONArray("cameras") ?: JSONArray()
-                val n = (0 until cams.length()).map { cams.getJSONObject(it).optString("name") }
-                val v = if (n.isNotEmpty()) try { api.cameraView("all") } catch (_: Exception) { null } else null
-                Triple(n,v,st!=null)
+                (0 until cams.length()).map { cams.getJSONObject(it).optString("name") } to (st != null)
             }
-            hubPages.updateCameras(names,available)
-            camGrid.removeAllViews(); camImages.clear()
-            camPath = view?.optString("path")
-            names.take(2).forEachIndexed { i, name ->
-                val tileView = FrameLayout(this@HubActivity).apply {
-                    background = Ui.round(Color.parseColor("#15131D"), dp(20).toFloat(), Ui.LINE, dp(1))
-                    clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                    contentDescription = "$name camera — tap for live view"
-                    isClickable = true
-                    setOnClickListener { openCamera(name) }
-                }
-                val img = ImageView(this@HubActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-                tileView.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                tileView.addView(Ui.chip(this@HubActivity, name, Color.parseColor("#FF6B81")).apply {
-                    background = Ui.round(Color.parseColor("#AA000000"), dp(13).toFloat())
-                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(12), 0, 0, dp(12)) })
-                camImages += img
-                camGrid.addView(tileView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (i > 0) leftMargin = dp(12) })
-            }
-            ui.removeCallbacks(camTick)
-            if (camImages.isNotEmpty()) camTick.run()
-        }
-    }
-
-    private val camTick = object : Runnable {
-        override fun run() {
-            val path = camPath ?: return
-            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
-            if (night.visibility == View.VISIBLE) { ui.postDelayed(this, 10_000); return }   // no stills at night
-            val base = ServerApi(this@HubActivity).base
-            camImages.forEachIndexed { i, iv ->
-                lifecycleScope.launch {
-                    val bmp = withContext(Dispatchers.IO) {
-                        try {
-                            ServerApi.HTTP.newCall(okhttp3.Request.Builder().url("$base$path/snap/$i").build()).execute().use { r ->
-                                if (r.isSuccessful) r.body?.bytes()?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } else null
-                            }
-                        } catch (_: Exception) { null }
-                    }
-                    if (bmp != null) iv.setImageBitmap(bmp)
-                    else if (i == 0) { camPath = null; loadCameras(); return@launch }      // link expired → fresh one
-                }
-            }
-            ui.postDelayed(this, 4_000)
+            hubPages.updateCameras(names, available)
         }
     }
 

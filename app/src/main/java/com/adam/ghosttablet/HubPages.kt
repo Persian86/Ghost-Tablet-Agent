@@ -110,7 +110,9 @@ internal class HubPages(
     }
     private fun renderPage() {
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
-        bar.visibility=if(navigation.page==HubNavigation.Page.GHOST)View.GONE else View.VISIBLE
+        // Home keeps its space for the dashboard; talk still opens the full Ghost page.
+        bar.visibility=if(navigation.page in setOf(HubNavigation.Page.HOME,HubNavigation.Page.GHOST))View.GONE else View.VISIBLE
+        ghost.visibility=if(navigation.page==HubNavigation.Page.HOME)View.INVISIBLE else View.VISIBLE
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
             view.setTextColor(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT)
