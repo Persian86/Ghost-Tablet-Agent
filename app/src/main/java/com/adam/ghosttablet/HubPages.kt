@@ -21,7 +21,7 @@ internal class HubPages(
     context:Context, private val navigation:HubNavigation,
     dashboard:View, private val bar:LinearLayout, private val ghost:GhostFace,
     private val talk:()->Unit, private val endTalk:()->Unit, private val settings:()->Unit,
-    private val camera:(String)->Unit, private val refreshCameras:()->Unit,
+    private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -34,6 +34,7 @@ internal class HubPages(
     private val heard=label("",16f)
     private val said=label("Say “Ghost” or tap Talk to begin.",18f)
     private val action=label("Talk to Ghost",18f)
+    private val gestures=label("Gestures",18f)
     private val cameraRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
@@ -41,6 +42,8 @@ internal class HubPages(
     private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
     private var dashboardData=JSONObject()
     private var selectedRoom:String?=null
+    private var openingAll=false
+    private var allCameraButton:TextView?=null
 
     init {
         val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
@@ -61,7 +64,11 @@ internal class HubPages(
         conversation.addView(heard,LinearLayout.LayoutParams(-1,-2))
         conversation.addView(said,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         decorate(action) { if(navigation.talking)endTalk() else talk() }
-        conversation.addView(action,LinearLayout.LayoutParams(-2,dp(52)).apply { gravity=Gravity.CENTER_HORIZONTAL })
+        val actions=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER}
+        actions.addView(action,LinearLayout.LayoutParams(-2,dp(52)))
+        decorate(gestures) { interacted();ghost.showGestures(gestures) }
+        actions.addView(gestures,LinearLayout.LayoutParams(-2,dp(52)).apply {leftMargin=dp(10)})
+        conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
         pages[HubNavigation.Page.GHOST]=conversation
         pages[HubNavigation.Page.CAMERAS]=scroll(cameraRows)
         pages[HubNavigation.Page.ROOMS]=scroll(roomRows)
@@ -99,7 +106,7 @@ internal class HubPages(
     }
     fun select(page:HubNavigation.Page) {
         interacted();navigation.select(page);renderPage()
-        if(page==HubNavigation.Page.CAMERAS)refreshCameras()
+        if(page==HubNavigation.Page.CAMERAS) { refreshCameras();allCameras() }
     }
     private fun renderPage() {
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
@@ -132,21 +139,39 @@ internal class HubPages(
         val wasTalking=navigation.talking
         val started=navigation.voice(state)
         if(started) { heard.text="";said.text="" }
+        if(wasTalking && !navigation.talking && navigation.page==HubNavigation.Page.GHOST) { heard.text="";said.text="Say “Ghost” to talk." }
         if(started || (wasTalking && !navigation.talking))interacted()
         ghostTitle.text=when(state) {
             "connecting"->"Connecting to Ghost…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
             "speaking"->"Ghost is speaking";else->"Ghost"
         }
+        gestures.isEnabled=!navigation.talking;gestures.alpha=if(navigation.talking).5f else 1f
         action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
         ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
         renderPage()
     }
+    fun roomPresence(present:Boolean?) {
+        if(navigation.presence(present)) {
+            if(present==false) { heard.text="";said.text="Say “Ghost” to talk." }
+            interacted();renderPage()
+        }
+    }
     fun heard(text:String){heard.text="You: $text"}
     fun said(text:String){said.text=text}
     fun updateDashboard(data:JSONObject){dashboardData=data;drawCalendar();drawRooms()}
+    fun cameraLoading(loading:Boolean) {
+        openingAll=loading
+        allCameraButton?.apply {
+            text=if(loading)"Opening live cameras…" else "View all cameras live"
+            isEnabled=!loading;alpha=if(loading).6f else 1f
+        }
+    }
     fun updateCameras(names:List<String>,available:Boolean?) {
-        cameraRows.removeAllViews();heading(cameraRows,"Cameras","Choose a camera to open its live view. Use Back to return here.")
+        cameraRows.removeAllViews();heading(cameraRows,"Cameras","All cameras open live automatically. Use Back to return here or choose one camera below.")
         if(names.isEmpty())cameraRows.addView(label(when(available){true->"No cameras configured on Ghost Server.";false->"Couldn’t load cameras. Check Ghost Server and refresh.";else->"Loading cameras…"}))
+        allCameraButton=label("View all cameras live",20f).also { decorate(it) { interacted();allCameras() } }
+        cameraRows.addView(allCameraButton,LinearLayout.LayoutParams(-1,dp(64)).apply { bottomMargin=dp(12) })
+        cameraLoading(openingAll)
         names.forEach { name ->
             cameraRows.addView(label(name,21f).also { decorate(it) { interacted();camera(name) } },
                 LinearLayout.LayoutParams(-1,dp(72)).apply { bottomMargin=dp(10) })

@@ -41,4 +41,20 @@ class HubNavigationTest {
         navigation.voice(HubNavigation.stateForSession("connecting",true))
         assertEquals(HubNavigation.Page.GHOST,navigation.page)
     }
+    @Test fun presenceChoosesHomeOrGhostAndConversationHasPriority() {
+        val navigation=HubNavigation()
+        navigation.presence(false);assertEquals(HubNavigation.Page.GHOST,navigation.page)
+        navigation.presence(true);assertEquals(HubNavigation.Page.HOME,navigation.page)
+        navigation.voice("listening");navigation.presence(false)
+        assertEquals(HubNavigation.Page.GHOST,navigation.page)
+        navigation.voice("idle");assertEquals(HubNavigation.Page.GHOST,navigation.page)
+        navigation.voice("listening");navigation.presence(true);assertEquals(HubNavigation.Page.GHOST,navigation.page)
+        navigation.voice("idle");assertEquals(HubNavigation.Page.HOME,navigation.page)
+    }
+    @Test fun manualPagesSurviveUnchangedOrUnknownPresence() {
+        val navigation=HubNavigation();navigation.presence(true);navigation.select(HubNavigation.Page.CALENDAR)
+        navigation.presence(true);navigation.presence(null)
+        assertEquals(HubNavigation.Page.CALENDAR,navigation.page)
+        navigation.presence(false);assertEquals(HubNavigation.Page.GHOST,navigation.page)
+    }
 }

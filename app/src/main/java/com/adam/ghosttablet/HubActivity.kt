@@ -125,6 +125,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var photoB: ImageView
     private lateinit var photoClock: TextView
     private var presence: Presence? = null
+    private var roomPresent:Boolean?=null
     private var facesOn = false
     private var photoAfterMin = 5
     private var lastActivity = android.os.SystemClock.elapsedRealtime()
@@ -235,7 +236,7 @@ class HubActivity : AppCompatActivity() {
         try { unregisterReceiver(battery) } catch (_: Exception) { }
         ui.removeCallbacks(tick); ui.removeCallbacks(refresh); ui.removeCallbacks(camTick)
         ui.removeCallbacks(timerTick); ui.removeCallbacks(photoTick)
-        presence?.stop(); presence = null
+        presence?.close(); presence = null;roomPresent=null
         stopPhotos()
     }
 
@@ -293,6 +294,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var camGrid: LinearLayout
     private val camImages = mutableListOf<ImageView>()
     private var camPath: String? = null
+    private var openingCameras=false
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -412,11 +414,12 @@ class HubActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
         // Measure the 144dp companion plus padding; the old 88dp strip clipped it.
         hubPages=HubPages(this,hubNavigation,dashboard,bar,orb,
-            talk={toggleTalk()},endTalk={GhostService.stopTalking(this)},settings={openConsole(settings=true)},camera={openCamera(it)},
+            talk={toggleTalk()},endTalk={GhostService.stopTalking(this)},settings={openConsole(settings=true)},camera={openCamera(it)},allCameras={openCameras()},
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
             })
+        hubPages.cameraLoading(openingCameras)
         main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -513,6 +516,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun applyNight() {
         val dark = isNight() && System.currentTimeMillis() > awakeUntil && LiveSession.current == null &&
+                !(roomPresent==true && presence?.fresh==true) &&
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark) View.VISIBLE else View.GONE
@@ -746,13 +750,25 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun openCameras() {
+        if(openingCameras)return
+        openingCameras=true
+        hubPages.cameraLoading(true)
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) {
-                try { ServerApi(this@HubActivity).cameraView("all") }
-                catch (e: Exception) { org.json.JSONObject().put("error", e.message ?: "Couldn't reach Ghost Server") }
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    try { ServerApi(this@HubActivity).cameraView("all") }
+                    catch (e: Exception) { JSONObject().put("error", e.message ?: "Couldn't reach Ghost Server") }
+                }
+                // Don't open a late feed over Ghost, Settings or a different page.
+                if(hubNavigation.page!=HubNavigation.Page.CAMERAS ||
+                    !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
+                if(r.optString("path").isNotBlank())
+                    startActivity(CameraFeedActivity.intent(this@HubActivity,r.getString("path"),r.optString("title","Cameras")))
+                else Toast.makeText(this@HubActivity,r.optString("error","Couldn't load cameras").replace("Ghost Server error 404: ",""),Toast.LENGTH_LONG).show()
+            } finally {
+                openingCameras=false
+                if(::hubPages.isInitialized)hubPages.cameraLoading(false)
             }
-            if (r.has("path")) startActivity(CameraFeedActivity.intent(this@HubActivity, r.getString("path"), r.optString("title", "Cameras")))
-            else Toast.makeText(this@HubActivity, r.optString("error").replace("Ghost Server error 404: ", ""), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1039,9 +1055,14 @@ class HubActivity : AppCompatActivity() {
     private fun startPresence() {
         if (presence != null || !HubPrefs.presence(this) || !granted(Manifest.permission.CAMERA)) return
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
-        presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) }).also {
+        presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) },
+            onPresenceChanged = { value ->
+                roomPresent=value
+                if(value!=null) { stopPhotos();hubPages.roomPresence(value) }
+                applyNight()
+            }).also {
             it.recognise = facesOn && HubPrefs.recognise(this)
-            it.start { msg -> lastSaid.text = msg }
+            it.start { msg -> roomPresent=null;lastSaid.text = msg }
         }
     }
 
@@ -1092,7 +1113,10 @@ class HubActivity : AppCompatActivity() {
     }
 
     // ── photo frame ──────────────────────────────────────────────────────────
+    private fun presencePagesActive()=HubPrefs.presence(this) && roomPresent!=null && presence?.fresh==true
+
     private fun maybeGhostSaver() {
+        if(presencePagesActive()) { stopGhostSaver();return }
         if(ghostSaver.visibility==View.VISIBLE) return
         val allowed=GhostIdlePolicy.shouldStart(HubPrefs.ghostSaver(this),
             android.os.SystemClock.elapsedRealtime()-lastActivity,HubPrefs.ghostDelay(this),
@@ -1114,7 +1138,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun maybePhotos() {
-        if (HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
+        if (presencePagesActive() || HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
         val idle = android.os.SystemClock.elapsedRealtime() - lastActivity > photoAfterMin * 60_000L
         if (idle && !isNight() && LiveSession.current == null && banner.visibility != View.VISIBLE &&
             ringCard.visibility != View.VISIBLE) startPhotos()
@@ -1129,7 +1153,7 @@ class HubActivity : AppCompatActivity() {
             }
             if (photoIds.length() == 0) return@launch      // no photo folder set up: stay on the hub
             // A photo fetch may finish after a touch, conversation or mode change.
-            if(HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
+            if(presencePagesActive() || HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
                 LiveSession.current!=null || isNight() ||
                 android.os.SystemClock.elapsedRealtime()-lastActivity<=photoAfterMin*60_000L) return@launch
             photoLayer.visibility = View.VISIBLE

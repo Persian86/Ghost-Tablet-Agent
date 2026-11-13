@@ -5,7 +5,7 @@ import kotlin.math.abs
 
 class GhostRichMotionTest {
     @Test fun handFreeClipsAreBoundedAndReturnVisible(){
-        for(name in listOf("giggle","think","cheer","kiss","fall","vanish")){
+        for(name in listOf("giggle","think","cheer","kiss","fall","vanish","clap","point","peekaboo")){
             val m=GhostMotion();assertTrue(m.startTrick(name,0f))
             for(i in 0..130){val p=m.frame(i/30f,"idle","")
                 assertTrue(listOf(p.pitch,p.yaw,p.roll,p.presence,p.soft.turn,p.soft.lagX).all{it.isFinite()})
@@ -13,7 +13,6 @@ class GhostRichMotionTest {
             }
             assertEquals("",m.trick);assertEquals(1f,m.frame(4.4f,"idle","").presence,0f)
         }
-        for(name in listOf("clap","point","peekaboo"))assertFalse(GhostMotion().startTrick(name,0f))
     }
     @Test fun conversationCancelsVanishAndRestoresVisibility(){
         val m=GhostMotion();m.startTrick("vanish",0f)
