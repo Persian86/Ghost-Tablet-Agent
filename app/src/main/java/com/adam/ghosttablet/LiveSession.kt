@@ -59,6 +59,7 @@ class LiveSession(
         private const val HOST = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage"
     }
 
+    private val setupAttempt=VoiceSetupAttempt()
     private var ws: WebSocket? = null
     private var recorder: AudioRecord? = null
     private var track: AudioTrack? = null
@@ -140,6 +141,8 @@ class LiveSession(
 
     // ── connect & set up ─────────────────────────────────────────────────────
     private fun connect(s: JSONObject, g: JSONObject, scope: CoroutineScope) {
+        if(ended || current !== this)return
+        setupDone=false
         val version = g.optString("api_version", "v1alpha")
         val token = g.optString("token")
         val req = if (token.isNotEmpty()) {
@@ -182,17 +185,21 @@ class LiveSession(
             .put("inputAudioTranscription", JSONObject())
             .put("outputAudioTranscription", JSONObject()))
 
-        val attempt = ++attempts
+        val attempt = setupAttempt.begin(android.os.SystemClock.elapsedRealtime())
         ws = ServerApi.HTTP.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(setup.toString())
+                if(ended || current !== this@LiveSession || !setupAttempt.opened(attempt,android.os.SystemClock.elapsedRealtime())) {
+                    webSocket.cancel();return
+                }
+                Bus.post(Bus.Event.Log("voice: secure Gemini connection opened; waiting for setup confirmation"))
+                if(!webSocket.send(setup.toString()))dropped("Couldn't send the voice setup request",s,g,scope)
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) = safely(text, scope)
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = safely(bytes.utf8(), scope)
+            override fun onMessage(webSocket: WebSocket, text: String) = safely(text, scope, attempt)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = safely(bytes.utf8(), scope, attempt)
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (attempt != attempts) return
+                if (ended || !setupAttempt.current(attempt)) return
                 val http = response?.let { r ->
                     val body = try { r.body?.string()?.take(200) } catch (_: Exception) { null }
                     " (HTTP ${r.code}${if (body.isNullOrBlank()) "" else ": $body"})"
@@ -204,23 +211,56 @@ class LiveSession(
             // here, with the reason. (Without this the session sat on "Connecting…".)
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
-                if (attempt != attempts) return
+                if (ended || !setupAttempt.current(attempt)) return
                 if (code == 1000 && setupDone) stop() else dropped("closed ($code) $reason".trim(), s, g, scope)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (attempt != attempts) return
+                if (ended || !setupAttempt.current(attempt)) return
                 if (code == 1000 && setupDone) stop() else dropped("closed ($code) $reason".trim(), s, g, scope)
             }
         })
-        // If Gemini never says it's ready, don't sit on "Connecting…" forever.
+        // Opening the secure connection and Gemini setup have separate deadlines.
         jobs += scope.launch {
-            delay(15_000)
-            if (!setupDone && !ended && attempt == attempts) dropped("Gemini didn't answer within 15 s", s, g, scope)
+            while(isActive && !ended) {
+                val remaining=setupAttempt.remaining(attempt,android.os.SystemClock.elapsedRealtime()) ?: return@launch
+                if(remaining>0)delay(remaining)
+                else {
+                    val phase=setupAttempt.expire(attempt,android.os.SystemClock.elapsedRealtime()) ?: continue
+                    setupTimedOut(phase,scope)
+                    return@launch
+                }
+            }
         }
     }
 
-    @Volatile private var attempts = 0
+    private fun setupTimedOut(phase:VoiceSetupAttempt.Phase,scope:CoroutineScope) {
+        if(ended || current !== this)return
+        val reason=if(phase==VoiceSetupAttempt.Phase.OPENING)
+            "Tablet couldn't open the secure Gemini connection within 15 s"
+        else "Gemini opened the connection but didn't confirm voice setup within 20 s"
+        try { ws?.cancel() } catch(_:Exception) {}
+        if(setupAttempt.retry()) {
+            Bus.post(Bus.Event.Status("$reason. Retrying voice once…"))
+            jobs += scope.launch {
+                try {
+                    if(ended || current !== this@LiveSession)return@launch
+                    // Home tokens are single-use: never replay a timed-out token.
+                    val fresh=if(away)null else api.session(quick=true)
+                    val credentials=if(away)awayGemini() else fresh?.optJSONObject("gemini")
+                    if(ended || current !== this@LiveSession)return@launch
+                    if(credentials==null || credentials.has("error"))throw GhostServerException("Couldn't obtain a fresh voice session")
+                    connect(fresh ?: awaySession(),credentials,scope)
+                } catch(e:Exception) {
+                    if(!ended) { Bus.post(Bus.Event.Status("Voice retry couldn't start. Check the tablet's server connection and try again."));stop() }
+                }
+            }
+        } else {
+            Bus.post(Bus.Event.Status("$reason after one retry. Tap Talk to try again."))
+            stop()
+        }
+    }
+
     @Volatile private var setupDone = false
     @Volatile private var useSearch = !Offline.searchBlocked(ctx)
 
@@ -252,13 +292,16 @@ class LiveSession(
     }
 
     // ── messages from Gemini ─────────────────────────────────────────────────
-    private fun safely(raw: String, scope: CoroutineScope) {
-        try { onServer(JSONObject(raw), scope) }
+    private fun safely(raw: String, scope: CoroutineScope, attempt:Int) {
+        if(ended || current !== this || !setupAttempt.current(attempt))return
+        try { onServer(JSONObject(raw), scope, attempt) }
         catch (e: Exception) { Bus.post(Bus.Event.Log("voice: skipped a message (${e.javaClass.simpleName})")) }
     }
 
-    private fun onServer(m: JSONObject, scope: CoroutineScope) {
+    private fun onServer(m: JSONObject, scope: CoroutineScope, attempt:Int) {
+        if(ended || current !== this || !setupAttempt.current(attempt))return
         if (m.has("setupComplete")) {
+            if(!setupAttempt.ready(attempt))return
             setupDone = true
             ready = true
             firstPrompt?.let { firstPrompt = null; injectText(it) }
@@ -266,6 +309,7 @@ class LiveSession(
             Bus.post(Bus.Event.Voice("listening"))
             return
         }
+        if(!setupDone)return // Never process tools or audio before setup confirmation.
         m.optJSONObject("serverContent")?.let { sc ->
             sc.optJSONObject("inputTranscription")?.optString("text")?.let {
                 if (it.isNotBlank()) { heard.append(it); lastActivity = System.currentTimeMillis() }
@@ -460,6 +504,7 @@ class LiveSession(
     fun stop() {
         if (ended) return
         ended = true
+        setupAttempt.stop()
         speakerProbe.close()
         ready = false
         val u = heard.toString().trim(); val a = said.toString().trim()
