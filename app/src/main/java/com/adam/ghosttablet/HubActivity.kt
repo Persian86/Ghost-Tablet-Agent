@@ -293,6 +293,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var camGrid: LinearLayout
     private val camImages = mutableListOf<ImageView>()
     private var camPath: String? = null
+    private var openingCameras=false
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -412,11 +413,12 @@ class HubActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
         // Measure the 144dp companion plus padding; the old 88dp strip clipped it.
         hubPages=HubPages(this,hubNavigation,dashboard,bar,orb,
-            talk={toggleTalk()},endTalk={GhostService.stopTalking(this)},settings={openConsole(settings=true)},camera={openCamera(it)},
+            talk={toggleTalk()},endTalk={GhostService.stopTalking(this)},settings={openConsole(settings=true)},camera={openCamera(it)},allCameras={openCameras()},
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
             })
+        hubPages.cameraLoading(openingCameras)
         main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -746,13 +748,25 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun openCameras() {
+        if(openingCameras)return
+        openingCameras=true
+        hubPages.cameraLoading(true)
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) {
-                try { ServerApi(this@HubActivity).cameraView("all") }
-                catch (e: Exception) { org.json.JSONObject().put("error", e.message ?: "Couldn't reach Ghost Server") }
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    try { ServerApi(this@HubActivity).cameraView("all") }
+                    catch (e: Exception) { JSONObject().put("error", e.message ?: "Couldn't reach Ghost Server") }
+                }
+                // Don't open a late feed over Ghost, Settings or a different page.
+                if(hubNavigation.page!=HubNavigation.Page.CAMERAS ||
+                    !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
+                if(r.optString("path").isNotBlank())
+                    startActivity(CameraFeedActivity.intent(this@HubActivity,r.getString("path"),r.optString("title","Cameras")))
+                else Toast.makeText(this@HubActivity,r.optString("error","Couldn't load cameras").replace("Ghost Server error 404: ",""),Toast.LENGTH_LONG).show()
+            } finally {
+                openingCameras=false
+                if(::hubPages.isInitialized)hubPages.cameraLoading(false)
             }
-            if (r.has("path")) startActivity(CameraFeedActivity.intent(this@HubActivity, r.getString("path"), r.optString("title", "Cameras")))
-            else Toast.makeText(this@HubActivity, r.optString("error").replace("Ghost Server error 404: ", ""), Toast.LENGTH_LONG).show()
         }
     }
 

@@ -21,7 +21,7 @@ internal class HubPages(
     context:Context, private val navigation:HubNavigation,
     dashboard:View, private val bar:LinearLayout, private val ghost:GhostFace,
     private val talk:()->Unit, private val endTalk:()->Unit, private val settings:()->Unit,
-    private val camera:(String)->Unit, private val refreshCameras:()->Unit,
+    private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -41,6 +41,8 @@ internal class HubPages(
     private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
     private var dashboardData=JSONObject()
     private var selectedRoom:String?=null
+    private var openingAll=false
+    private var allCameraButton:TextView?=null
 
     init {
         val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
@@ -99,7 +101,7 @@ internal class HubPages(
     }
     fun select(page:HubNavigation.Page) {
         interacted();navigation.select(page);renderPage()
-        if(page==HubNavigation.Page.CAMERAS)refreshCameras()
+        if(page==HubNavigation.Page.CAMERAS) { refreshCameras();allCameras() }
     }
     private fun renderPage() {
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
@@ -144,9 +146,19 @@ internal class HubPages(
     fun heard(text:String){heard.text="You: $text"}
     fun said(text:String){said.text=text}
     fun updateDashboard(data:JSONObject){dashboardData=data;drawCalendar();drawRooms()}
+    fun cameraLoading(loading:Boolean) {
+        openingAll=loading
+        allCameraButton?.apply {
+            text=if(loading)"Opening live cameras…" else "View all cameras live"
+            isEnabled=!loading;alpha=if(loading).6f else 1f
+        }
+    }
     fun updateCameras(names:List<String>,available:Boolean?) {
-        cameraRows.removeAllViews();heading(cameraRows,"Cameras","Choose a camera to open its live view. Use Back to return here.")
+        cameraRows.removeAllViews();heading(cameraRows,"Cameras","All cameras open live automatically. Use Back to return here or choose one camera below.")
         if(names.isEmpty())cameraRows.addView(label(when(available){true->"No cameras configured on Ghost Server.";false->"Couldn’t load cameras. Check Ghost Server and refresh.";else->"Loading cameras…"}))
+        allCameraButton=label("View all cameras live",20f).also { decorate(it) { interacted();allCameras() } }
+        cameraRows.addView(allCameraButton,LinearLayout.LayoutParams(-1,dp(64)).apply { bottomMargin=dp(12) })
+        cameraLoading(openingAll)
         names.forEach { name ->
             cameraRows.addView(label(name,21f).also { decorate(it) { interacted();camera(name) } },
                 LinearLayout.LayoutParams(-1,dp(72)).apply { bottomMargin=dp(10) })
