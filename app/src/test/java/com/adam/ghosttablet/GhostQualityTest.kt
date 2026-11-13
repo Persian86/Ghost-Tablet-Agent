@@ -33,4 +33,16 @@ class GhostQualityTest {
             c.reset();assertTrue(c.due(20_000_000_000L))
         }
     }
+    @Test fun restingCadenceStaysAtThirtyWithoutLongTermDrift() {
+        for(hz in listOf(60,90,120)) {
+            val cadence=GhostFrameCadence();cadence.request(33)
+            val times=(0 until hz*60).map {it*1_000_000_000L/hz}.filter {cadence.due(it)}
+            assertTrue("$hz Hz: ${times.size} resting frames",times.size in 1799..1801)
+            assertTrue(times.zipWithNext().all {(a,b)->abs((b-a)-33_333_333L)<1_000_000L})
+            // A background gap resumes immediately, without catch-up frames.
+            assertTrue(cadence.due(90_000_000_000L))
+            assertFalse(cadence.due(90_000_000_000L))
+            cadence.reset();assertTrue(cadence.due(91_000_000_000L))
+        }
+    }
 }
