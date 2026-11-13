@@ -28,7 +28,8 @@ internal object GhostStyle {
         p.menu.add(0,11,11,"Translucent sheet").apply { isCheckable=true;isChecked=translucent(c) }
         p.menu.add(0,12,12,"Sunglasses").apply { isCheckable=true;isChecked=glasses(c) }
         p.menu.add(0,13,13,"Bow tie").apply { isCheckable=true;isChecked=bowTie(c) }
-        p.menu.add(0,30,30,"Ghost swoop & surprise")
+        val gestures=p.menu.addSubMenu("Do a gesture")
+        GhostGestures.labels.entries.forEachIndexed { i,entry->gestures.add(0,100+i,i,entry.value) }
         val mood=p.menu.addSubMenu("Movement temperament")
         listOf("Playful","Calm","Quiet").forEachIndexed { i,label -> mood.add(0,40+i,i,label).apply {isCheckable=true;isChecked=temperament(c)==label.lowercase()} }
         p.menu.add(0,50,50,"Build "+BuildConfig.VERSION_NAME+" · "+BuildConfig.REVISION.take(8)).isEnabled=false
@@ -37,9 +38,8 @@ internal object GhostStyle {
             outfit.add(0,20+i,i,label).apply { isCheckable=true;isChecked=prefs(c).getString("hat","auto")==hats[i] }
         }
         p.setOnMenuItemClickListener { item ->
-            if(item.itemId==30){
-                if((anchor as? GhostFace)?.performSwoop()!=true)
-                    android.widget.Toast.makeText(c,"Ghost needs to be idle and visible to swoop",android.widget.Toast.LENGTH_SHORT).show()
+            if(item.itemId in 100 until 100+GhostGestures.labels.size){
+                perform(c,anchor,GhostGestures.labels.keys.elementAt(item.itemId-100))
                 return@setOnMenuItemClickListener true
             }
             val e=prefs(c).edit()
@@ -47,5 +47,18 @@ internal object GhostStyle {
             e.apply();revision++;true
         }
         p.show();return true
+    }
+    private fun perform(c:Context,anchor:View,name:String) {
+        if((anchor as? GhostFace)?.performGesture(name)!=true)
+            android.widget.Toast.makeText(c,"Wait until Ghost is idle and ready, then try again",android.widget.Toast.LENGTH_SHORT).show()
+    }
+    fun gestures(c:Context,anchor:View,ghost:GhostFace):Boolean {
+        val menu=PopupMenu(c,anchor)
+        GhostGestures.labels.entries.forEachIndexed { i,entry->menu.menu.add(0,i,i,entry.value) }
+        menu.setOnMenuItemClickListener { item->
+            GhostGestures.labels.keys.elementAtOrNull(item.itemId)?.let {perform(c,ghost,it)}
+            true
+        }
+        menu.show();return true
     }
 }

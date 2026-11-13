@@ -70,6 +70,39 @@ class HubPageLayoutTest {
     }
 }
 '''.replace('__METHOD__',method)
+# Also exercise the real permission callback: a presence permission grant is
+# different from an explicit request to send the live camera to Ghost.
+activity=(root/'app/src/main/java/com/adam/ghosttablet/MainActivity.kt').read_text(encoding='utf-8')
+start=activity.index('private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->')
+start=activity.index('{ ok ->',start)+len('{ ok ->')
+end=start;depth=1
+while depth:
+    if activity[end]=='{':depth+=1
+    elif activity[end]=='}':depth-=1
+    end+=1
+callback=activity[start:end-1]
+code+="""
+private class Settings { fun refresh(){} }
+private class PermissionFlow {
+    var settingsPage:Settings?=Settings()
+    var cameraVisionPending=false;var cameraFrontPending=false;var previews=0
+    fun setCamera(on:Boolean,front:Boolean){previews++}
+    fun toast(message:String){}
+    fun result(ok:Boolean) { __CALLBACK__ }
+}
+class HubCameraPermissionTest {
+    @Test fun presenceOrGeneralCameraPermissionDoesNotStartAVoicePreview() {
+        val flow=PermissionFlow();flow.result(true);assertEquals(0,flow.previews)
+        flow.result(true);assertEquals(0,flow.previews)
+    }
+    @Test fun explicitPreviewRunsOnceAndDeniedIntentDoesNotLeakIntoPresence() {
+        val flow=PermissionFlow();flow.cameraVisionPending=true;flow.result(true)
+        assertEquals(1,flow.previews);flow.result(true);assertEquals(1,flow.previews)
+        flow.cameraVisionPending=true;flow.result(false);flow.result(true)
+        assertEquals(1,flow.previews);assertFalse(flow.cameraVisionPending)
+    }
+}
+""".replace('__CALLBACK__',callback)
 args.output.parent.mkdir(parents=True,exist_ok=True)
 args.output.write_text(code,encoding='utf-8',newline='\n')
 print('Generated regression from actual HubPages avatar layout method')

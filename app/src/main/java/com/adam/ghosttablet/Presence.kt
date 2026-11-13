@@ -37,8 +37,17 @@ class Presence(
     private val ctx: Context,
     private val onArrive: () -> Unit,              // main thread: someone just stepped up
     private val onFace: (ByteArray) -> Unit,       // worker thread: a cropped face to identify
+    private val onPresenceChanged:(Boolean?)->Unit = {},
 ) {
     private val worker = Executors.newSingleThreadExecutor()
+    private val room=RoomPresenceFilter()
+    @Volatile private var runId=0
+    @Volatile private var closed=false
+    @Volatile private var starting=false
+    @Volatile private var lastValidFrame= -1L
+    private var delivered:RoomPresenceFilter.State?=null
+    val fresh:Boolean get()=running && lastValidFrame>=0 &&
+        android.os.SystemClock.elapsedRealtime()-lastValidFrame<=RoomPresenceFilter.STALE_MS
     private var provider: ProcessCameraProvider? = null
     private var useCase: ImageAnalysis? = null
     private val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
@@ -53,9 +62,12 @@ class Presence(
         private set
 
     fun start(onError: (String) -> Unit = {}) {
-        if (running) return
+        if (running || starting || closed) return
+        starting=true
+        val ticket=++runId
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
+            if(closed || ticket!=runId)return@addListener
             try {
                 val p = future.get()
                 provider = p
@@ -66,38 +78,62 @@ class Presence(
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                 analysis.setAnalyzer(worker) { img ->
-                    val now = System.currentTimeMillis()
+                    if(closed || ticket!=runId) { img.close();return@setAnalyzer }
+                    val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastCheck < 700) { img.close(); return@setAnalyzer }
                     lastCheck = now
-                    val frame = try { upright(img.toBitmap(), img.imageInfo.rotationDegrees) } catch (_: Exception) { null }
+                    val bitmap=try { img.toBitmap() } catch(_:Exception) { null }
+                    val rotation=img.imageInfo.rotationDegrees
                     img.close()
-                    if (frame != null) look(frame, now)
+                    if(bitmap!=null) {
+                        val frame=try { upright(bitmap,rotation) } catch(_:Exception) { bitmap.recycle();null }
+                        if(frame!=null) {
+                            if(frame!==bitmap)bitmap.recycle()
+                            try { look(frame,ticket) } finally { frame.recycle() }
+                        }
+                    }
                 }
                 useCase = analysis
                 p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
                 running = true
+                starting=false
             } catch (e: Exception) {
-                running = false
+                running = false;starting=false;lastValidFrame= -1
+                onPresenceChanged(null)
                 onError("Presence camera couldn't start: ${e.message ?: e.javaClass.simpleName}")
             }
         }, ContextCompat.getMainExecutor(ctx))
     }
 
     fun stop() {
-        running = false
+        runId++;running = false;starting=false;lastValidFrame= -1;room.reset();delivered=null
         // only our own feed: the console and "Add a person" have their own cameras
-        try { useCase?.let { provider?.unbind(it) } } catch (_: Exception) { }
+        try { useCase?.clearAnalyzer();useCase?.let { provider?.unbind(it) } } catch (_: Exception) { }
         useCase = null
     }
 
-    private fun look(frame: Bitmap, now: Long) {
-        val faces = try { Tasks.await(detector.process(InputImage.fromBitmap(frame, 0))) } catch (_: Exception) { return }
-        val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() } ?: return
-        if (now - lastSeen > 20_000) ContextCompat.getMainExecutor(ctx).execute { onArrive() }
-        lastSeen = now
-        if (recognise && now - lastSent > 6_000) {
-            lastSent = now
-            crop(frame, face.boundingBox)?.let { onFace(it) }
+    fun close() {
+        if(closed)return
+        closed=true;stop()
+        detector.close();worker.shutdown()
+    }
+
+    private fun post(ticket:Int,action:()->Unit) {
+        ContextCompat.getMainExecutor(ctx).execute { if(!closed && running && ticket==runId)action() }
+    }
+    private fun look(frame: Bitmap,ticket:Int) {
+        val faces=try { Tasks.await(detector.process(InputImage.fromBitmap(frame,0))) }
+        catch(_:Exception) { room.reset();lastValidFrame= -1;delivered=null;post(ticket){onPresenceChanged(null)};return }
+        if(closed || ticket!=runId)return
+        val now=android.os.SystemClock.elapsedRealtime();lastValidFrame=now
+        val state=room.observe(faces.isNotEmpty(),now)
+        if(state!=delivered) { delivered=state;post(ticket){onPresenceChanged(state.present)} }
+        val face=faces.maxByOrNull { it.boundingBox.width()*it.boundingBox.height() } ?: return
+        if(now-lastSeen>20_000)post(ticket){onArrive()}
+        lastSeen=now
+        if(recognise && now-lastSent>6_000) {
+            lastSent=now
+            crop(frame,face.boundingBox)?.let { if(!closed && ticket==runId)onFace(it) }
         }
     }
 
@@ -107,12 +143,15 @@ class Presence(
         val l = max(0, box.left - pad); val t = max(0, box.top - pad)
         val r = min(src.width, box.right + pad); val b = min(src.height, box.bottom + pad)
         if (r - l < 48 || b - t < 48) return null
-        var bmp = Bitmap.createBitmap(src, l, t, r - l, b - t)
-        val scale = 480f / max(bmp.width, bmp.height)
-        if (scale < 1f) bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
-        val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
-        return out.toByteArray()
+        val crop=Bitmap.createBitmap(src,l,t,r-l,b-t)
+        val scale=480f/max(crop.width,crop.height)
+        val bmp=if(scale<1f)Bitmap.createScaledBitmap(crop,(crop.width*scale).toInt(),(crop.height*scale).toInt(),true) else crop
+        return try {
+            val out=ByteArrayOutputStream();bmp.compress(Bitmap.CompressFormat.JPEG,88,out);out.toByteArray()
+        } finally {
+            if(bmp!==src)bmp.recycle()
+            if(crop!==src && crop!==bmp)crop.recycle()
+        }
     }
 
     companion object {

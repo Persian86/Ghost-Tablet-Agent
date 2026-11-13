@@ -34,6 +34,7 @@ internal class HubPages(
     private val heard=label("",16f)
     private val said=label("Say “Ghost” or tap Talk to begin.",18f)
     private val action=label("Talk to Ghost",18f)
+    private val gestures=label("Gestures",18f)
     private val cameraRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
@@ -63,7 +64,11 @@ internal class HubPages(
         conversation.addView(heard,LinearLayout.LayoutParams(-1,-2))
         conversation.addView(said,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         decorate(action) { if(navigation.talking)endTalk() else talk() }
-        conversation.addView(action,LinearLayout.LayoutParams(-2,dp(52)).apply { gravity=Gravity.CENTER_HORIZONTAL })
+        val actions=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER}
+        actions.addView(action,LinearLayout.LayoutParams(-2,dp(52)))
+        decorate(gestures) { interacted();ghost.showGestures(gestures) }
+        actions.addView(gestures,LinearLayout.LayoutParams(-2,dp(52)).apply {leftMargin=dp(10)})
+        conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
         pages[HubNavigation.Page.GHOST]=conversation
         pages[HubNavigation.Page.CAMERAS]=scroll(cameraRows)
         pages[HubNavigation.Page.ROOMS]=scroll(roomRows)
@@ -134,14 +139,22 @@ internal class HubPages(
         val wasTalking=navigation.talking
         val started=navigation.voice(state)
         if(started) { heard.text="";said.text="" }
+        if(wasTalking && !navigation.talking && navigation.page==HubNavigation.Page.GHOST) { heard.text="";said.text="Say “Ghost” to talk." }
         if(started || (wasTalking && !navigation.talking))interacted()
         ghostTitle.text=when(state) {
             "connecting"->"Connecting to Ghost…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
             "speaking"->"Ghost is speaking";else->"Ghost"
         }
+        gestures.isEnabled=!navigation.talking;gestures.alpha=if(navigation.talking).5f else 1f
         action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
         ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
         renderPage()
+    }
+    fun roomPresence(present:Boolean?) {
+        if(navigation.presence(present)) {
+            if(present==false) { heard.text="";said.text="Say “Ghost” to talk." }
+            interacted();renderPage()
+        }
     }
     fun heard(text:String){heard.text="You: $text"}
     fun said(text:String){said.text=text}

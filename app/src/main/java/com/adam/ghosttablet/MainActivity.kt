@@ -501,8 +501,8 @@ class MainActivity : AppCompatActivity() {
 
         page.section("Visual ID & photo frame", "Faces are spotted on this tablet. Only with Visual ID on is a small photo of the face " +
                 "sent to your Ghost Server to work out who it is. It's matched there and never kept. Remove people on the admin page.") {
-            toggle(R.drawable.ic_eye, "Wake when someone walks up", "Uses the front camera while the hub is on screen",
-                isOn = { HubPrefs.presence(ctx) }) { on ->
+            toggle(R.drawable.ic_eye, "Automatic room view", "Front camera: Home when someone is detected; Ghost after 30 seconds without a face. Night mode still applies.",
+                isOn = { HubPrefs.presence(ctx) && granted(Manifest.permission.CAMERA) }) { on ->
                 HubPrefs.setPresence(ctx, on)
                 if (on && !granted(Manifest.permission.CAMERA)) cameraPermission.launch(Manifest.permission.CAMERA)
             }
@@ -603,9 +603,13 @@ class MainActivity : AppCompatActivity() {
     // ── section 4: camera & send to PC ───────────────────────────────────────
     private var camera: CameraPane? = null
     private var cameraFrontPending = false
+    private var cameraVisionPending = false
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         settingsPage?.refresh()
-        if (ok) setCamera(true, cameraFrontPending) else toast("Ghost needs the camera to see things.")
+        val showPreview=cameraVisionPending
+        cameraVisionPending=false
+        if (ok && showPreview) setCamera(true, cameraFrontPending)
+        else if(!ok) toast("Ghost needs the camera to see things.")
     }
     private val photoPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { settingsPage?.refresh() }
 
@@ -625,6 +629,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!granted(Manifest.permission.CAMERA)) {
             cameraFrontPending = front
+            cameraVisionPending = true
             cameraPermission.launch(Manifest.permission.CAMERA)
             return
         }

@@ -55,7 +55,7 @@ internal class GhostMind {
             thinkBlend.step(if(value in setOf("thinking","processing","connecting"))1f else 0f,6f,d))
     }
     companion object {
-        private val SMALL=setOf("wave","peek","think","wiggle")
+        private val SMALL=setOf("wave","peek","think","wiggle","stretch","shy")
         private val ATTENTIVE=setOf("listening","thinking","processing","speaking","connecting","travelling","performing")
     }
 }

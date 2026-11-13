@@ -24,13 +24,15 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private data class GpuMesh(val buffer: java.nio.FloatBuffer, val indices: java.nio.ShortBuffer, val count: Int)
     private val meshes=HashMap<String,GpuMesh>()
     private val motion=GhostMotion()
-    private val pendingSwoop=java.util.concurrent.atomic.AtomicReference<String?>(null)
-    fun cancelQueuedSwoop(){pendingSwoop.set(null)}
+    private val pendingAction=java.util.concurrent.atomic.AtomicReference<String?>(null)
+    fun cancelQueuedSwoop(){pendingAction.set(null)}
     fun requestSwoop()=requestAction("swoop")
     fun requestGreeting()=requestAction("wave")
+    fun requestGesture(name:String)=requestAction(name)
     private fun requestAction(name:String):Boolean {
+        if(!GhostGestures.supports(name))return false
         if(!isReady || performing || appearance.state !in setOf("idle","ready") || appearance.season=="anzac")return false
-        return pendingSwoop.compareAndSet(null,name)
+        return pendingAction.compareAndSet(null,name)
     }
     @Volatile var performing=false; private set
     private var epoch=SystemClock.elapsedRealtime()
@@ -52,7 +54,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
             // A recreated surface must prove a visible frame before hiding fallback.
-            pendingSwoop.set(null);motion.resetTransient();performing=false;presence=1f
+            pendingAction.set(null);motion.resetTransient();performing=false;presence=1f
             fun shader(type: Int, source: String): Int {
                 val s=glCreateShader(type); glShaderSource(s,source); glCompileShader(s)
                 val ok=IntArray(1); glGetShaderiv(s,GL_COMPILE_STATUS,ok,0)
@@ -64,7 +66,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uDrapeGesture","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -93,7 +95,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         val half=if(tall) 2.90f else 2.50f
         val hh=max(half,(if(tall)2.50f else 2.25f)/aspect); val hw=hh*aspect
         Matrix.orthoM(projection,0,-hw,hw,-hh-.20f,hh-.20f,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
-        pendingSwoop.getAndSet(null)?.let { motion.startTrick(it,time,a.state,a.season) }
+        pendingAction.getAndSet(null)?.let { motion.startTrick(it,time,a.state,a.season) }
         val p=motion.frame(time,a.state,a.season,-a.bank/18f,a.flightPitch/9f,a.temperament,a.level); wave=p.wave;presence=p.presence
         performing=motion.trick.isNotEmpty()
         Matrix.setIdentityM(parent,0); Matrix.translateM(parent,0,p.x,p.y,0f)
@@ -105,6 +107,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         val thinkingArm=if(motion.trick=="think")p.face.curious*.24f else 0f
         glUniform2f(u("uArms"),p.soft.left-p.face.joy*.35f-p.face.surprise*.16f-listeningArms+p.face.rest*.35f,
             p.soft.right+p.face.joy*.35f+thinkingArm+p.face.surprise*.16f+listeningArms-p.face.rest*.35f)
+        glUniform3f(u("uDrapeGesture"),p.cover,p.clap,p.point)
         glUniform2f(u("uLag"),p.soft.lagX,p.soft.lagZ)
         glUniform3f(u("uFlutter"),p.soft.flutterX,p.soft.flutterZ,p.soft.flutterLift)
         glUniform1f(u("uPresence"),presence)
@@ -201,7 +204,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             attribute vec3 aPosition; attribute vec3 aNormal;
             uniform mat4 uMvp; uniform mat4 uModel; uniform mat3 uNormal;
             uniform float uTime; uniform mediump float uCloth; uniform float uWave;
-            uniform vec3 uHead;uniform vec2 uArms;uniform vec2 uLag;uniform vec3 uFlutter;uniform float uRest;
+            uniform vec3 uHead;uniform vec2 uArms;uniform vec3 uDrapeGesture;uniform vec2 uLag;uniform vec3 uFlutter;uniform float uRest;
             varying mediump vec3 vNormal; varying mediump vec3 vPosition;varying mediump vec3 vLocal;
 vec3 rotateZ(vec3 p, float a) {
     return vec3(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y,p.z);
@@ -225,6 +228,11 @@ vec3 drape(vec3 p) {
     float armBand=exp(-pow((p.y-.30)/.60,2.0));
     vec3 anchor=vec3(p.x<0.0?-.72:.72,.12,0.0);
     p=mix(p,rotateZ(p-anchor,p.x<0.0?uArms.x:uArms.y)+anchor,side*armBand);
+    float tip=side*armBand;
+    p.x-=sign(original.x)*tip*(uDrapeGesture.x*.75+uDrapeGesture.y*.80);
+    p.y+=tip*uDrapeGesture.x*.18;
+    p.z+=tip*(uDrapeGesture.x*.60+uDrapeGesture.y*.45);
+    p.x+=max(0.0,sign(original.x))*tip*uDrapeGesture.z*.20;
     p.x+=lower*(uLag.x+awake*(.095*sin(phase)+.035*sin(uTime*1.5+angle*3.0)));
     p.z+=lower*(uLag.y-awake*.115*sin(phase+angle*2.0));
     p.y+=lower*awake*.14*sin(phase+angle*3.0);

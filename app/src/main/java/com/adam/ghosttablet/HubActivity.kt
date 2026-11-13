@@ -125,6 +125,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var photoB: ImageView
     private lateinit var photoClock: TextView
     private var presence: Presence? = null
+    private var roomPresent:Boolean?=null
     private var facesOn = false
     private var photoAfterMin = 5
     private var lastActivity = android.os.SystemClock.elapsedRealtime()
@@ -235,7 +236,7 @@ class HubActivity : AppCompatActivity() {
         try { unregisterReceiver(battery) } catch (_: Exception) { }
         ui.removeCallbacks(tick); ui.removeCallbacks(refresh); ui.removeCallbacks(camTick)
         ui.removeCallbacks(timerTick); ui.removeCallbacks(photoTick)
-        presence?.stop(); presence = null
+        presence?.close(); presence = null;roomPresent=null
         stopPhotos()
     }
 
@@ -515,6 +516,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun applyNight() {
         val dark = isNight() && System.currentTimeMillis() > awakeUntil && LiveSession.current == null &&
+                !(roomPresent==true && presence?.fresh==true) &&
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark) View.VISIBLE else View.GONE
@@ -1053,9 +1055,14 @@ class HubActivity : AppCompatActivity() {
     private fun startPresence() {
         if (presence != null || !HubPrefs.presence(this) || !granted(Manifest.permission.CAMERA)) return
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
-        presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) }).also {
+        presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) },
+            onPresenceChanged = { value ->
+                roomPresent=value
+                if(value!=null) { stopPhotos();hubPages.roomPresence(value) }
+                applyNight()
+            }).also {
             it.recognise = facesOn && HubPrefs.recognise(this)
-            it.start { msg -> lastSaid.text = msg }
+            it.start { msg -> roomPresent=null;lastSaid.text = msg }
         }
     }
 
@@ -1106,7 +1113,10 @@ class HubActivity : AppCompatActivity() {
     }
 
     // ── photo frame ──────────────────────────────────────────────────────────
+    private fun presencePagesActive()=HubPrefs.presence(this) && roomPresent!=null && presence?.fresh==true
+
     private fun maybeGhostSaver() {
+        if(presencePagesActive()) { stopGhostSaver();return }
         if(ghostSaver.visibility==View.VISIBLE) return
         val allowed=GhostIdlePolicy.shouldStart(HubPrefs.ghostSaver(this),
             android.os.SystemClock.elapsedRealtime()-lastActivity,HubPrefs.ghostDelay(this),
@@ -1128,7 +1138,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun maybePhotos() {
-        if (HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
+        if (presencePagesActive() || HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
         val idle = android.os.SystemClock.elapsedRealtime() - lastActivity > photoAfterMin * 60_000L
         if (idle && !isNight() && LiveSession.current == null && banner.visibility != View.VISIBLE &&
             ringCard.visibility != View.VISIBLE) startPhotos()
@@ -1143,7 +1153,7 @@ class HubActivity : AppCompatActivity() {
             }
             if (photoIds.length() == 0) return@launch      // no photo folder set up: stay on the hub
             // A photo fetch may finish after a touch, conversation or mode change.
-            if(HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
+            if(presencePagesActive() || HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
                 LiveSession.current!=null || isNight() ||
                 android.os.SystemClock.elapsedRealtime()-lastActivity<=photoAfterMin*60_000L) return@launch
             photoLayer.visibility = View.VISIBLE

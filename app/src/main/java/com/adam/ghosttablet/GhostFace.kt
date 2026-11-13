@@ -134,6 +134,11 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         if(paused || !isShown || renderer?.requestSwoop()!=true)return false
         surface?.requestFrame();return true
     }
+    fun performGesture(name:String):Boolean {
+        if(paused || !isShown || state !in setOf("idle","ready") || renderer?.requestGesture(name)!=true)return false
+        surface?.requestFrame();return true
+    }
+    fun showGestures(anchor:View=this):Boolean=GhostStyle.gestures(context,anchor,this)
     fun showCharacterOptions(): Boolean = GhostStyle.menu(context,this)
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
