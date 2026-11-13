@@ -52,6 +52,10 @@ internal class HubPages(
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
         pages[HubNavigation.Page.HOME]=dashboard
+        // In portrait Home scrolls; keep the single overlaid avatar on its card.
+        if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
+            if(navigation.page==HubNavigation.Page.HOME)requestLayout()
+        }
         val conversation=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
             setPadding(dp(12),dp(8),dp(12),dp(8))
