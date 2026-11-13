@@ -42,7 +42,7 @@ private class Avatar {
 private open class Base {
     open fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int){}
 }
-private class Layout(val viewport:View,val dock:View):Base() {
+private class Layout(val viewport:View,val dock:View,val homeGhost:View?=null):Base() {
     val navigation=HubNavigation();val ghost=Avatar()
     fun offsetDescendantRectToMyCoords(target:View,bounds:Rect) {
         bounds.left+=target.x;bounds.right+=target.x;bounds.top+=target.y;bounds.bottom+=target.y
@@ -53,11 +53,11 @@ class HubPageLayoutTest {
     @Test fun portraitLandscapeAndRepeatedPageChangesKeepOneUnclippedAvatar() {
         for((w,h) in listOf(1200 to 800,800 to 1200,1920 to 1080,600 to 960)) {
             val viewport=View(16,48,w-32,h-200);val dock=View(24,h-200,144,144)
-            val layout=Layout(viewport,dock)
+            val home=View(28,72,124,140);val layout=Layout(viewport,dock,home)
             repeat(6) {
                 for(page in HubNavigation.Page.values()) {
                     layout.navigation.select(page);layout.onLayout(true,0,0,w,h)
-                    val expected=if(page==HubNavigation.Page.GHOST)viewport else dock
+                    val expected=when(page){HubNavigation.Page.GHOST->viewport;HubNavigation.Page.HOME->home;else->dock}
                     assertEquals(expected.width to expected.height,layout.ghost.measured)
                     assertEquals(listOf(expected.x,expected.y,expected.x+expected.width,expected.y+expected.height),layout.ghost.bounds)
                     val placement=layout.ghost.layoutParams as LayoutParams
