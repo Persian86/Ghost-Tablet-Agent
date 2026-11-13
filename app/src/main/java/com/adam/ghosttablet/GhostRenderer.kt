@@ -101,7 +101,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         Matrix.scaleM(parent,0,(1+p.squash*.05f-p.stretch*.55f)*p.fit,(1+sin(time*1.35f)*.009f-p.squash*.07f+p.stretch)*p.fit,p.fit)
         glUseProgram(program)
         glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,(p.soft.turn+p.attentionHead-p.notice*8)*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
-        glUniform2f(u("uArms"),p.soft.left,p.soft.right)
+        val listeningArms=if(a.state=="listening").08f else 0f
+        val thinkingArm=if(motion.trick=="think")p.face.curious*.24f else 0f
+        glUniform2f(u("uArms"),p.soft.left-p.face.joy*.35f-p.face.surprise*.16f-listeningArms+p.face.rest*.35f,
+            p.soft.right+p.face.joy*.35f+thinkingArm+p.face.surprise*.16f+listeningArms-p.face.rest*.35f)
         glUniform2f(u("uLag"),p.soft.lagX,p.soft.lagZ)
         glUniform3f(u("uFlutter"),p.soft.flutterX,p.soft.flutterZ,p.soft.flutterLift)
         glUniform1f(u("uPresence"),presence)
@@ -218,9 +221,9 @@ vec3 drape(vec3 p) {
     float awake=1.0-uRest*.65;
     float angle=atan(-original.z/.76,original.x);
     float phase=uTime*1.5-lower*4.8;
-    float side=smoothstep(.58,1.3,abs(p.x));
-    float armBand=exp(-pow((p.y+.06)/.35,2.0));
-    vec3 anchor=vec3(p.x<0.0?-.64:.64,.02,0.0);
+    float side=smoothstep(.72,1.3,abs(p.x));
+    float armBand=exp(-pow((p.y-.30)/.60,2.0));
+    vec3 anchor=vec3(p.x<0.0?-.72:.72,.12,0.0);
     p=mix(p,rotateZ(p-anchor,p.x<0.0?uArms.x:uArms.y)+anchor,side*armBand);
     p.x+=lower*(uLag.x+awake*(.095*sin(phase)+.035*sin(uTime*1.5+angle*3.0)));
     p.z+=lower*(uLag.y-awake*.115*sin(phase+angle*2.0));
@@ -251,7 +254,8 @@ vec3 drape(vec3 p) {
     float aa=0.025;
     float alpha=0.0;
     vec3 ink=vec3(0.055,0.045,0.075);
-    vec3 color=ink;
+    vec3 interior=mix(ink,vec3(.19,.055,.10),1.0-smoothstep(-.60,.22,p.y));
+    vec3 color=interior;
     float contour=0.0;
     if(uMouthShape.w>0.5) {
         // Playback supplies opening and SIGNED width. Narrow rounded vowels
@@ -262,7 +266,7 @@ vec3 drape(vec3 p) {
         float sdf=length(vec2(p.x/w,(p.y-curve)/h))-1.0;
         alpha=1.0-smoothstep(-aa,aa,sdf);
         contour=1.0-smoothstep(.012,.065,abs(sdf));
-        float tongue=(1.0-smoothstep(0.0,0.06,p.y+h*0.45))*step(-h*0.78,p.y)*step(abs(p.x),w*.65);
+        float tongue=1.0-smoothstep(.85,1.08,length((p-vec2(0.0,-h*.55))/vec2(w*.64,max(.025,h*.28))));
         color=mix(color,vec3(.72,.33,.43),tongue*uMouthShape.x*.65);
     } else {
     float w=max(.12,uMouthForm.x), h=max(.03,uMouthForm.y);
@@ -272,7 +276,7 @@ vec3 drape(vec3 p) {
     alpha=1.0-smoothstep(-aa,aa,sdf);
         contour=1.0-smoothstep(.012,.065,abs(sdf));
     float teeth=smoothstep(-.03,.015,p.y)*uMouthDetail.x;
-    color=mix(ink,vec3(.98,.95,.94),teeth);
+    color=mix(interior,vec3(.98,.95,.94),teeth);
     if(uMouthShape.z<.5) {
         float tongue=1.0-smoothstep(.90,1.08,length((p-vec2(0.0,-.40))/vec2(.23,.12)));
         color=mix(color,vec3(.88,.32,.46),tongue);
@@ -293,7 +297,9 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
     float angle = atan(irisPoint.y,irisPoint.x+.00001);
     float fibres = .5+.5*sin(angle*47.0+radius*12.0)*sin(angle*17.0-radius*8.0);
     vec3 irisColor = mix(vec3(.018,.12,.34),vec3(.05,.53,.94),smoothstep(.24,.72,radius));
-    irisColor *= .88+.12*fibres;
+    irisColor *= .85+.15*fibres;
+    float collarette=exp(-pow((radius-.48)/.065,2.0));
+    irisColor=mix(irisColor,vec3(.07,.61,.84),collarette*.27);
     irisColor = mix(irisColor,vec3(.025,.085,.13),smoothstep(.77,1.0,radius)*.85);
     vec3 sclera = mix(vec3(.98,.985,.99),vec3(.86,.89,.94),smoothstep(.55,1.25,length(p))*.35);
     vec3 color = mix(sclera,irisColor,iris);
@@ -307,11 +313,17 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
     float lower = -1.0 + uEyeShape.z*.50*(1.0-p.x*p.x);
     float lid = max(smoothstep(upper-.045,upper+.045,p.y),
                     1.0-smoothstep(lower-.045,lower+.045,p.y));
+    // A soft lid contact shadow and blue corneal bounce add depth without
+    // changing the aperture mask or the playback-driven face controls.
+    float lidShadow=exp(-pow((p.y-upper+.10)/.15,2.0))*(1.0-lid);
+    color*=1.0-lidShadow*.16;
+    float cornea=(1.0-smoothstep(.78,.98,radius))*smoothstep(.40,.82,radius);
+    color+=vec3(.015,.040,.055)*cornea*iris;
     color = mix(color,uLidTint*.96,lid);
     // A small lid crease keeps a fully closed eye readable.
     float crease = (1.0-smoothstep(.018,.045,abs(p.y-upper)))*(1.0-smoothstep(.65,.90,abs(p.x)));
     color = mix(color,vec3(.20,.18,.25),crease*(1.0-aperture)*.75);
-                    surfaceColor=color;gloss=mix(.7,.02,lid);
+                    surfaceColor=color;gloss=mix(.82,.02,lid);
                 }
                 vec3 n=normalize(vNormal);if(!gl_FrontFacing)n=-n;
                 vec3 light=normalize(vec3(-.5,.8,1));float diffuse=max((dot(n,light)+.28)/1.28,0.0);
@@ -323,14 +335,16 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
                 float angle=atan(-vLocal.z/.76,vLocal.x);float hemLine=-1.76+.13*cos(7.0*angle+.65)+.035*cos(3.0*angle);
                 float edge=smoothstep(-.008,.055,vLocal.y-hemLine);
                 float alpha=mix(1.0,(.96-.18*hem)*edge,uTransparency*uCloth*hem)*uPresence;
-                float cavity=(.5+.5*cos(7.0*angle+.65*fall))*hem*.035;
+                float cavity=(.5+.5*cos(7.0*angle+.65*fall))*hem*.025;
+                vec3 pearlHue=mix(vec3(.76,.88,1.0),vec3(1.0,.82,.94),.5+.5*sin(angle*2.0+fall*2.0));
                 vec3 pearl=mix(base,base*vec3(.77,.84,1.0),hem*.40)*(1.0-cavity);
+                pearl=mix(pearl,pearl*pearlHue,(.06+.18*hem)*rim);
                 float cheek=exp(-pow((abs(vLocal.x)-.405)/.15,2.0)-pow((vLocal.y-.49)/.085,2.0))*smoothstep(.35,.55,vLocal.z);
-                pearl=mix(pearl,vec3(1.0,.37,.49),cheek*.62);
+                pearl=mix(pearl,vec3(1.0,.37,.49),cheek*.49);
                 base=mix(base,pearl,uCloth);
                 vec3 lighting=vec3(.43+.50*diffuse)+uAccent*fill*.08;
                 float sheen=pow(1.0-abs(dot(n,normalize(vec3(0,0,7)-vPosition))),3.0)*.045;
-                gl_FragColor=vec4(base*lighting+uAccent*rim*.075+vec3(spec*.65)+base*(uGlow+sheen)*uCloth,alpha);
+                gl_FragColor=vec4(base*lighting+uAccent*rim*.075+vec3(spec*.65)+(base*(uGlow+sheen)+pearlHue*rim*(.025+.035*hem))*uCloth,alpha);
             }
         """.trimIndent()
     }

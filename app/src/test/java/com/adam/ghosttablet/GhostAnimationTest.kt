@@ -13,7 +13,7 @@ class GhostAnimationTest {
         val x=(0 until count).map { mesh.vertices[it*6] }
         val y=(0 until count).map { mesh.vertices[it*6+1] }
         // The approved long sheet retains a rounded dome and extends below -1.8.
-        assertTrue(x.max() in 1.10f..1.30f && x.min() in -1.30f..-1.10f)
+        assertTrue(x.max() in 1.30f..1.55f && x.min() in -1.55f..-1.30f)
         assertTrue(y.max() > 1.48f && y.min() < -1.8f)
         assertTrue(mesh.indices.size%3==0)
     }

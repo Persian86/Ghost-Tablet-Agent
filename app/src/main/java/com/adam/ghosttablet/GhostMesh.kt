@@ -35,16 +35,19 @@ internal data class GhostMesh(val vertices: FloatArray, val indices: ShortArray)
             return GhostMesh(vertices, indices.toShortArray())
         }
         private fun smooth(a:Float,b:Float,x:Float):Float {val t=((x-a)/(b-a)).coerceIn(0f,1f);return t*t*(3-2*t)}
-        /** Approved Ghost Sheet 2.1 Long, converted from Blender Z-up to Y-up. */
+        /** Approved long Ghost with integrated cloth arms, converted to Y-up. */
         fun sheetPoint(u:Float,a:Float):FloatArray {
             if(u<.38f){val h=u/.38f*(PI/2).toFloat();return floatArrayOf(.86f*sin(h)*cos(a),.55f+.94f*cos(h),-.6536f*sin(h)*sin(a))}
             val v=(u-.38f)/.62f
             val ripple=(.165f*cos(7*a+.65f*v)+.045f*cos(11*a-.8f*v))*smooth(.06f,.72f,v)
             var radius=.86f+.14f*smooth(0f,.9f,v)+ripple
-            val wing=.24f*exp(-((v-.25f)/.17f).pow(2))*abs(cos(a)).pow(12)*smooth(0f,.12f,v)
+            val side=abs(cos(a)).pow(10)*smooth(0f,.12f,v)
+            val arm=.52f*exp(-((v-.16f)/.115f).pow(2))*side
+            val thumb=.13f*exp(-((v-.255f)/.045f).pow(2))*side
+            val wing=arm+thumb
             val roll=smooth(.83f,1f,v)
             radius+=wing-.13f*(1-cos(roll*(PI/2).toFloat()))
-            val y=.55f-2.45f*v+(.13f*cos(7*a+.65f)+.035f*cos(3*a))*smooth(.35f,1f,v)+.14f*sin(roll*(PI/2).toFloat())+wing*.32f
+            val y=.55f-2.45f*v+(.13f*cos(7*a+.65f)+.035f*cos(3*a))*smooth(.35f,1f,v)+.14f*sin(roll*(PI/2).toFloat())+arm*(if(cos(a)<0).64f else .50f)+thumb*.25f
             return floatArrayOf(radius*cos(a)+.035f*v*v*sin(a+.4f),y,-radius*.76f*sin(a))
         }
         fun cloth() = surface(64,128) {u,v->sheetPoint(u,v*(PI*2).toFloat())}
