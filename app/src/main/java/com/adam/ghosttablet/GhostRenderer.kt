@@ -101,7 +101,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         Matrix.scaleM(parent,0,(1+p.squash*.05f-p.stretch*.55f)*p.fit,(1+sin(time*1.35f)*.009f-p.squash*.07f+p.stretch)*p.fit,p.fit)
         glUseProgram(program)
         glUniform3f(u("uHead"),p.soft.pitch*PI.toFloat()/180,(p.soft.turn+p.attentionHead-p.notice*8)*PI.toFloat()/180,p.soft.tilt*PI.toFloat()/180)
-        val listeningArms=if(a.state=="listening").08f else 0f
+        val listeningArms=p.listening*.08f
         val thinkingArm=if(motion.trick=="think")p.face.curious*.24f else 0f
         glUniform2f(u("uArms"),p.soft.left-p.face.joy*.35f-p.face.surprise*.16f-listeningArms+p.face.rest*.35f,
             p.soft.right+p.face.joy*.35f+thinkingArm+p.face.surprise*.16f+listeningArms-p.face.rest*.35f)

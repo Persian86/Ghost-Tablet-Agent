@@ -38,10 +38,10 @@ internal class GhostMotion {
                     val soft:GhostSoftMotion.Pose=GhostSoftMotion.Pose(0f,0f,0f,0f,0f,0f,0f),
                     val presence:Float=1f,val expression:Int=0,
                     val face:GhostFaceMotion.Pose=GhostFaceMotion.Pose(),
-                    val fit:Float=1f,val stretch:Float=0f,val notice:Float=0f,val attentionGaze:Float=0f,val attentionHead:Float=0f)
+                    val fit:Float=1f,val stretch:Float=0f,val notice:Float=0f,val attentionGaze:Float=0f,val attentionHead:Float=0f,val listening:Float=0f)
     fun frame(t:Float,state:String,seasonalId:String,travelX:Float=0f,travelY:Float=0f,temperament:String="playful",level:Float=0f):Pose {
         val dt=(t-last).coerceIn(0f,.1f);last=t
-        val attention=mind.frame(t,dt,if(state in setOf("idle","ready") && (abs(travelX)+abs(travelY)>.1f || trick=="swoop"))"travelling" else state,temperament,Math.random().toFloat(),level)
+        val attention=mind.frame(t,dt,if(state in setOf("idle","ready") && (abs(travelX)+abs(travelY)>.1f || trick=="swoop"))"travelling" else if(trick.isNotEmpty() && state in setOf("idle","ready"))"performing" else state,temperament,Math.random().toFloat(),level,seasonalId!="anzac")
         val rest=state in setOf("sleeping","muted","asleep")
         val busy=state in setOf("thinking","connecting","processing")
         val attentive=rest || busy || state in setOf("speaking","listening") || seasonalId=="anzac"
@@ -54,14 +54,11 @@ internal class GhostMotion {
             reactionStarted=t;previousState=state
         }
         val r=((t-reactionStarted)/1.5f).coerceIn(0f,1f)
-        val envelope=sin(r*PI.toFloat()).coerceAtLeast(0f)
+        val envelope=sin(r*PI.toFloat()).coerceAtLeast(0f).pow(2)
         val warmth=if(reaction=="nod")envelope else 0f
         val nod=if(reaction=="nod")sin(r*PI.toFloat()*2)*envelope*5 else 0f
         val tilt=if(reaction=="curious")-6*envelope else 0f
-        val blend=1-exp(-dt*4)
-        sleeping+=((if(rest)1f else 0f)-sleeping)*blend
-        thinking+=((if(busy)1f else 0f)-thinking)*blend
-        listening+=((if(state=="listening")1f else 0f)-listening)*blend
+        sleeping=attention.rest;thinking=attention.think;listening=attention.listen
         if(trick.isNotEmpty() && attentive && cancelledAt<0f){cancelledAt=t;next=t+30f}
         if(trick.isEmpty() && t>=next && !attentive && temperament!="quiet") {
             val names=listOf("swoop","wave","twirl","bounce","peek","wiggle","giggle","think","cheer","kiss","fall") + if(abs(travelX)+abs(travelY)>.1f)listOf("vanish") else emptyList()
@@ -97,9 +94,9 @@ internal class GhostMotion {
         val fit=1-(if(trick=="swoop")window(0f,.12f,.90f,1f) else 0f)*.16f
         val expression=when { busy || trick=="think" -> 1; startle>.15f -> 5; relief>.1f -> 3; notice>.1f -> 2; trick=="fall" -> 5; trick in setOf("cheer","giggle") -> 3;trick=="kiss" -> 4;else -> 0 }
         val wave=(if(trick=="wave")sin(p*PI.toFloat()*6)*arc else wiggle*.6f)
-        val secondary=soft.frame(t,dt,travelX+acting.vx*actingWeight,travelY+acting.vy*actingWeight,sleeping,listening,thinking,wave,attention.nod)
+        val secondary=soft.frame(t,dt,travelX+acting.vx*actingWeight,travelY+acting.vy*actingWeight,sleeping,listening,thinking,wave,attention.nod,attention.micro)
         val facePose=face.frame(dt,
-            (if(trick=="cheer")arc else 0f)+abs(giggle)+warmth*.5f+relief,
+            (if(trick=="cheer")arc else 0f)+abs(giggle)+warmth*.5f+relief+abs(attention.micro)*.1f,
             listening*.7f+thinking*.8f+(if(trick=="think")arc else 0f)+notice,
             max(fall,startle),max(fall*.85f,startle),sleeping,expression)
         val calm=1-sleeping*.45f
@@ -116,7 +113,7 @@ internal class GhostMotion {
             thinking*.016f,
             1+listening*.06f-thinking*.06f,
             .07f-listening*.04f+warmth*.025f,
-            1+warmth*.16f,secondary,presence,expression,facePose,fit,acting.stretch*actingWeight,notice,attention.gaze,attention.head)
+            1+warmth*.16f,secondary,presence,expression,facePose,fit,acting.stretch*actingWeight,notice,attention.gaze,attention.head,listening)
     }
 }
 
