@@ -1,0 +1,218 @@
+package com.adam.ghosttablet
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Rect
+import android.text.InputFilter
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Tablet page shell. One avatar stays attached while its viewport changes size. */
+internal class HubPages(
+    context:Context, private val navigation:HubNavigation,
+    dashboard:View, private val bar:LinearLayout, private val ghost:GhostFace,
+    private val talk:()->Unit, private val endTalk:()->Unit, private val settings:()->Unit,
+    private val camera:(String)->Unit, private val refreshCameras:()->Unit,
+    private val makeTile:(JSONObject)->View, private val interacted:()->Unit
+):FrameLayout(context) {
+    private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
+    private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
+    private val roomPrefs=context.getSharedPreferences("ghost_hub_rooms",Context.MODE_PRIVATE)
+    private val host=FrameLayout(context)
+    private val dock=FrameLayout(context)
+    private val viewport=FrameLayout(context)
+    private val ghostTitle=label("Ghost",24f)
+    private val heard=label("",16f)
+    private val said=label("Say “Ghost” or tap Talk to begin.",18f)
+    private val action=label("Talk to Ghost",18f)
+    private val cameraRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
+    private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
+    private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
+    private val pages=linkedMapOf<HubNavigation.Page,View>()
+    private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
+    private var dashboardData=JSONObject()
+    private var selectedRoom:String?=null
+
+    init {
+        val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
+        column.addView(host,LinearLayout.LayoutParams(-1,0,1f))
+        val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
+        bar.removeView(ghost);bar.addView(dock,slot,params)
+        column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+        pages[HubNavigation.Page.HOME]=dashboard
+        val conversation=LinearLayout(context).apply {
+            orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
+            setPadding(dp(12),dp(8),dp(12),dp(8))
+        }
+        ghostTitle.gravity=Gravity.CENTER
+        conversation.addView(ghostTitle,LinearLayout.LayoutParams(-1,-2))
+        conversation.addView(viewport,LinearLayout.LayoutParams(-1,0,1f))
+        heard.apply { gravity=Gravity.CENTER;maxLines=2;setTextColor(Ui.DIM) }
+        said.apply { gravity=Gravity.CENTER;maxLines=3 }
+        conversation.addView(heard,LinearLayout.LayoutParams(-1,-2))
+        conversation.addView(said,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        decorate(action) { if(navigation.talking)endTalk() else talk() }
+        conversation.addView(action,LinearLayout.LayoutParams(-2,dp(52)).apply { gravity=Gravity.CENTER_HORIZONTAL })
+        pages[HubNavigation.Page.GHOST]=conversation
+        pages[HubNavigation.Page.CAMERAS]=scroll(cameraRows)
+        pages[HubNavigation.Page.ROOMS]=scroll(roomRows)
+        pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
+        pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
+        val nav=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(8),0,0) }
+        HubNavigation.Page.values().forEach { page ->
+            val button=label(page.title,14f)
+            decorate(button) { select(page) }
+            buttons[page]=button
+            nav.addView(button,LinearLayout.LayoutParams(0,dp(56),1f).apply { setMargins(dp(2),0,dp(2),0) })
+        }
+        nav.addView(label("Settings",14f).also { decorate(it) { interacted();settings() } },
+            LinearLayout.LayoutParams(0,dp(56),1f).apply { setMargins(dp(2),0,dp(2),0) })
+        column.addView(nav,LinearLayout.LayoutParams(-1,-2))
+        addView(column,LayoutParams(-1,-1))
+        // This is the same GhostFace from the status bar. Never detach it on page switches.
+        addView(ghost,LayoutParams(1,1))
+        updateCameras(emptyList(),null)
+        drawRooms();drawCalendar();renderPage()
+    }
+
+    private fun decorate(view:TextView,clicked:()->Unit) {
+        view.gravity=Gravity.CENTER;view.minHeight=dp(48);view.isClickable=true;view.isFocusable=true
+        view.setPadding(dp(10),dp(8),dp(10),dp(8))
+        view.background=Ui.round(Ui.SURFACE2,dp(16).toFloat())
+        view.setOnClickListener { clicked() }
+    }
+    private fun scroll(content:LinearLayout)=ScrollView(context).apply {
+        isFillViewport=true;content.setPadding(dp(16),dp(12),dp(16),dp(12));addView(content)
+    }
+    private fun heading(content:LinearLayout,title:String,description:String) {
+        content.addView(label(title,28f))
+        content.addView(label(description,15f).apply { setTextColor(Ui.DIM);setPadding(0,dp(6),0,dp(16)) })
+    }
+    fun select(page:HubNavigation.Page) {
+        interacted();navigation.select(page);renderPage()
+        if(page==HubNavigation.Page.CAMERAS)refreshCameras()
+    }
+    private fun renderPage() {
+        pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
+        bar.visibility=if(navigation.page==HubNavigation.Page.GHOST)View.GONE else View.VISIBLE
+        buttons.forEach { (page,view)->
+            view.isSelected=page==navigation.page
+            view.setTextColor(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT)
+            view.background=Ui.round(if(view.isSelected)Ui.ON_BG else Ui.SURFACE2,dp(16).toFloat(),
+                if(view.isSelected)Ui.ACCENT else Ui.LINE,dp(1))
+            view.contentDescription=page.title+if(view.isSelected)", selected" else ", open page"
+        }
+        requestLayout()
+    }
+    override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
+        super.onLayout(changed,left,top,right,bottom)
+        val target=if(navigation.page==HubNavigation.Page.GHOST)viewport else dock
+        val bounds=Rect(0,0,target.width,target.height)
+        offsetDescendantRectToMyCoords(target,bounds)
+        // Keep FrameLayout's next pass at the real size too, avoiding a 1px
+        // intermediate layout that would hide/recreate the avatar texture.
+        (ghost.layoutParams as LayoutParams).apply {
+            width=bounds.width();height=bounds.height();leftMargin=bounds.left;topMargin=bounds.top
+            gravity=Gravity.TOP or Gravity.LEFT
+        }
+        ghost.measure(View.MeasureSpec.makeMeasureSpec(bounds.width(),View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(bounds.height(),View.MeasureSpec.EXACTLY))
+        ghost.layout(bounds.left,bounds.top,bounds.right,bounds.bottom)
+    }
+    fun voice(state:String) {
+        val wasTalking=navigation.talking
+        val started=navigation.voice(state)
+        if(started) { heard.text="";said.text="" }
+        if(started || (wasTalking && !navigation.talking))interacted()
+        ghostTitle.text=when(state) {
+            "connecting"->"Connecting to Ghost…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
+            "speaking"->"Ghost is speaking";else->"Ghost"
+        }
+        action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
+        ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
+        renderPage()
+    }
+    fun heard(text:String){heard.text="You: $text"}
+    fun said(text:String){said.text=text}
+    fun updateDashboard(data:JSONObject){dashboardData=data;drawCalendar();drawRooms()}
+    fun updateCameras(names:List<String>,available:Boolean?) {
+        cameraRows.removeAllViews();heading(cameraRows,"Cameras","Choose a camera to open its live view. Use Back to return here.")
+        if(names.isEmpty())cameraRows.addView(label(when(available){true->"No cameras configured on Ghost Server.";false->"Couldn’t load cameras. Check Ghost Server and refresh.";else->"Loading cameras…"}))
+        names.forEach { name ->
+            cameraRows.addView(label(name,21f).also { decorate(it) { interacted();camera(name) } },
+                LinearLayout.LayoutParams(-1,dp(72)).apply { bottomMargin=dp(10) })
+        }
+        cameraRows.addView(label("Refresh cameras",16f).also { decorate(it) { refreshCameras() } },LinearLayout.LayoutParams(-1,dp(52)))
+    }
+    private fun drawCalendar() {
+        calendarRows.removeAllViews();heading(calendarRows,"Calendar","Your household’s upcoming plans")
+        val calendar=dashboardData.optJSONObject("calendar")
+        if(calendar?.optBoolean("connected")!=true) {
+            calendarRows.addView(label("Connect your calendar on the Ghost Server admin page."));return
+        }
+        for((key,title) in listOf("today" to "Today","tomorrow" to "Tomorrow")) {
+            calendarRows.addView(label(title,22f).apply { setPadding(0,dp(12),0,dp(8)) })
+            val events=calendar.optJSONArray(key) ?: JSONArray()
+            if(events.length()==0)calendarRows.addView(label("Nothing scheduled",17f).apply { setTextColor(Ui.DIM) })
+            for(i in 0 until events.length()) {
+                val event=events.optJSONObject(i) ?: continue
+                calendarRows.addView(label("${event.optString("time")}  ·  ${event.optString("title")}",21f).apply {
+                    setPadding(dp(14),dp(16),dp(14),dp(16));background=Ui.round(Ui.SURFACE,dp(16).toFloat())
+                },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+            }
+        }
+    }
+    private fun room(tile:JSONObject)=roomPrefs.getString(tile.optString("entity_id"),"").orEmpty().ifBlank { "Unassigned" }
+    private fun drawRooms() {
+        roomRows.removeAllViews();heading(roomRows,"Rooms","Your Home Assistant controls. Hold a control to assign its room on this tablet.")
+        val home=dashboardData.optJSONObject("home")
+        if(home?.optBoolean("connected")!=true) { roomRows.addView(label("Connect Home Assistant on the Ghost Server admin page."));return }
+        val raw=home.optJSONArray("tiles") ?: JSONArray()
+        val controls=(0 until raw.length()).mapNotNull { raw.optJSONObject(it) }
+        val rooms=controls.map { room(it) }.distinct().sorted()
+        if(selectedRoom !in rooms)selectedRoom=null
+        val filter=LinearLayout(context).apply { orientation=LinearLayout.HORIZONTAL }
+        for(name in listOf<String?>(null)+rooms) {
+            filter.addView(label(name ?: "All rooms",16f).also { button ->
+                decorate(button) { selectedRoom=name;drawRooms() }
+                if(name==selectedRoom)button.setTextColor(Ui.ACCENT_SOFT)
+            },LinearLayout.LayoutParams(-2,dp(52)).apply { rightMargin=dp(8) })
+        }
+        roomRows.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled=false;addView(filter) })
+        if(controls.isEmpty())roomRows.addView(label("Add tablet controls on the Ghost Server admin page."))
+        for(name in rooms.filter { selectedRoom==null || selectedRoom==it }) {
+            roomRows.addView(label(name,22f).apply { setPadding(0,dp(20),0,dp(8)) })
+            controls.filter { room(it)==name }.forEach { control ->
+                val view=makeTile(control)
+                view.setOnLongClickListener { interacted();assignRoom(control,rooms);true }
+                roomRows.addView(view,LinearLayout.LayoutParams(-1,dp(84)).apply { bottomMargin=dp(10) })
+            }
+        }
+    }
+    private fun assignRoom(tile:JSONObject,rooms:List<String>) {
+        val choices=listOf("Unassigned")+rooms.filter { it!="Unassigned" }+"Add a room…"
+        fun save(name:String) {
+            val cleaned=name.trim().replace(Regex("\\s+")," ").take(60)
+            roomPrefs.edit().putString(tile.optString("entity_id"),if(cleaned=="Unassigned")"" else cleaned).apply()
+            drawRooms()
+        }
+        AlertDialog.Builder(context).setTitle("Room for ${tile.optString("name")}")
+            .setItems(choices.toTypedArray()) { _,index ->
+                if(index==choices.lastIndex) {
+                    val input=EditText(context).apply { hint="Room name";maxLines=1;filters=arrayOf(InputFilter.LengthFilter(60)) }
+                    AlertDialog.Builder(context).setTitle("Add a room").setView(input)
+                        .setPositiveButton("Save") { _,_->if(input.text.toString().isNotBlank())save(input.text.toString()) }
+                        .setNegativeButton("Cancel",null).show()
+                } else save(choices[index])
+            }.setNegativeButton("Cancel",null).show()
+    }
+}

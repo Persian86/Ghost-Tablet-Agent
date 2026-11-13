@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -97,6 +98,8 @@ class HubActivity : AppCompatActivity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var root: FrameLayout
+    private val hubNavigation=HubNavigation()
+    private lateinit var hubPages:HubPages
     private lateinit var main: LinearLayout
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -169,7 +172,15 @@ class HubActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        hubNavigation.restore(if(savedInstanceState?.getBoolean("hub_talking")==true && LiveSession.current==null)
+            "HOME" else savedInstanceState?.getString("hub_page"))
         build()
+        onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
+                else { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
+            }
+        })
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -179,6 +190,16 @@ class HubActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Shortcuts.ACTION_TALK && LiveSession.current == null) toggleTalk()
+        if(intent.getBooleanExtra("ghost_mode",false) && LiveSession.current!=null) {
+            awakeUntil=System.currentTimeMillis()+60_000;stopPhotos()
+            hubPages.select(HubNavigation.Page.GHOST);applyNight()
+        }
+    }
+
+    override fun onSaveInstanceState(outState:Bundle) {
+        outState.putString("hub_page",hubNavigation.page.name)
+        outState.putBoolean("hub_talking",hubNavigation.talking)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -192,6 +213,7 @@ class HubActivity : AppCompatActivity() {
         super.onResume()
         AppState.inForeground = true
         Bus.listen(busListener)
+        setVoice(if(LiveSession.current!=null) "listening" else "idle")
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
         GhostService.syncWake(this)
@@ -344,9 +366,13 @@ class HubActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             row.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            top.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            top.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(540)))
         }
-        main.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val dashboard:View=if(landscape)top else ScrollView(this).apply {
+            isVerticalScrollBarEnabled=false
+            addView(top,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
 
         // bottom bar: ghost, what to say / last reply, link, cameras, settings
         val bar = LinearLayout(this).apply {
@@ -377,7 +403,7 @@ class HubActivity : AppCompatActivity() {
         refreshQuiet()
         linkDot = tv("", 13f, Ui.TEXT2).apply { setPadding(dp(8), 0, dp(12), 0); maxLines = 1 }
         bar.addView(linkDot)
-        bar.addView(Ui.iconButton(this, R.drawable.ic_camera, "Cameras", 56, Ui.SURFACE2, Ui.TEXT2) { openCameras() })
+        bar.addView(Ui.iconButton(this, R.drawable.ic_camera, "Cameras", 56, Ui.SURFACE2, Ui.TEXT2) { hubPages.select(HubNavigation.Page.CAMERAS) })
         bar.addView(Ui.iconButton(this, R.drawable.ic_eye, "Let Ghost see through this tablet's camera", 56, Ui.SURFACE2, Ui.TEXT2) {
             openConsole(camera = true)
         }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
@@ -385,7 +411,13 @@ class HubActivity : AppCompatActivity() {
             openConsole(settings = true)
         }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
         // Measure the 144dp companion plus padding; the old 88dp strip clipped it.
-        main.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(9), dp(9), dp(9), 0) })
+        hubPages=HubPages(this,hubNavigation,dashboard,bar,orb,
+            talk={toggleTalk()},endTalk={GhostService.stopTalking(this)},settings={openConsole(settings=true)},camera={openCamera(it)},
+            refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
+                lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
+                stopPhotos();if(::night.isInitialized)applyNight()
+            })
+        main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // the season's bats / snow / hearts drifting over the hub (never takes taps)
@@ -576,6 +608,7 @@ class HubActivity : AppCompatActivity() {
             })
         }
         renderTiles(d.optJSONObject("home") ?: JSONObject())
+        hubPages.updateDashboard(d)
     }
 
     private fun event(e: JSONObject) = LinearLayout(this).apply {
@@ -651,13 +684,14 @@ class HubActivity : AppCompatActivity() {
     private fun loadCameras() {
         lifecycleScope.launch {
             val api = ServerApi(this@HubActivity)
-            val (names, view) = withContext(Dispatchers.IO) {
+            val (names, view, available) = withContext(Dispatchers.IO) {
                 val st = try { api.cameraStatus() } catch (_: Exception) { null }
                 val cams = st?.optJSONArray("cameras") ?: JSONArray()
                 val n = (0 until cams.length()).map { cams.getJSONObject(it).optString("name") }
                 val v = if (n.isNotEmpty()) try { api.cameraView("all") } catch (_: Exception) { null } else null
-                n to v
+                Triple(n,v,st!=null)
             }
+            hubPages.updateCameras(names,available)
             camGrid.removeAllViews(); camImages.clear()
             camPath = view?.optString("path")
             names.take(2).forEachIndexed { i, name ->
@@ -737,7 +771,9 @@ class HubActivity : AppCompatActivity() {
             .putExtra("camera", camera))
     }
 
-    private fun setVoice(s: String) {
+    private fun setVoice(incoming: String) {
+        val s=HubNavigation.stateForSession(incoming,LiveSession.current!=null)
+        if(::hubPages.isInitialized)hubPages.voice(s)
         orb.state = s
         status.text = when (s) {
             "connecting" -> "Connecting…"
@@ -772,8 +808,8 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
             is Bus.Event.Level -> orb.level = e.value
-            is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE }
-            is Bus.Event.Said -> lastSaid.text = e.text
+            is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE;hubPages.heard(e.text) }
+            is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text) }
             is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
             is Bus.Event.Quiet -> refreshQuiet()
             is Bus.Event.Timers -> drawTimers()
@@ -783,7 +819,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Notes -> drawNotes()
             is Bus.Event.Camera -> if (e.on) startActivity(Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", e.front))
-            is Bus.Event.Status -> { lastSaid.text = e.text; if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }
+            is Bus.Event.Status -> { lastSaid.text = e.text;hubPages.said(e.text); if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }
             is Bus.Event.Log -> {}
         }
     }

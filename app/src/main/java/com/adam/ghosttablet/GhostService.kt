@@ -212,6 +212,13 @@ class GhostService : Service() {
         Bus.post(Bus.Event.Log("👂 heard “$phrase”"))
         chime()
         startVoice(idleMs = 30_000L)                 // hands-free: hang up sooner after a quiet spell
+        if(AppState.inForeground && LiveSession.current!=null) {
+            try {
+                startActivity(Intent(this,HubActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("ghost_mode",true))
+            } catch(_:Exception) { Bus.post(Bus.Event.Log("Open Ghost to see the conversation")) }
+        }
     }
 
     private fun chime() {
