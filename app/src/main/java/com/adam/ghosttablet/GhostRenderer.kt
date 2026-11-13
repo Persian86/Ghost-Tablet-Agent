@@ -112,7 +112,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
 
         glUniform1f(u("uTime"),time); glUniform1f(u("uWave"),wave)
         glUniform3f(u("uAccent"),Color.red(a.accent)/255f,Color.green(a.accent)/255f,Color.blue(a.accent)/255f)
-        glDisable(GL_CULL_FACE) // The open sheet is visible from both sides.
+        glEnable(GL_CULL_FACE);glCullFace(GL_BACK) // Avoid unsorted translucent reverse faces.
         part("cloth",0f,0f,0f,1f,1f,1f,sheet,cloth=true)
         glDisable(GL_CULL_FACE)
         Matrix.translateM(parent,0,0f,.55f,0f)
@@ -322,14 +322,12 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
                 float fall=clamp((.55-vLocal.y)/2.45,0.0,1.0);float hem=smoothstep(.50,1.0,fall);
                 float angle=atan(-vLocal.z/.76,vLocal.x);float hemLine=-1.76+.13*cos(7.0*angle+.65)+.035*cos(3.0*angle);
                 float edge=smoothstep(-.008,.055,vLocal.y-hemLine);
-                if(uCloth>.5 && !gl_FrontFacing && vLocal.y>.20)discard;
                 float alpha=mix(1.0,(.96-.18*hem)*edge,uTransparency*uCloth*hem)*uPresence;
                 float cavity=(.5+.5*cos(7.0*angle+.65*fall))*hem*.035;
                 vec3 pearl=mix(base,base*vec3(.77,.84,1.0),hem*.40)*(1.0-cavity);
                 float cheek=exp(-pow((abs(vLocal.x)-.405)/.15,2.0)-pow((vLocal.y-.49)/.085,2.0))*smoothstep(.35,.55,vLocal.z);
                 pearl=mix(pearl,vec3(1.0,.37,.49),cheek*.62);
                 base=mix(base,pearl,uCloth);
-                if(!gl_FrontFacing && uCloth>.5){base*=vec3(.86,.82,.97);alpha*=mix(1.0,.45,uTransparency*hem);}
                 vec3 lighting=vec3(.43+.50*diffuse)+uAccent*fill*.08;
                 float sheen=pow(1.0-abs(dot(n,normalize(vec3(0,0,7)-vPosition))),3.0)*.045;
                 gl_FragColor=vec4(base*lighting+uAccent*rim*.075+vec3(spec*.65)+base*(uGlow+sheen)*uCloth,alpha);
