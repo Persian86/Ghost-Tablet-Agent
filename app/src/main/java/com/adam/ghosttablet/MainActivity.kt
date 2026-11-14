@@ -366,6 +366,7 @@ class MainActivity : AppCompatActivity() {
     private var privacyOpen=false
 
     private fun leaveSettings() {
+        if(settingsPage?.backToCategories()==true)return
         if(privacyOpen){privacyOpen=false;showSettingsUnlocked();return}
         settingsPage = null
         settingsBack.isEnabled = false
@@ -427,6 +428,9 @@ class MainActivity : AppCompatActivity() {
             if (r != null) { Quiet.apply(this@MainActivity, r); settingsPage?.refresh() }
         }
 
+        page.section("Home widgets & layout") {
+            link(R.drawable.ic_layers,"Arrange widgets and Ghost size",{"Show, hide, resize and reorder Home widgets"}) {HubWidgetEditor.show(ctx) {}}
+        }
         page.section("Hub screen", "Pick which lights and switches show as tiles on the server admin page → Ghost Hub tablet.") {
             toggle(R.drawable.ic_moon, "Night mode", "Just a dim clock from ${HubPrefs.nightStart(ctx)} to ${HubPrefs.nightEnd(ctx)} — a touch wakes it",
                 isOn = { HubPrefs.nightMode(ctx) }) { HubPrefs.setNightMode(ctx, it) }

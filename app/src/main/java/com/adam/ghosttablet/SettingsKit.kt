@@ -22,6 +22,10 @@ import androidx.appcompat.widget.SwitchCompat
 class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) {
     private fun dp(v: Int) = Ui.dp(ctx, v)
     private val refreshers = mutableListOf<() -> Unit>()
+    private val categories=title=="Settings"
+    private val categoryList=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL}
+    private var activeCategory:View?=null
+    private val headerTitle=Ui.text(ctx,title,24f,Ui.TEXT,Ui.LIGHT).apply {setPadding(dp(12),0,0,0)}
 
     val root: LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -33,24 +37,44 @@ class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) 
 
     init {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.iconButton(ctx, R.drawable.ic_back, "Back") { onBack() })
-        head.addView(Ui.text(ctx, title, 24f, Ui.TEXT, Ui.LIGHT).apply { setPadding(dp(12), 0, 0, 0) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(Ui.iconButton(ctx, R.drawable.ic_back, "Back") { if(!backToCategories())onBack() })
+        head.addView(headerTitle,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+        if(categories)body.addView(categoryList)
         root.addView(head)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
     fun refresh() = refreshers.forEach { it() }
+    fun backToCategories():Boolean {
+        val active=activeCategory ?: return false
+        active.visibility=View.GONE;activeCategory=null;categoryList.visibility=View.VISIBLE
+        headerTitle.text="Settings";scroll.scrollTo(0,0);return true
+    }
 
     /** A titled card of rows; [hint] is a short line under the card ("Try: …"). */
     fun section(title: String, hint: String? = null, build: Group.() -> Unit) {
-        body.addView(Ui.text(ctx, title.uppercase(), 12f, Ui.ACCENT_SOFT, Ui.MEDIUM).apply {
-            letterSpacing = 0.06f; setPadding(dp(6), dp(18), 0, dp(8))
-        })
-        val card = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = Ui.card(ctx, 18) }
-        body.addView(card)
-        Group(card).build()
-        if (hint != null) body.addView(Ui.text(ctx, hint, 13f, Ui.FAINT).apply { setPadding(dp(8), dp(8), dp(8), 0) })
+        val content=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL}
+        content.addView(Ui.text(ctx,title.uppercase(),12f,Ui.ACCENT_SOFT,Ui.MEDIUM).apply {letterSpacing=.06f;setPadding(dp(6),dp(18),0,dp(8))})
+        val card=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;background=Ui.card(ctx,18)}
+        content.addView(card);Group(card).build()
+        if(hint!=null)content.addView(Ui.text(ctx,hint,13f,Ui.FAINT).apply {setPadding(dp(8),dp(8),dp(8),0)})
+        body.addView(content)
+        if(categories) {
+            content.visibility=View.GONE
+            val category=LinearLayout(ctx).apply {
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(76)
+                setPadding(dp(18),dp(12),dp(18),dp(12));background=Ui.card(ctx,18);isClickable=true;isFocusable=true
+                contentDescription="$title settings, open category"
+                addView(Ui.text(ctx,title,18f,Ui.TEXT,Ui.MEDIUM),LinearLayout.LayoutParams(0,-2,1f))
+                addView(Ui.icon(ctx,R.drawable.ic_chevron,20,Ui.ACCENT_SOFT))
+                setOnClickListener {
+                    activeCategory?.visibility=View.GONE;activeCategory=content
+                    categoryList.visibility=View.GONE;content.visibility=View.VISIBLE;headerTitle.text=title
+                    scroll.scrollTo(0,0);refresh();headerTitle.announceForAccessibility(title+" settings")
+                }
+            }
+            categoryList.addView(category,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(10)})
+        }
     }
 
     inner class Group(private val card: LinearLayout) {

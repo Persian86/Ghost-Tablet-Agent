@@ -22,7 +22,8 @@ internal class HubPages(
     dashboard:View, private val bar:LinearLayout, private val ghost:GhostFace,
     private val talk:()->Unit, private val endTalk:()->Unit, private val settings:()->Unit,
     private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
-    private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null
+    private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
+    private val utilities:()->Unit={},private val editWidgets:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -40,6 +41,10 @@ internal class HubPages(
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val pages=linkedMapOf<HubNavigation.Page,View>()
     private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
+    private val drawer=FrameLayout(context).apply {visibility=View.GONE;setBackgroundColor(0x66000000);isClickable=true}
+    private val swipe=HubSwipeGesture(dp(56).toFloat(),true)
+    private var drawerUpY=0f
+    val navigationOpen:Boolean get()=drawer.visibility==View.VISIBLE
     private var dashboardData=JSONObject()
     private var selectedRoom:String?=null
     private var openingAll=false
@@ -94,14 +99,66 @@ internal class HubPages(
             buttons[page]=button
             nav.addView(button,LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(2),0,dp(2),0) })
         }
-        nav.addView(label("Settings",14f).also { decorate(it) { interacted();settings() };navigationIcon(it,R.drawable.ic_settings) },
+        nav.addView(label("Settings",14f).also { decorate(it) { hideNavigation();interacted();settings() };navigationIcon(it,R.drawable.ic_settings) },
             LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(2),0,dp(2),0) })
-        column.addView(nav,LinearLayout.LayoutParams(-1,-2))
         addView(column,LayoutParams(-1,-1))
         // This is the same GhostFace from the status bar. Never detach it on page switches.
         addView(ghost,LayoutParams(1,1))
+        val handle=FrameLayout(context).apply {
+            isClickable=true;isFocusable=true;contentDescription="Show page buttons. Swipe down from the top."
+            addView(View(context).apply {background=Ui.round(Ui.ACCENT_SOFT,dp(3).toFloat())},LayoutParams(dp(32),dp(4),Gravity.CENTER))
+            setOnClickListener {showNavigation()}
+        }
+        addView(handle,LayoutParams(dp(64),dp(28),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        drawer.setOnClickListener {hideNavigation()}
+        val panel=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL;background=FrostedUi.glass(context,24);setPadding(dp(12),dp(8),dp(12),dp(12));isClickable=true}
+        val header=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        header.addView(label("Pages · swipe up to close",17f).apply {
+            setOnTouchListener {v,event->
+                when(event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN->drawerUpY=event.y
+                    android.view.MotionEvent.ACTION_UP->{if(event.y-drawerUpY < -dp(24))hideNavigation() else v.performClick()}
+                };true
+            }
+            setOnClickListener {hideNavigation()};isFocusable=true;contentDescription="Close page buttons"
+        },LinearLayout.LayoutParams(0,dp(48),1f))
+        header.addView(label("Close",16f).also {decorate(it){hideNavigation()}},LinearLayout.LayoutParams(dp(80),dp(48)))
+        panel.addView(header);panel.addView(nav,LinearLayout.LayoutParams(-1,-2))
+        val extra=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL}
+        extra.addView(label("Music & timers",16f).also {decorate(it){hideNavigation();interacted();utilities()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
+        extra.addView(label("Edit Home widgets",16f).also {decorate(it){hideNavigation();interacted();editWidgets()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
+        panel.addView(extra)
+        drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
+        addView(drawer,LayoutParams(-1,-1))
         updateCameras(emptyList(),null)
         drawRooms();drawCalendar();renderPage()
+    }
+
+    fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
+    fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
+    fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds)){hideNavigation();renderPage()}}
+    override fun onInterceptTouchEvent(event:android.view.MotionEvent):Boolean {
+        if(navigationOpen)return super.onInterceptTouchEvent(event)
+        when(event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN->swipe.down(event.x,event.y,
+                ghost.visibility==View.VISIBLE && event.x>=ghost.left && event.x<=ghost.right && event.y>=ghost.top && event.y<=ghost.bottom)
+            android.view.MotionEvent.ACTION_MOVE->{
+                val direction=swipe.move(event.x,event.y,event.pointerCount)
+                if(direction!=0){navigation.swipe(direction);hideNavigation();interacted();renderPage();if(navigation.page==HubNavigation.Page.CAMERAS)refreshCameras();return true}
+            }
+            android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->swipe.end()
+            android.view.MotionEvent.ACTION_POINTER_DOWN->swipe.end()
+        }
+        return super.onInterceptTouchEvent(event)
+    }
+    override fun onTouchEvent(event:android.view.MotionEvent):Boolean {
+        if(swipe.consuming){if(event.actionMasked==android.view.MotionEvent.ACTION_UP || event.actionMasked==android.view.MotionEvent.ACTION_CANCEL)swipe.end();return true}
+        return super.onTouchEvent(event)
+    }
+    private fun attachedToPages(view:View?):Boolean {
+        var parent=view?.parent
+        while(parent!=null){if(parent===this)return true;parent=parent.parent}
+        return false
     }
 
     private fun navigationIcon(view:TextView,res:Int) {
@@ -124,7 +181,7 @@ internal class HubPages(
         content.addView(label(description,15f).apply { setTextColor(Ui.DIM);setPadding(0,dp(6),0,dp(16)) })
     }
     fun select(page:HubNavigation.Page) {
-        interacted();navigation.select(page);renderPage()
+        hideNavigation();interacted();navigation.select(page);renderPage()
         if(page==HubNavigation.Page.CAMERAS) { refreshCameras();allCameras() }
     }
     private fun renderPage() {
@@ -145,9 +202,10 @@ internal class HubPages(
         super.onLayout(changed,left,top,right,bottom)
         val target=when(navigation.page) {
             HubNavigation.Page.GHOST->viewport
-            HubNavigation.Page.HOME->homeGhost ?: dock
+            HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
             else->dock
         }
+        ghost.visibility=if(navigation.page==HubNavigation.Page.HOME && !attachedToPages(homeGhost))View.GONE else View.VISIBLE
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px
@@ -163,7 +221,7 @@ internal class HubPages(
     fun voice(state:String) {
         val wasTalking=navigation.talking
         val started=navigation.voice(state)
-        if(started) { heard.text="";said.text="" }
+        if(started) { hideNavigation();heard.text="";said.text="" }
         if(wasTalking && !navigation.talking && navigation.page==HubNavigation.Page.GHOST) { heard.text="";said.text="Say “Ghost” to talk." }
         if(started || (wasTalking && !navigation.talking))interacted()
         ghostTitle.text=when(state) {
@@ -192,7 +250,7 @@ internal class HubPages(
         }
     }
     fun updateCameras(names:List<String>,available:Boolean?) {
-        cameraRows.removeAllViews();heading(cameraRows,"Cameras","All cameras open live automatically. Use Back to return here or choose one camera below.")
+        cameraRows.removeAllViews();heading(cameraRows,"Cameras","Open all live feeds or choose a camera below. Swipe Ghost to change pages.")
         if(names.isEmpty())cameraRows.addView(label(when(available){true->"No cameras configured on Ghost Server.";false->"Couldn’t load cameras. Check Ghost Server and refresh.";else->"Loading cameras…"}))
         allCameraButton=label("View all cameras live",20f).also { decorate(it) { interacted();allCameras() } }
         cameraRows.addView(allCameraButton,LinearLayout.LayoutParams(-1,dp(64)).apply { bottomMargin=dp(12) })
