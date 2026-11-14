@@ -104,12 +104,6 @@ internal class HubPages(
         addView(column,LayoutParams(-1,-1))
         // This is the same GhostFace from the status bar. Never detach it on page switches.
         addView(ghost,LayoutParams(1,1))
-        val handle=FrameLayout(context).apply {
-            isClickable=true;isFocusable=true;contentDescription="Show page buttons. Swipe down from the top."
-            addView(View(context).apply {background=Ui.round(Ui.ACCENT_SOFT,dp(3).toFloat())},LayoutParams(dp(32),dp(4),Gravity.CENTER))
-            setOnClickListener {showNavigation()}
-        }
-        addView(handle,LayoutParams(dp(64),dp(28),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         drawer.setOnClickListener {hideNavigation()}
         val panel=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL;background=FrostedUi.glass(context,24);setPadding(dp(12),dp(8),dp(12),dp(12));isClickable=true}
         val header=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}

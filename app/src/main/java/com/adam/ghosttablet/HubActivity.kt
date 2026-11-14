@@ -325,6 +325,11 @@ class HubActivity : AppCompatActivity() {
         masthead.addView(tv("Your smart home companion",14f,Ui.TEXT2).apply {
             setPadding(dp(18),0,dp(10),0);maxLines=1;ellipsize=TextUtils.TruncateAt.END
         },LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+        masthead.addView(FrameLayout(this).apply {
+            isClickable=true;isFocusable=true;contentDescription="Show page buttons. Swipe down from the top."
+            addView(View(this@HubActivity).apply {background=Ui.round(Ui.ACCENT_SOFT,dp(3).toFloat())},FrameLayout.LayoutParams(dp(32),dp(4),Gravity.CENTER))
+            setOnClickListener {hubPages.showNavigation()}
+        },LinearLayout.LayoutParams(dp(64),dp(40)))
         main.addView(masthead,LinearLayout.LayoutParams(-1,-2))
 
         // Approved Frosted Glass layout: weather left, household cards middle, news right.
