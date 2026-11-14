@@ -24,6 +24,11 @@ jobs:
         with:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check scoped floor-plan fullscreen behaviour
+        run: node tests/check_floorplan_fullscreen.cjs
       - name: Compile the actual OpenGL ES shaders
         run: |
           sudo apt-get update

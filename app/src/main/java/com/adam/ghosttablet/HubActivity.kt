@@ -133,6 +133,7 @@ class HubActivity : AppCompatActivity() {
     private var lastActivity = android.os.SystemClock.elapsedRealtime()
     private lateinit var ghostSaver: GhostScreensaver
     private lateinit var hubParticles: SeasonParticles
+    private var embeddedFullscreen=false
     private var person: String? = null            // who Visual ID last recognised here
     private var personUntil = 0L
     private var personAgenda = JSONArray()
@@ -446,13 +447,18 @@ class HubActivity : AppCompatActivity() {
                 stopPhotos();if(::night.isInitialized)applyNight()
             },homeGhost=homeGhostDock,utilities={showUtilities()},editWidgets={
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
+            },fullscreenChanged={full->
+                embeddedFullscreen=full
+                if(::hubParticles.isInitialized)hubParticles.visibility=if(full)View.GONE else View.VISIBLE
+                masthead.visibility=if(full)View.GONE else View.VISIBLE
+                if(full)main.setPadding(0,0,0,0) else main.setPadding(dp(16),dp(12),dp(16),dp(12))
             })
         hubPages.cameraLoading(openingCameras)
         main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // the season's bats / snow / hearts drifting over the hub (never takes taps)
-        hubParticles=SeasonParticles(this)
+        hubParticles=SeasonParticles(this).apply {visibility=if(embeddedFullscreen)View.GONE else View.VISIBLE}
         root.addView(hubParticles, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         ghostSaver=GhostScreensaver(this) { stopPhotos() }.apply { setActive(false) }
         root.addView(ghostSaver, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -822,8 +828,8 @@ class HubActivity : AppCompatActivity() {
                 if(hubNavigation.page!=HubNavigation.Page.CAMERAS ||
                     !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
                 if(r.optString("path").isNotBlank())
-                    startActivity(CameraFeedActivity.intent(this@HubActivity,r.getString("path"),r.optString("title","Cameras")))
-                else Toast.makeText(this@HubActivity,r.optString("error","Couldn't load cameras").replace("Ghost Server error 404: ",""),Toast.LENGTH_LONG).show()
+                    hubPages.showLiveCameras(r.getString("path"))
+                else hubPages.cameraError(r.optString("error","Couldn't load cameras").replace("Ghost Server error 404: ",""))
             } finally {
                 openingCameras=false
                 if(::hubPages.isInitialized)hubPages.cameraLoading(false)
@@ -1192,7 +1198,7 @@ class HubActivity : AppCompatActivity() {
         if(!::ghostSaver.isInitialized || ghostSaver.visibility!=View.VISIBLE) return
         ghostSaver.setActive(false)
         main.visibility=View.VISIBLE
-        hubParticles.visibility=View.VISIBLE
+        hubParticles.visibility=if(embeddedFullscreen)View.GONE else View.VISIBLE
         lastActivity=android.os.SystemClock.elapsedRealtime()
     }
 
