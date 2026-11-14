@@ -33,6 +33,8 @@ jobs:
         run: python tools/check_avatar_source.py
       - name: Check tablet page layout
         run: python tools/check_hub_pages.py --output app/src/test/java/com/adam/ghosttablet/pagelayout/HubPageLayoutTest.kt
+      - name: Check news panel after configuration rebuilds
+        run: python tools/check_dashboard_news.py --output app/src/test/java/com/adam/ghosttablet/dashboardcheck/DashboardNewsRefreshTest.kt
       - name: Use CI Java instead of a workstation-specific daemon download
         run: |
           if [ -f gradle/gradle-daemon-jvm.properties ]; then rm gradle/gradle-daemon-jvm.properties; fi

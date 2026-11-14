@@ -17,8 +17,9 @@ internal class FrostedWeatherSky(context:Context):BudgetAnimationView(context) {
     private var cloud:Bitmap?=null
     private var artDirty=true
     private val area=RectF()
+    private val rear=RectF()
     private val start=SystemClock.elapsedRealtime()
-    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) { artDirty=true }
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {super.onSizeChanged(w,h,oldw,oldh);artDirty=true;invalidate()}
 
     private fun buildArt() {
         val edge=min(width,height).coerceIn(1,720)
@@ -74,11 +75,26 @@ internal class FrostedWeatherSky(context:Context):BudgetAnimationView(context) {
         if(artDirty)buildArt()
         val t=(SystemClock.elapsedRealtime()-start)/1000f
         val size=min(w*.96f,h*1.18f)
-        val drift=sin(t*.23f)*w*.025f
-        val left=(w-size)/2+drift;val top=(h-size)*.3f
+        val drift=WeatherMotion.frontX(t,w)
+        val left=(w-size)/2+drift;val top=(h-size)*.3f+WeatherMotion.frontY(t,h)
         area.set(left,top,left+size,top+size)
         p.shader=null;p.alpha=255
-        art?.let {c.drawBitmap(it,null,area,p)}
+        art?.let {
+            if(kind!="clear" && kind!="night") {
+                val back=size*.72f;val bx=(w-back)/2+WeatherMotion.backX(t,w)-w*.1f
+                rear.set(bx,top-h*.07f,bx+back,top-h*.07f+back)
+                p.alpha=100;c.drawBitmap(it,null,rear,p);p.alpha=255
+            }
+            c.drawBitmap(it,null,area,p)
+        }
+        if(kind=="clear") {
+            val cx=area.left+size*.52f;val cy=area.top+size*.43f
+            c.save();c.rotate(WeatherMotion.sunAngle(t),cx,cy)
+            line.color=0xaaffdfa1.toInt();line.strokeWidth=max(1f,w*.007f)
+            for(i in 0 until 8) {val a=i*PI.toFloat()/4f
+                c.drawLine(cx+cos(a)*size*.29f,cy+sin(a)*size*.29f,cx+cos(a)*size*.36f,cy+sin(a)*size*.36f,line)}
+            c.restore()
+        }
         if(kind=="rain" || kind=="storm") {
             line.strokeWidth=max(1f,w*.005f)
             for(i in 0 until 28) {
