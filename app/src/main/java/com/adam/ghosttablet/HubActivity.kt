@@ -347,7 +347,8 @@ class HubActivity : AppCompatActivity() {
         updateHomeGhostSize={
             val available=(left.width-left.paddingLeft-left.paddingRight).takeIf {it>0}
             val preferred=dp(HubWidgetSettings.ghostDp(this))
-            val width=if(available==null)preferred else minOf(preferred,(available*.50f).toInt().coerceAtLeast(dp(80)))
+            val heightLimit=if(left.height>0)((left.height-dp(230)).coerceAtLeast(dp(90))/1.13f).toInt() else preferred
+            val width=minOf(preferred,heightLimit,if(available==null)preferred else (available*.50f).toInt().coerceAtLeast(dp(80)))
             val height=(width*1.13f).toInt()
             if(homeGhostDock.layoutParams.width!=width || homeGhostDock.layoutParams.height!=height)
                 homeGhostDock.layoutParams=LinearLayout.LayoutParams(width,height)
