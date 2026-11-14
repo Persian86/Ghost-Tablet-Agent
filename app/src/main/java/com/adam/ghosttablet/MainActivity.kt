@@ -428,6 +428,9 @@ class MainActivity : AppCompatActivity() {
             if (r != null) { Quiet.apply(this@MainActivity, r); settingsPage?.refresh() }
         }
 
+        page.section("Home Assistant") {
+            link(R.drawable.ic_layers,"Floor-plan dashboard address",{HubFloorPlanSettings.url(ctx).ifBlank {"Not configured"}}) {HubFloorPlanSettings.edit(ctx)}
+        }
         page.section("Home widgets & layout") {
             link(R.drawable.ic_layers,"Arrange widgets and Ghost size",{"Show, hide, resize and reorder Home widgets"}) {HubWidgetEditor.show(ctx) {}}
         }

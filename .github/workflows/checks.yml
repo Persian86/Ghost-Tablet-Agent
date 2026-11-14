@@ -31,6 +31,8 @@ jobs:
           python tools/check_avatar_shaders.py
       - name: Verify shared avatar sources
         run: python tools/check_avatar_source.py
+      - name: Check avatar resizing without legacy fallback
+        run: python tools/check_avatar_layout.py --junit --output app/src/test/java/com/adam/ghosttablet/layercheck/GhostAvatarLayerTest.kt
       - name: Check tablet page layout
         run: python tools/check_hub_pages.py --output app/src/test/java/com/adam/ghosttablet/pagelayout/HubPageLayoutTest.kt
       - name: Check news panel after configuration rebuilds

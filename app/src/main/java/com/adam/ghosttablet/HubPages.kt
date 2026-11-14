@@ -38,11 +38,11 @@ internal class HubPages(
     private val gestures=label("Gestures",18f)
     private val cameraRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
+    private val floorPlan=HubFloorPlan(context,settings)
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val pages=linkedMapOf<HubNavigation.Page,View>()
     private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
     private val drawer=FrameLayout(context).apply {visibility=View.GONE;setBackgroundColor(0x66000000);isClickable=true}
-    private val swipe=HubSwipeGesture(dp(56).toFloat(),true)
     private var drawerUpY=0f
     val navigationOpen:Boolean get()=drawer.visibility==View.VISIBLE
     private var dashboardData=JSONObject()
@@ -80,7 +80,7 @@ internal class HubPages(
         conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
         pages[HubNavigation.Page.GHOST]=conversation
         pages[HubNavigation.Page.CAMERAS]=scroll(cameraRows)
-        pages[HubNavigation.Page.ROOMS]=scroll(roomRows)
+        pages[HubNavigation.Page.ROOMS]=floorPlan
         pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
         val nav=LinearLayout(context).apply {
@@ -128,26 +128,14 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
+    fun pauseEmbeddedPages(){floorPlan.setActive(false)}
     fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
     fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
     fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds)){hideNavigation();renderPage()}}
-    override fun onInterceptTouchEvent(event:android.view.MotionEvent):Boolean {
-        if(navigationOpen)return super.onInterceptTouchEvent(event)
-        when(event.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN->swipe.down(event.x,event.y,
-                ghost.visibility==View.VISIBLE && event.x>=ghost.left && event.x<=ghost.right && event.y>=ghost.top && event.y<=ghost.bottom)
-            android.view.MotionEvent.ACTION_MOVE->{
-                val direction=swipe.move(event.x,event.y,event.pointerCount)
-                if(direction!=0){navigation.swipe(direction);hideNavigation();interacted();renderPage();if(navigation.page==HubNavigation.Page.CAMERAS)refreshCameras();return true}
-            }
-            android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->swipe.end()
-            android.view.MotionEvent.ACTION_POINTER_DOWN->swipe.end()
-        }
-        return super.onInterceptTouchEvent(event)
-    }
-    override fun onTouchEvent(event:android.view.MotionEvent):Boolean {
-        if(swipe.consuming){if(event.actionMasked==android.view.MotionEvent.ACTION_UP || event.actionMasked==android.view.MotionEvent.ACTION_CANCEL)swipe.end();return true}
-        return super.onTouchEvent(event)
+    fun swipePage(direction:Int) {
+        if(direction==0 || navigationOpen)return
+        navigation.swipe(direction);hideNavigation();interacted();renderPage()
+        if(navigation.page==HubNavigation.Page.CAMERAS)refreshCameras()
     }
     private fun attachedToPages(view:View?):Boolean {
         var parent=view?.parent
@@ -181,7 +169,8 @@ internal class HubPages(
     private fun renderPage() {
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
-        bar.visibility=if(navigation.page in setOf(HubNavigation.Page.HOME,HubNavigation.Page.GHOST))View.GONE else View.VISIBLE
+        bar.visibility=View.GONE
+        floorPlan.setActive(navigation.page==HubNavigation.Page.ROOMS)
         ghost.visibility=View.VISIBLE
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
@@ -199,7 +188,7 @@ internal class HubPages(
             HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
             else->dock
         }
-        ghost.visibility=if(navigation.page==HubNavigation.Page.HOME && !attachedToPages(homeGhost))View.GONE else View.VISIBLE
+        ghost.visibility=if(navigation.page !in setOf(HubNavigation.Page.HOME,HubNavigation.Page.GHOST) || (navigation.page==HubNavigation.Page.HOME && !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px

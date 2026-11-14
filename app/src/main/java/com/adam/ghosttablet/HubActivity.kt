@@ -97,6 +97,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var widgetGrid:HubWidgetGrid
     private var updateHomeGhostSize:(()->Unit)?=null
     private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
+    private val pageSwipe by lazy {HubSwipeGesture(dp(72).toFloat(),true)}
     private lateinit var main: LinearLayout
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -236,8 +237,8 @@ class HubActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         AppState.inForeground = false
-        pullNavigation.end()
-        if(::hubPages.isInitialized)hubPages.hideNavigation()
+        pullNavigation.end();pageSwipe.end()
+        if(::hubPages.isInitialized){hubPages.hideNavigation();hubPages.pauseEmbeddedPages()}
         Bus.unlisten(busListener)
         try { unregisterReceiver(battery) } catch (_: Exception) { }
         ui.removeCallbacks(tick); ui.removeCallbacks(refresh)
@@ -264,19 +265,30 @@ class HubActivity : AppCompatActivity() {
             return true
         }
         if(::hubPages.isInitialized) {
+            val allowed=hasWindowFocus() && !hubPages.navigationOpen && (!::night.isInitialized || night.visibility!=View.VISIBLE) &&
+                (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE)
             when(ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN->pullNavigation.down(ev.rawX,ev.rawY,
-                    ev.rawY<=dp(112) && !hubPages.navigationOpen && (!::night.isInitialized || night.visibility!=View.VISIBLE) &&
-                    (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE))
-                android.view.MotionEvent.ACTION_MOVE->{
-                    if(pullNavigation.move(ev.rawX,ev.rawY,ev.pointerCount)!=0) {
-                        val cancel=android.view.MotionEvent.obtain(ev);cancel.action=android.view.MotionEvent.ACTION_CANCEL
-                        super.dispatchTouchEvent(cancel);cancel.recycle();hubPages.showNavigation()
-                    }
-                    if(pullNavigation.consuming)return true
+                android.view.MotionEvent.ACTION_DOWN->{
+                    pullNavigation.down(ev.rawX,ev.rawY,allowed && ev.rawY<=dp(112))
+                    pageSwipe.down(ev.rawX,ev.rawY,allowed)
                 }
-                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->if(pullNavigation.end())return true
-                android.view.MotionEvent.ACTION_POINTER_DOWN->{if(pullNavigation.consuming)return true else pullNavigation.end()}
+                android.view.MotionEvent.ACTION_MOVE->{
+                    val pull=pullNavigation.move(ev.rawX,ev.rawY,ev.pointerCount)
+                    val direction=if(pullNavigation.consuming)0 else pageSwipe.move(ev.rawX,ev.rawY,ev.pointerCount)
+                    if(pull!=0 || direction!=0) {
+                        val cancel=android.view.MotionEvent.obtain(ev);cancel.action=android.view.MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel);cancel.recycle()
+                        if(pull!=0){pageSwipe.end();hubPages.showNavigation()} else {pullNavigation.end();hubPages.swipePage(direction)}
+                    }
+                    if(pullNavigation.consuming || pageSwipe.consuming)return true
+                }
+                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{
+                    val used=pullNavigation.end();val swiped=pageSwipe.end();if(used || swiped)return true
+                }
+                android.view.MotionEvent.ACTION_POINTER_DOWN->{
+                    if(pullNavigation.consuming || pageSwipe.consuming)return true
+                    pullNavigation.end();pageSwipe.end()
+                }
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -346,9 +358,9 @@ class HubActivity : AppCompatActivity() {
         clockRow.addView(clockWords,LinearLayout.LayoutParams(0,-2,1f));left.addView(clockRow)
         updateHomeGhostSize={
             val available=(left.width-left.paddingLeft-left.paddingRight).takeIf {it>0}
-            val preferred=dp(HubWidgetSettings.ghostDp(this))
+            val preferred=dp((HubWidgetSettings.ghostDp(this)*1.45f).toInt())
             val heightLimit=if(left.height>0)((left.height-dp(230)).coerceAtLeast(dp(90))/1.13f).toInt() else preferred
-            val width=minOf(preferred,heightLimit,if(available==null)preferred else (available*.50f).toInt().coerceAtLeast(dp(80)))
+            val width=minOf(preferred,heightLimit,if(available==null)preferred else (available*.76f).toInt().coerceAtLeast(dp(80)))
             val height=(width*1.13f).toInt()
             if(homeGhostDock.layoutParams.width!=width || homeGhostDock.layoutParams.height!=height)
                 homeGhostDock.layoutParams=LinearLayout.LayoutParams(width,height)
@@ -392,10 +404,7 @@ class HubActivity : AppCompatActivity() {
         newsPanel.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(news)},LinearLayout.LayoutParams(-1,0,1f))
         widgetGrid=HubWidgetGrid(this,mapOf("weather" to left,"today" to todayCard,"notes" to notesCard,"shopping" to shoppingCard,"news" to newsPanel))
         widgetGrid.update(HubWidgetSettings.widgets(this))
-        val dashboard:View=ScrollView(this).apply {
-            isVerticalScrollBarEnabled=false;isFillViewport=true
-            addView(widgetGrid,FrameLayout.LayoutParams(-1,-2))
-        }
+        val dashboard:View=widgetGrid
 
         // bottom bar: ghost, what to say / last reply, link, cameras, settings
         val bar = LinearLayout(this).apply {
