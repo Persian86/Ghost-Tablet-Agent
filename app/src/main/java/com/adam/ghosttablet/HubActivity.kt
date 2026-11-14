@@ -82,7 +82,7 @@ object HubPrefs {
  * Ghost Hub — the shared tablet's always-on screen.
  *
  *   Home: clock / weather | today / notes / shopping | news highlights.
- *   Persistent navigation opens Ghost, Cameras, Rooms, Calendar and Settings.
+ *   Swipe-down navigation opens Ghost, Cameras, Rooms, Calendar and Settings.
  *   The full companion and gestures live on the Ghost conversation page.
  *
  * Messages from other devices ("dinner's ready!") appear as a big banner. At night it
@@ -94,6 +94,9 @@ class HubActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private val hubNavigation=HubNavigation()
     private lateinit var hubPages:HubPages
+    private lateinit var widgetGrid:HubWidgetGrid
+    private var updateHomeGhostSize:(()->Unit)?=null
+    private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
     private lateinit var main: LinearLayout
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -176,6 +179,7 @@ class HubActivity : AppCompatActivity() {
         build()
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if(hubPages.hideNavigation())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
                 else { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
             }
@@ -217,6 +221,8 @@ class HubActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED)
         GhostService.syncWake(this)
         refreshLink()
+        if(::widgetGrid.isInitialized)widgetGrid.update(HubWidgetSettings.widgets(this))
+        updateHomeGhostSize?.invoke()
         lastActivity = android.os.SystemClock.elapsedRealtime()
         tick.run()
         refresh.run()
@@ -230,6 +236,8 @@ class HubActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         AppState.inForeground = false
+        pullNavigation.end()
+        if(::hubPages.isInitialized)hubPages.hideNavigation()
         Bus.unlisten(busListener)
         try { unregisterReceiver(battery) } catch (_: Exception) { }
         ui.removeCallbacks(tick); ui.removeCallbacks(refresh)
@@ -254,6 +262,22 @@ class HubActivity : AppCompatActivity() {
         if (::photoLayer.isInitialized && photoLayer.visibility == View.VISIBLE) {
             if (ev.action == android.view.MotionEvent.ACTION_UP) stopPhotos()
             return true
+        }
+        if(::hubPages.isInitialized) {
+            when(ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN->pullNavigation.down(ev.rawX,ev.rawY,
+                    ev.rawY<=dp(112) && !hubPages.navigationOpen && (!::night.isInitialized || night.visibility!=View.VISIBLE) &&
+                    (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE))
+                android.view.MotionEvent.ACTION_MOVE->{
+                    if(pullNavigation.move(ev.rawX,ev.rawY,ev.pointerCount)!=0) {
+                        val cancel=android.view.MotionEvent.obtain(ev);cancel.action=android.view.MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel);cancel.recycle();hubPages.showNavigation()
+                    }
+                    if(pullNavigation.consuming)return true
+                }
+                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->if(pullNavigation.end())return true
+                android.view.MotionEvent.ACTION_POINTER_DOWN->{if(pullNavigation.consuming)return true else pullNavigation.end()}
+            }
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -301,13 +325,12 @@ class HubActivity : AppCompatActivity() {
         masthead.addView(tv("Your smart home companion",14f,Ui.TEXT2).apply {
             setPadding(dp(18),0,dp(10),0);maxLines=1;ellipsize=TextUtils.TruncateAt.END
         },LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
-        masthead.addView(tv("Music & timers",13f,Ui.TEXT2).apply {
-            background=FrostedUi.glass(this@HubActivity,16);gravity=Gravity.CENTER
-            setPadding(dp(14),dp(10),dp(14),dp(10));minHeight=dp(44);isClickable=true;isFocusable=true
-            setOnClickListener { showUtilities() }
-        })
+        masthead.addView(FrameLayout(this).apply {
+            isClickable=true;isFocusable=true;contentDescription="Show page buttons. Swipe down from the top."
+            addView(View(this@HubActivity).apply {background=Ui.round(Ui.ACCENT_SOFT,dp(3).toFloat())},FrameLayout.LayoutParams(dp(32),dp(4),Gravity.CENTER))
+            setOnClickListener {hubPages.showNavigation()}
+        },LinearLayout.LayoutParams(dp(64),dp(40)))
         main.addView(masthead,LinearLayout.LayoutParams(-1,-2))
-        val top = LinearLayout(this).apply { orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
 
         // Approved Frosted Glass layout: weather left, household cards middle, news right.
         val left=panel()
@@ -315,12 +338,23 @@ class HubActivity : AppCompatActivity() {
         val homeGhostDock=FrameLayout(this).apply { contentDescription="Ghost — tap to talk" }
         clockRow.addView(homeGhostDock,LinearLayout.LayoutParams(dp(124),dp(140)))
         val clockWords=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL }
-        clock=Ui.text(this,"",54f,Ui.TEXT,Ui.MEDIUM).apply {letterSpacing=-.04f;maxLines=1}
+        clock=Ui.text(this,"",54f,Ui.TEXT,Ui.MEDIUM).apply {letterSpacing=-.04f;maxLines=1;setAutoSizeTextTypeUniformWithConfiguration(24,54,2,android.util.TypedValue.COMPLEX_UNIT_SP)}
         date=Ui.text(this,"",14f,Ui.TEXT2).apply {setPadding(0,dp(6),0,dp(8));maxLines=2;ellipsize=TextUtils.TruncateAt.END}
         cityText=Ui.text(this,"",14f,Ui.TEXT2).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END}
         greetLbl=Ui.text(this,"",17f,Ui.ACCENT_SOFT,Ui.LIGHT).apply {setPadding(0,dp(5),0,0);visibility=View.GONE;maxLines=2}
         clockWords.addView(clock);clockWords.addView(date);clockWords.addView(cityText);clockWords.addView(greetLbl)
         clockRow.addView(clockWords,LinearLayout.LayoutParams(0,-2,1f));left.addView(clockRow)
+        updateHomeGhostSize={
+            val available=(left.width-left.paddingLeft-left.paddingRight).takeIf {it>0}
+            val preferred=dp(HubWidgetSettings.ghostDp(this))
+            val heightLimit=if(left.height>0)((left.height-dp(230)).coerceAtLeast(dp(90))/1.13f).toInt() else preferred
+            val width=minOf(preferred,heightLimit,if(available==null)preferred else (available*.50f).toInt().coerceAtLeast(dp(80)))
+            val height=(width*1.13f).toInt()
+            if(homeGhostDock.layoutParams.width!=width || homeGhostDock.layoutParams.height!=height)
+                homeGhostDock.layoutParams=LinearLayout.LayoutParams(width,height)
+        }
+        left.addOnLayoutChangeListener {_,_,_,_,_,_,_,_,_->updateHomeGhostSize?.invoke()}
+        updateHomeGhostSize?.invoke()
         sky=FrostedWeatherSky(this).apply {contentDescription="Animated weather"}
         left.addView(sky,LinearLayout.LayoutParams(-1,0,1f))
         val nowRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(4),0,dp(10))}
@@ -341,10 +375,9 @@ class HubActivity : AppCompatActivity() {
         agenda=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         notesBox=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         listBox=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
-        val midCol=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
-        midCol.addView(householdCard("Today",R.drawable.ic_calendar,agenda),LinearLayout.LayoutParams(-1,0,1.1f).apply {bottomMargin=dp(12)})
-        midCol.addView(householdCard("Notes",R.drawable.ic_note,notesBox){askNote()},LinearLayout.LayoutParams(-1,0,1f).apply {bottomMargin=dp(12)})
-        midCol.addView(householdCard("Shopping",R.drawable.ic_cart,listBox){askListItem()},LinearLayout.LayoutParams(-1,0,1.15f))
+        val todayCard=householdCard("Today",R.drawable.ic_calendar,agenda)
+        val notesCard=householdCard("Notes",R.drawable.ic_note,notesBox){askNote()}
+        val shoppingCard=householdCard("Shopping",R.drawable.ic_cart,listBox){askListItem()}
         timerRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
 
         val newsPanel=panel()
@@ -357,23 +390,11 @@ class HubActivity : AppCompatActivity() {
         news=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         news.addView(tv("Loading headlines…",16f,Ui.TEXT2))
         newsPanel.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(news)},LinearLayout.LayoutParams(-1,0,1f))
-        val right:View=newsPanel
-
-        if (landscape) {
-            top.addView(left, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, .31f))
-            top.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, .24f))
-            top.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, .43f))
-        } else {
-            top.addView(left, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(600)))
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(midCol, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            row.addView(right, lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            top.addView(row, lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(640)))
-        }
-
-        val dashboard:View=if(landscape)top else ScrollView(this).apply {
-            isVerticalScrollBarEnabled=false
-            addView(top,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+        widgetGrid=HubWidgetGrid(this,mapOf("weather" to left,"today" to todayCard,"notes" to notesCard,"shopping" to shoppingCard,"news" to newsPanel))
+        widgetGrid.update(HubWidgetSettings.widgets(this))
+        val dashboard:View=ScrollView(this).apply {
+            isVerticalScrollBarEnabled=false;isFillViewport=true
+            addView(widgetGrid,FrameLayout.LayoutParams(-1,-2))
         }
 
         // bottom bar: ghost, what to say / last reply, link, cameras, settings
@@ -405,12 +426,8 @@ class HubActivity : AppCompatActivity() {
         refreshQuiet()
         linkDot = tv("", 13f, Ui.TEXT2).apply { setPadding(dp(8), 0, dp(12), 0); maxLines = 1 }
         bar.addView(linkDot)
-        bar.addView(Ui.iconButton(this, R.drawable.ic_camera, "Cameras", 56, Ui.SURFACE2, Ui.TEXT2) { hubPages.select(HubNavigation.Page.CAMERAS) })
         bar.addView(Ui.iconButton(this, R.drawable.ic_eye, "Let Ghost see through this tablet's camera", 56, Ui.SURFACE2, Ui.TEXT2) {
             openConsole(camera = true)
-        }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
-        bar.addView(Ui.iconButton(this, R.drawable.ic_settings, "Settings", 56, Ui.SURFACE2, Ui.TEXT2) {
-            openConsole(settings = true)
         }, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8) })
         // Measure the 144dp companion plus padding; the old 88dp strip clipped it.
         hubPages=HubPages(this,hubNavigation,dashboard,bar,orb,
@@ -418,7 +435,9 @@ class HubActivity : AppCompatActivity() {
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
-            },homeGhost=homeGhostDock)
+            },homeGhost=homeGhostDock,utilities={showUtilities()},editWidgets={
+                HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
+            })
         hubPages.cameraLoading(openingCameras)
         main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
         val fit = FitFrame(this).apply { addView(main) }
@@ -497,6 +516,8 @@ class HubActivity : AppCompatActivity() {
             date.text = dateLine(now)
             photoClock.text = t + "   " + tempText.text
             if (person != null && System.currentTimeMillis() > personUntil) forgetPerson()
+            if(::hubPages.isInitialized && LiveSession.current==null && hasWindowFocus())
+                hubPages.returnHomeIfIdle(android.os.SystemClock.elapsedRealtime()-lastActivity,HubWidgetSettings.seconds(this@HubActivity))
             maybeGhostSaver()
             maybePhotos()
             applyNight()

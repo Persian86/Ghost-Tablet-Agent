@@ -7,6 +7,15 @@ internal class HubNavigation {
     var talking=false;private set
     private var roomPresent:Boolean?=null
     fun select(value:Page){page=value}
+    fun swipe(direction:Int) {
+        if(direction==0)return
+        val pages=Page.values();val offset=if(direction<0)1 else -1
+        page=pages[(page.ordinal+offset+pages.size)%pages.size]
+    }
+    fun idle(elapsed:Long,timeoutSeconds:Int):Boolean {
+        if(talking || page==Page.HOME || timeoutSeconds<=0 || elapsed<timeoutSeconds*1000L)return false
+        page=Page.HOME;return true
+    }
     fun restore(value:String?){page=Page.values().firstOrNull{it.name==value} ?: Page.HOME}
     fun presence(present:Boolean?):Boolean {
         if(present==null || present==roomPresent)return false
