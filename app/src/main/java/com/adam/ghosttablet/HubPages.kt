@@ -23,7 +23,8 @@ internal class HubPages(
     private val talk:()->Unit, private val endTalk:()->Unit, private val settings:()->Unit,
     private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
-    private val utilities:()->Unit={},private val editWidgets:()->Unit={}
+    private val utilities:()->Unit={},private val editWidgets:()->Unit={},
+    private val fullscreenChanged:(Boolean)->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -39,6 +40,7 @@ internal class HubPages(
     private val cameraRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val floorPlan=HubFloorPlan(context,settings)
+    private val liveCameras=HubLiveCameras(context,allCameras)
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val pages=linkedMapOf<HubNavigation.Page,View>()
     private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
@@ -79,7 +81,7 @@ internal class HubPages(
         actions.addView(gestures,LinearLayout.LayoutParams(-2,dp(52)).apply {leftMargin=dp(10)})
         conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
         pages[HubNavigation.Page.GHOST]=conversation
-        pages[HubNavigation.Page.CAMERAS]=scroll(cameraRows)
+        pages[HubNavigation.Page.CAMERAS]=liveCameras
         pages[HubNavigation.Page.ROOMS]=floorPlan
         pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
@@ -128,7 +130,7 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
-    fun pauseEmbeddedPages(){floorPlan.setActive(false)}
+    fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false)}
     fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
     fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
     fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds)){hideNavigation();renderPage()}}
@@ -163,14 +165,19 @@ internal class HubPages(
         content.addView(label(description,15f).apply { setTextColor(Ui.DIM);setPadding(0,dp(6),0,dp(16)) })
     }
     fun select(page:HubNavigation.Page) {
+        val alreadyCameras=navigation.page==HubNavigation.Page.CAMERAS
         hideNavigation();interacted();navigation.select(page);renderPage()
-        if(page==HubNavigation.Page.CAMERAS) { refreshCameras();allCameras() }
+        if(page==HubNavigation.Page.CAMERAS) {refreshCameras();if(alreadyCameras)liveCameras.reload()}
     }
     private fun renderPage() {
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=View.GONE
-        floorPlan.setActive(navigation.page==HubNavigation.Page.ROOMS)
+        val floorPlanPage=navigation.page==HubNavigation.Page.ROOMS
+        val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
+        fullscreenChanged(floorPlanPage || cameraPage)
+        floorPlan.setActive(floorPlanPage)
+        liveCameras.setActive(cameraPage)
         ghost.visibility=View.VISIBLE
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
@@ -225,7 +232,10 @@ internal class HubPages(
     fun heard(text:String){heard.text="You: $text"}
     fun said(text:String){said.text=text}
     fun updateDashboard(data:JSONObject){dashboardData=data;drawCalendar();drawRooms()}
+    fun showLiveCameras(path:String){liveCameras.show(path)}
+    fun cameraError(text:String){liveCameras.error(text)}
     fun cameraLoading(loading:Boolean) {
+        if(loading)liveCameras.loading()
         openingAll=loading
         allCameraButton?.apply {
             text=if(loading)"Opening live cameras…" else "View all cameras live"

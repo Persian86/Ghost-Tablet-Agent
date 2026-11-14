@@ -37,6 +37,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     private var web:WebView?=null
     private var loaded=""
     private var active=false
+    private val kioskScript by lazy {context.assets.open("ghost-floorplan-kiosk.js").bufferedReader().use {it.readText()}}
     private val empty=LinearLayout(context).apply {
         orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(Ui.dp(context,24),Ui.dp(context,24),Ui.dp(context,24),Ui.dp(context,24))
         addView(Ui.text(context,"Home Assistant floor plan",26f,Ui.TEXT,Ui.MEDIUM))
@@ -45,6 +46,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     }
     init {addView(empty,LayoutParams(-1,-1))}
     fun setActive(value:Boolean) {
+        val entering=value && !active
         active=value
         if(!value){web?.onPause();return}
         val url=HubFloorPlanSettings.url(context)
@@ -55,6 +57,14 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
             v.settings.allowFileAccess=false;v.settings.allowContentAccess=false
             v.settings.mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             v.webViewClient=object:WebViewClient() {
+                override fun onPageFinished(view:WebView,url:String) {
+                    val current=Uri.parse(url);val requested=Uri.parse(loaded)
+                    val path=requested.path.orEmpty().trimEnd('/')
+                    if(current.scheme==requested.scheme && current.host==requested.host && current.port==requested.port &&
+                        (current.path.orEmpty().trimEnd('/')==path || current.path.orEmpty().startsWith(path+"/"))) {
+                        view.evaluateJavascript(kioskScript,null)
+                    }
+                }
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
                     val target=request.url;val origin=Uri.parse(loaded)
                     return target.scheme!=origin.scheme || target.host!=origin.host || target.port!=origin.port || target.userInfo!=null
@@ -63,7 +73,11 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
             web=v;addView(v,LayoutParams(-1,-1))
         }
         view.visibility=View.VISIBLE;view.onResume()
-        if(url!=loaded){loaded=url;view.loadUrl(url)}
+        val currentPath=Uri.parse(view.url.orEmpty()).path.orEmpty().trimEnd('/')
+        val authenticating=currentPath.startsWith("/auth/") || currentPath.startsWith("/onboarding")
+        if(url!=loaded || (entering && !authenticating && currentPath.isNotEmpty() && currentPath!=Uri.parse(url).path.orEmpty().trimEnd('/'))) {
+            loaded=url;view.loadUrl(url)
+        }else view.evaluateJavascript(kioskScript,null)
     }
     override fun onAttachedToWindow(){super.onAttachedToWindow();if(active)setActive(true)}
     override fun onDetachedFromWindow(){web?.let {removeView(it);it.destroy()};web=null;loaded="";super.onDetachedFromWindow()}
