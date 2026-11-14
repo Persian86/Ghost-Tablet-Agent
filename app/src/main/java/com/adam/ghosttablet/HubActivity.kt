@@ -100,7 +100,11 @@ class HubActivity : AppCompatActivity() {
     private lateinit var forecast: LinearLayout
     private lateinit var agenda: LinearLayout
     private lateinit var news: LinearLayout
-    private var lastNewsJson = ""
+    private lateinit var newsStatus: TextView
+    private lateinit var weatherReport: TextView
+    private var dashboardRefreshing=false
+    private var householdRefreshing=false
+    private var householdCheckedAt=0L
     private lateinit var orb: GhostFace
     private lateinit var status: TextView
     private lateinit var lastHeard: TextView
@@ -323,6 +327,8 @@ class HubActivity : AppCompatActivity() {
         tempText=Ui.text(this,"—",54f,Ui.TEXT,Ui.LIGHT)
         descText=Ui.text(this,"",17f,Ui.TEXT2).apply {setPadding(dp(14),0,0,0);maxLines=2}
         nowRow.addView(tempText);nowRow.addView(descText,LinearLayout.LayoutParams(0,-2,1f));left.addView(nowRow)
+        weatherReport=Ui.text(this,"",12f,Ui.TEXT2).apply {visibility=View.GONE;setPadding(0,0,0,dp(5))}
+        left.addView(weatherReport)
         forecast=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL}
         left.addView(forecast)
 
@@ -343,7 +349,11 @@ class HubActivity : AppCompatActivity() {
 
         val newsPanel=panel()
         newsPanel.addView(heading("News highlights",R.drawable.ic_news))
-        newsPanel.addView(tv("Top stories · tap to read",12f,Ui.TEXT2).apply {setPadding(0,dp(5),0,dp(12))})
+        newsStatus=tv("Top stories · tap here to refresh",12f,Ui.TEXT2).apply {
+            minHeight=dp(44);gravity=Gravity.CENTER_VERTICAL;isClickable=true;isFocusable=true
+            setOnClickListener {ui.removeCallbacks(refresh);refresh.run()}
+        }
+        newsPanel.addView(newsStatus)
         news=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         news.addView(tv("Loading headlines…",16f,Ui.TEXT2))
         newsPanel.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(news)},LinearLayout.LayoutParams(-1,0,1f))
@@ -521,20 +531,44 @@ class HubActivity : AppCompatActivity() {
     }
 
     // ── dashboard data ───────────────────────────────────────────────────────
-    private val refresh = object : Runnable {
+    private val refresh:Runnable = object : Runnable {
         override fun run() {
+            if(dashboardRefreshing)return
+            val next=this
+            dashboardRefreshing=true
             lifecycleScope.launch {
-                val d = withContext(Dispatchers.IO) { try { ServerApi(this@HubActivity).dashboard() } catch (_: Exception) { null } }
-                if (d != null) { HubPrefs.saveDashboard(this@HubActivity, d.toString()); render(d) }
-                withContext(Dispatchers.IO) {
-                    val api = ServerApi(this@HubActivity)
-                    try { House.onTimers(api.timers().optJSONArray("items") ?: JSONArray()) } catch (_: Exception) { }
-                    try { House.onLists(api.lists().optJSONObject("lists") ?: JSONObject()) } catch (_: Exception) { }
-                    try { House.onNotes(api.notes().optJSONArray("items") ?: JSONArray()) } catch (_: Exception) { }
-                    try { House.onMeals(api.meals().optJSONArray("days") ?: JSONArray()) } catch (_: Exception) { }
+                var delay=60_000L
+                try {
+                    val d=withContext(Dispatchers.IO) {try {ServerApi(this@HubActivity).dashboard()}catch(_:Exception){null}}
+                    if(d!=null) {
+                        HubPrefs.saveDashboard(this@HubActivity,d.toString())
+                        try {render(d)}catch(_:Exception) {newsStatus.text="Home couldn't finish updating. Tap to retry."}
+                        val panels=d.optJSONObject("panel_status")
+                        if(panels!=null && listOf("weather","headlines").any {panels.optString(it) in setOf("loading","refreshing")})delay=10_000L
+                    }else {
+                        newsStatus.text="Couldn't refresh Home. Tap to retry."
+                        if(news.tag==null)renderNews(JSONArray(),"unavailable")
+                        delay=15_000L
+                    }
+                }finally {
+                    dashboardRefreshing=false
+                    ui.removeCallbacks(next)
+                    if(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))ui.postDelayed(next,delay)
                 }
             }
-            ui.postDelayed(this, 60_000)
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(!householdRefreshing && (householdCheckedAt==0L || now-householdCheckedAt>=60_000L)) {
+                householdRefreshing=true;householdCheckedAt=now
+                lifecycleScope.launch {
+                    try {withContext(Dispatchers.IO) {
+                        val api=ServerApi(this@HubActivity)
+                        try {House.onTimers(api.timers().optJSONArray("items") ?: JSONArray())}catch(_:Exception){}
+                        try {House.onLists(api.lists().optJSONObject("lists") ?: JSONObject())}catch(_:Exception){}
+                        try {House.onNotes(api.notes().optJSONArray("items") ?: JSONArray())}catch(_:Exception){}
+                        try {House.onMeals(api.meals().optJSONArray("days") ?: JSONArray())}catch(_:Exception){}
+                    }}finally {householdRefreshing=false}
+                }
+            }
         }
     }
 
@@ -544,6 +578,14 @@ class HubActivity : AppCompatActivity() {
     private val seasonWatch: () -> Unit = { if (::date.isInitialized) date.text = dateLine(java.util.Date()) }   // Ghost's hat redraws by itself
 
     private fun render(d: JSONObject) {
+        val newsState=d.optJSONObject("panel_status")?.optString("headlines","ready") ?: "ready"
+        renderNews(d.optJSONArray("headlines") ?: JSONArray(),newsState)
+        newsStatus.text=when(newsState) {
+            "loading","refreshing"->"Refreshing headlines… tap to check again"
+            "stale"->"Showing saved headlines · tap to retry"
+            "unavailable"->"News unavailable · tap to retry"
+            else->"Top stories · tap here to refresh"
+        }
         d.optJSONObject("theme")?.let { Season.set(this, it) }
         d.optJSONObject("features")?.let { f ->
             val was = facesOn
@@ -557,6 +599,14 @@ class HubActivity : AppCompatActivity() {
             tempText.text = "${w.optInt("temp")}°"
             descText.text = w.optString("desc").replaceFirstChar { it.uppercase() }
             cityText.text = w.optString("city")
+            val reported=w.optDouble("observed_at",0.0).takeIf {it.isFinite() && it>0} ?: d.optDouble("weather_updated_at",0.0)
+            weatherReport.visibility=if(reported>0)View.VISIBLE else View.GONE
+            if(reported>0) {
+                val age=System.currentTimeMillis()-(reported*1000).toLong()
+                val saved=age>30*60_000L || d.optJSONObject("panel_status")?.optString("weather")=="stale"
+                weatherReport.text=(if(saved)"Last weather report · " else "Weather report · ")+
+                    SimpleDateFormat(if(age>6*60*60_000L)"EEE h:mm a" else "h:mm a",Locale.getDefault()).format(Date((reported*1000).toLong()))
+            }
             forecast.removeAllViews()
             val days = w.optJSONArray("days") ?: JSONArray()
             for (i in 0 until minOf(3, days.length())) {
@@ -596,7 +646,6 @@ class HubActivity : AppCompatActivity() {
             agenda.addView(tv("${person!!.substringBefore(' ')}'s day", 13f, Ui.ACCENT_SOFT, bold = true).apply { setPadding(0, dp(14), 0, 0) })
             for (i in 0 until personAgenda.length()) agenda.addView(event(personAgenda.getJSONObject(i)))
         }
-        renderNews(d.optJSONArray("headlines") ?: JSONArray())
         hubPages.updateDashboard(d)
     }
 
@@ -607,10 +656,13 @@ class HubActivity : AppCompatActivity() {
         addView(tv(e.optString("title"), 19f).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
     }
 
-    private fun renderNews(items:JSONArray) {
-        val signature=items.toString();if(signature==lastNewsJson)return
-        lastNewsJson=signature;news.removeAllViews()
-        if(items.length()==0) {news.addView(tv("Headlines are temporarily unavailable. Ghost will try again on the next refresh.",16f,Ui.TEXT2));return}
+    private fun renderNews(items:JSONArray,state:String="ready") {
+        val signature=state+"|"+items.toString();if(signature==news.tag)return
+        news.tag=signature;news.removeAllViews()
+        if(items.length()==0) {
+            val message=if(state in setOf("loading","refreshing"))"Fetching headlines…" else "Headlines are unavailable. Tap the refresh line above to retry."
+            news.addView(tv(message,16f,Ui.TEXT2));return
+        }
         for(i in 0 until minOf(5,items.length())) {
             val item=items.getJSONObject(i);val featured=i==0
             val row=LinearLayout(this).apply {

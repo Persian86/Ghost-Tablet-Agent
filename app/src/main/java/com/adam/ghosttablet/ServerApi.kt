@@ -104,7 +104,7 @@ class ServerApi(private val ctx: Context) {
     fun pair(server: String, code: String): JSONObject = pair(server, code, "")
 
     /** Ghost Hub: everything for the always-on screen (weather, calendar, home tiles, headlines). */
-    fun dashboard(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/dashboard")).get().build())
+    fun dashboard(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/dashboard?partial=true")).get().build())
 
     /** A tap on a home tile. Returns {ok, tile} or {ok:false, error}. */
     fun homeSwitch(entityId: String, action: String = "toggle"): JSONObject {
