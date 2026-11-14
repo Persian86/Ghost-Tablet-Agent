@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HubCustomizationTest {
+    @Test fun planAndCameraDragsRemainInsideTheInteractiveView() {
+        val swipe=HubSwipeGesture(50f,true)
+        swipe.down(400f,200f,HubSwipeRegion.page(true,400f,1200f,28f))
+        assertEquals(0,swipe.move(100f,205f,1));assertFalse(swipe.end())
+        for(start in listOf(10f,1190f)) {
+            swipe.down(start,200f,HubSwipeRegion.page(true,start,1200f,28f))
+            assertNotEquals(0,swipe.move(if(start<100f)start+90f else start-90f,200f,1))
+            assertTrue(swipe.end())
+        }
+        assertTrue(HubSwipeRegion.page(false,400f,1200f,28f))
+    }
+    @Test fun pullDownNavigationDoesNotCaptureUpperPlanControls() {
+        assertFalse(HubSwipeRegion.navigation(true,80f,28f,112f))
+        assertTrue(HubSwipeRegion.navigation(true,12f,28f,112f))
+        assertTrue(HubSwipeRegion.navigation(false,80f,28f,112f))
+        assertFalse(HubSwipeRegion.page(true,0f,0f,28f))
+    }
     @Test fun widgetChoicesSurviveRestartAndInvalidEntriesCannotDuplicateTiles() {
         val selected=HubWidgetLayout.defaults.reversed().map {it.copy(size=HubWidgetLayout.Size.WIDE,enabled=it.id!="notes")}
         assertEquals(selected,HubWidgetLayout.restore(HubWidgetLayout.save(selected)))

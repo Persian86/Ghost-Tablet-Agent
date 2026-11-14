@@ -270,8 +270,10 @@ class HubActivity : AppCompatActivity() {
                 (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE)
             when(ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN->{
-                    pullNavigation.down(ev.rawX,ev.rawY,allowed && ev.rawY<=dp(112))
-                    pageSwipe.down(ev.rawX,ev.rawY,allowed)
+                    val interactive=hubNavigation.page==HubNavigation.Page.ROOMS || hubNavigation.page==HubNavigation.Page.CAMERAS
+                    val edge=dp(28).toFloat()
+                    pullNavigation.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.navigation(interactive,ev.y,edge,dp(112).toFloat()))
+                    pageSwipe.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.page(interactive,ev.x,window.decorView.width.toFloat(),edge))
                 }
                 android.view.MotionEvent.ACTION_MOVE->{
                     val pull=pullNavigation.move(ev.rawX,ev.rawY,ev.pointerCount)

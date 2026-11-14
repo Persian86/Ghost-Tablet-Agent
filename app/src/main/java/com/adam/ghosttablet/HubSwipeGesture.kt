@@ -1,5 +1,13 @@
 package com.adam.ghosttablet
 
+/** Interactive plans/cameras own central drags. Page navigation starts at an edge. */
+internal object HubSwipeRegion {
+    fun page(interactive:Boolean,x:Float,width:Float,edge:Float):Boolean =
+        !interactive || (width>edge*2 && (x<=edge || x>=width-edge))
+    fun navigation(interactive:Boolean,y:Float,edge:Float,normal:Float):Boolean =
+        y<=if(interactive)edge else normal
+}
+
 /** One-finger directional gestures; vertical reading and small taps remain untouched. */
 internal class HubSwipeGesture(private val threshold:Float,private val horizontal:Boolean) {
     private var x=0f;private var y=0f;private var eligible=false

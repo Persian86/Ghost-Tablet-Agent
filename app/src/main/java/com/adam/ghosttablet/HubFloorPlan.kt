@@ -11,6 +11,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import org.json.JSONObject
 
 internal object HubFloorPlanSettings {
     private fun prefs(c:Context)=c.getSharedPreferences("ghost_hub_floorplan",Context.MODE_PRIVATE)
@@ -38,6 +39,19 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     private var loaded=""
     private var active=false
     private val kioskScript by lazy {context.assets.open("ghost-floorplan-kiosk.js").bufferedReader().use {it.readText()}}
+    // HA uses client-side navigation after login. That does not reliably trigger
+    // onPageFinished, so keep a small, idempotent bootstrap active while visible.
+    private val fullscreen=object:Runnable {
+        override fun run() {
+            if(!active || !isAttachedToWindow)return
+            web?.let {applyFullscreen(it)}
+            postDelayed(this,1500)
+        }
+    }
+    private fun applyFullscreen(view:WebView) {
+        if(active && loaded.isNotBlank())
+            view.evaluateJavascript(kioskScript.replace("__GHOST_DASHBOARD_URL__",JSONObject.quote(loaded)),null)
+    }
     private val empty=LinearLayout(context).apply {
         orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(Ui.dp(context,24),Ui.dp(context,24),Ui.dp(context,24),Ui.dp(context,24))
         addView(Ui.text(context,"Home Assistant floor plan",26f,Ui.TEXT,Ui.MEDIUM))
@@ -48,6 +62,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     fun setActive(value:Boolean) {
         val entering=value && !active
         active=value
+        removeCallbacks(fullscreen)
         if(!value){web?.onPause();return}
         val url=HubFloorPlanSettings.url(context)
         if(!HubFloorPlanSettings.valid(url)){web?.visibility=View.GONE;empty.visibility=View.VISIBLE;return}
@@ -58,12 +73,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
             v.settings.mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             v.webViewClient=object:WebViewClient() {
                 override fun onPageFinished(view:WebView,url:String) {
-                    val current=Uri.parse(url);val requested=Uri.parse(loaded)
-                    val path=requested.path.orEmpty().trimEnd('/')
-                    if(current.scheme==requested.scheme && current.host==requested.host && current.port==requested.port &&
-                        (current.path.orEmpty().trimEnd('/')==path || current.path.orEmpty().startsWith(path+"/"))) {
-                        view.evaluateJavascript(kioskScript,null)
-                    }
+                    applyFullscreen(view)
                 }
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
                     val target=request.url;val origin=Uri.parse(loaded)
@@ -77,8 +87,9 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
         val authenticating=currentPath.startsWith("/auth/") || currentPath.startsWith("/onboarding")
         if(url!=loaded || (entering && !authenticating && currentPath.isNotEmpty() && currentPath!=Uri.parse(url).path.orEmpty().trimEnd('/'))) {
             loaded=url;view.loadUrl(url)
-        }else view.evaluateJavascript(kioskScript,null)
+        }else applyFullscreen(view)
+        if(isAttachedToWindow)postDelayed(fullscreen,1500)
     }
     override fun onAttachedToWindow(){super.onAttachedToWindow();if(active)setActive(true)}
-    override fun onDetachedFromWindow(){web?.let {removeView(it);it.destroy()};web=null;loaded="";super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){removeCallbacks(fullscreen);web?.let {removeView(it);it.destroy()};web=null;loaded="";super.onDetachedFromWindow()}
 }
