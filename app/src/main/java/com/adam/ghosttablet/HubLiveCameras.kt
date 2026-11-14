@@ -63,6 +63,9 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
             v.setBackgroundColor(Color.BLACK)
             v.webViewClient=object:WebViewClient() {
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=!HubCameraLink.sameOrigin(ServerApi(context).base,request.url.toString())
+                // MJPEG images never finish downloading. Dismiss the shell loader
+                // once the document is visible instead of waiting for every feed.
+                override fun onPageCommitVisible(view:WebView,url:String){if(active && !pageFailed && url==currentLink)status.visibility=View.GONE}
                 override fun onPageFinished(view:WebView,url:String){if(active && !pageFailed && url==currentLink)status.visibility=View.GONE}
                 override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)this@HubLiveCameras.error("Could not load the live camera view. Tap Retry.")}
                 override fun onReceivedSslError(view:WebView,handler:android.webkit.SslErrorHandler,error:android.net.http.SslError) {
