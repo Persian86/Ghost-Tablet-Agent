@@ -16,19 +16,32 @@ internal object HubWidgetLayout {
         return parsed+defaults.filter {base->parsed.none {it.id==base.id}}
     }
     fun save(widgets:List<Widget>)=widgets.joinToString(";"){"${it.id}:${it.size.name}:${if(it.enabled)1 else 0}"}
-    fun place(widgets:List<Widget>,columns:Int):List<Placement> {
-        require(columns>0)
-        val occupied=mutableSetOf<Pair<Int,Int>>()
-        return widgets.filter {it.enabled}.map {widget ->
-            val span=if(widget.size==Size.WIDE)minOf(2,columns) else 1
-            val rows=when(widget.size){Size.COMPACT->if(widget.id=="weather")2 else 1;Size.TALL,Size.WIDE->3}
-            var row=0;var col=0
-            while(true) {
-                if(col+span<=columns && (row until row+rows).all {y->(col until col+span).all {x->x to y !in occupied}})break
-                col++;if(col>=columns){col=0;row++}
+    data class Bounds(val widget:Widget,val left:Int,val top:Int,val right:Int,val bottom:Int)
+    /** Fill the real viewport. Small groups get side-by-side full-height tiles. */
+    fun arrange(widgets:List<Widget>,width:Int,height:Int):List<Bounds> {
+        require(width>=0 && height>=0)
+        val active=widgets.filter {it.enabled}
+        if(active.isEmpty())return emptyList()
+        val lanes=mutableListOf<MutableList<Widget>>()
+        if(active.size<=3)active.forEach {lanes+=mutableListOf(it)}
+        else {
+            val compact=active.filter {it.size==Size.COMPACT && it.id!="weather"}
+            val compactLanes=(compact.size+2)/3
+            val groupSize=if(compactLanes==0)1 else (compact.size+compactLanes-1)/compactLanes
+            val groups=compact.chunked(groupSize)
+            val visited=mutableSetOf<String>()
+            active.forEach {w->
+                if(w.id !in visited) {
+                    val group=if(w.size==Size.COMPACT && w.id!="weather")groups.first {g->g.any {it.id==w.id}} else listOf(w)
+                    lanes+=group.toMutableList();visited+=group.map {it.id}
+                }
             }
-            for(y in row until row+rows)for(x in col until col+span)occupied+=x to y
-            Placement(widget,col,row,span,rows)
+        }
+        val weights=lanes.map {lane->if(lane.size==1 && lane[0].size==Size.WIDE)2 else 1}
+        val total=weights.sum();var used=0
+        return lanes.flatMapIndexed {i,lane->
+            val left=width*used/total;used+=weights[i];val right=width*used/total
+            lane.mapIndexed {row,w->Bounds(w,left,height*row/lane.size,right,height*(row+1)/lane.size)}
         }
     }
 }

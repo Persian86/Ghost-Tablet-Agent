@@ -2,6 +2,7 @@ package com.adam.ghosttablet
 
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.graphics.Bitmap
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -16,19 +17,54 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Ordinary composited View: no SurfaceView hole punching beneath the hub UI. */
 internal class GhostSurface(context: Context, private val renderer: GhostRenderer,
                             private val waiting: () -> Unit, private val ready: () -> Unit,
-                            private val failed: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
+                            private val failed: () -> Unit,
+                            private val remember: (Bitmap,GhostAppearance) -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     @Volatile private var drawing=false
     private var worker: Worker?=null
+    private var verified=false
+    private var blankFrames=0
     init { isOpaque=false; surfaceTextureListener=this }
     fun setRendering(active: Boolean) { drawing=active }
     fun requestFrame() { if(drawing) worker?.request() }
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture,width: Int,height: Int) {
+        verified=false; blankFrames=0
         waiting()
         worker=Worker(texture,width,height).also { it.start() }
     }
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture,width: Int,height: Int) { worker?.resize(width,height) }
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+        if(verified || worker==null) return
+        // eglSwapBuffers only submits a buffer. Wait for the TextureView's
+        // actual update and check that it contains the character, not a clear.
+        val image=try { getBitmap(16,16) } catch(_:Exception) { null }
+        val visible=if(image!=null) try {
+            val pixels=IntArray(256)
+            image.getPixels(pixels,0,16,0,0,16,16)
+            GhostFrameCheck.hasCharacter(pixels)
+        } finally { image.recycle() } else false
+        if(visible) { verified=true; rememberFrame(); ready() }
+        else if(++blankFrames>=30) {
+            verified=true // stop readbacks while the fallback is being posted
+            val previous=worker
+            post { if(worker===previous && previous!=null) failed() }
+        }
+    }
+    private fun rememberFrame() {
+        if(width<16 || height<16)return
+        // Only this avatar texture is copied, never the Activity or camera.
+        // Keep each process-memory preview bounded to at most 256 x 256.
+        val scale=256f/maxOf(width,height,1)
+        val w=(width*minOf(1f,scale)).toInt().coerceAtLeast(1)
+        val h=(height*minOf(1f,scale)).toInt().coerceAtLeast(1)
+        val image=try { getBitmap(w,h) } catch(_:Exception) { null } ?: return
+        val sample=IntArray(256) { n -> image.getPixel(((n%16+.5f)*w/16).toInt().coerceAtMost(w-1),((n/16+.5f)*h/16).toInt().coerceAtMost(h-1)) }
+        if(GhostFrameCheck.hasCharacter(sample)) remember(image,renderer.appearance)
+        else image.recycle()
+    }
     override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        if(verified) rememberFrame()
+        verified=false
+        waiting()
         val previous=worker; worker=null
         if(previous!=null) previous.close() else texture.release()
         // The render thread releases the texture after EGL has stopped using it.
@@ -44,7 +80,6 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
         private val pending=AtomicBoolean(false)
         @Volatile private var closed=false
         private var initialized=false
-        private var presented=false
         fun start() {
             thread.start(); handler=Handler(thread.looper)
             handler.post {
@@ -81,7 +116,6 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
                     if(!closed && drawing && initialized) {
                         renderer.onDrawFrame(null)
                         check(EGL14.eglSwapBuffers(display,eglSurface))
-                        if(!presented) { presented=true; post { if(!closed) ready() } }
                     }
                 } catch(e: Exception) { fail(e) }
                 finally { pending.set(false) }
@@ -91,7 +125,7 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
         private fun fail(error: Exception) {
             android.util.Log.e("Ghost3D","Composited renderer failed; keeping fallback",error)
             drawing=false
-            post { if(!closed) failed() }
+            post { if(!closed && worker===this@Worker) failed() }
         }
         fun close() {
             if(closed) return
@@ -109,4 +143,6 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
         }
     }
 }
+
+
 

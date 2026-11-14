@@ -10,31 +10,55 @@ class HubCustomizationTest {
         val repaired=HubWidgetLayout.restore("news:TALL:1;news:WIDE:1;bad:WIDE:1")
         assertEquals(HubWidgetLayout.defaults.map {it.id}.toSet(),repaired.map {it.id}.toSet())
         assertEquals(repaired.size,repaired.map {it.id}.distinct().size)
-        assertFalse(HubWidgetLayout.place(selected,3).any {it.widget.id=="notes"})
+        assertFalse(HubWidgetLayout.arrange(selected,1200,800).any {it.widget.id=="notes"})
     }
-    @Test fun mixedTileSizesNeverOverlapOrLeaveTheGridOnPortraitOrLandscape() {
-        for(cols in 1..3)for(size in HubWidgetLayout.Size.values()) {
-            val layouts=listOf(HubWidgetLayout.defaults,HubWidgetLayout.defaults.reversed(),HubWidgetLayout.defaults.map {it.copy(size=size)})
-            for(widgets in layouts) {
-                val occupied=mutableSetOf<Pair<Int,Int>>()
-                for(p in HubWidgetLayout.place(widgets,cols)) {
-                    assertTrue(p.column>=0 && p.column+p.columns<=cols)
-                    for(y in p.row until p.row+p.rows)for(x in p.column until p.column+p.columns)assertTrue(occupied.add(x to y))
+    @Test fun allWidgetSubsetsFillEveryViewportWithoutOverlapping() {
+        val defaults=HubWidgetLayout.defaults
+        for((width,height) in listOf(2560 to 1600,1920 to 1080,1280 to 800,800 to 1280)) {
+            for(mask in 1 until (1 shl defaults.size))for(size in HubWidgetLayout.Size.values()) {
+                val widgets=defaults.mapIndexed {i,w->w.copy(enabled=mask and (1 shl i)!=0,size=size)}
+                val boxes=HubWidgetLayout.arrange(widgets,width,height)
+                assertEquals(Integer.bitCount(mask),boxes.size)
+                assertEquals(width.toLong()*height,boxes.sumOf {(it.right-it.left).toLong()*(it.bottom-it.top)})
+                for(a in boxes) {
+                    assertTrue(a.left>=0 && a.top>=0 && a.right<=width && a.bottom<=height)
+                    assertTrue(a.right>a.left && a.bottom>a.top)
+                    for(b in boxes)if(a!==b)assertFalse(a.left<b.right && b.left<a.right && a.top<b.bottom && b.top<a.bottom)
                 }
             }
         }
     }
+    @Test fun weatherKeepsAFullHeightLaneWhenOtherWidgetsAreCompact() {
+        val boxes=HubWidgetLayout.arrange(HubWidgetLayout.defaults.map {it.copy(size=HubWidgetLayout.Size.COMPACT)},1200,900)
+        val weather=boxes.first {it.widget.id=="weather"}
+        assertEquals(0,weather.top);assertEquals(900,weather.bottom)
+    }
+    @Test fun twoWidgetsFillTheFullHeightSideBySide() {
+        val boxes=HubWidgetLayout.arrange(HubWidgetLayout.defaults.filter {it.id in listOf("weather","news")},2560,1470)
+        assertEquals(2,boxes.size)
+        assertEquals(listOf(0,1280),boxes.map {it.left})
+        assertTrue(boxes.all {it.top==0 && it.bottom==1470})
+        assertEquals(2560,boxes.last().right)
+    }
     @Test fun defaultLayoutRetainsWeatherLeftHouseholdMiddleAndNewsRight() {
-        val p=HubWidgetLayout.place(HubWidgetLayout.defaults,3).associateBy {it.widget.id}
-        assertEquals(0,p.getValue("weather").column);assertEquals(2,p.getValue("news").column)
-        for(id in listOf("today","notes","shopping"))assertEquals(1,p.getValue(id).column)
+        val p=HubWidgetLayout.arrange(HubWidgetLayout.defaults,1200,900).associateBy {it.widget.id}
+        assertEquals(0,p.getValue("weather").left);assertEquals(800,p.getValue("news").left)
+        for(id in listOf("today","notes","shopping"))assertEquals(400,p.getValue(id).left)
     }
     @Test fun swipingChangesPagesButIdleCannotInterruptVoice() {
-        val n=HubNavigation();n.swipe(-1);assertEquals(HubNavigation.Page.GHOST,n.page)
+        val n=HubNavigation();n.swipe(-1);assertEquals(HubNavigation.Page.ROOMS,n.page)
         n.swipe(1);assertEquals(HubNavigation.Page.HOME,n.page)
         n.select(HubNavigation.Page.CALENDAR);assertFalse(n.idle(59_999,60));assertTrue(n.idle(60_000,60))
         n.voice("listening");assertFalse(n.idle(600_000,30));assertEquals(HubNavigation.Page.GHOST,n.page)
         n.voice("idle");n.select(HubNavigation.Page.ROOMS);assertFalse(n.idle(600_000,0))
+    }
+    @Test fun exactRequestedSwipeCycleAndReverseArePreserved() {
+        val n=HubNavigation()
+        val cycle=listOf(HubNavigation.Page.ROOMS,HubNavigation.Page.GHOST,HubNavigation.Page.CAMERAS,HubNavigation.Page.CALENDAR,HubNavigation.Page.HOME)
+        for(page in cycle){n.swipe(-1);assertEquals(page,n.page)}
+        for(page in listOf(HubNavigation.Page.CALENDAR,HubNavigation.Page.CAMERAS,HubNavigation.Page.GHOST,HubNavigation.Page.ROOMS,HubNavigation.Page.HOME)) {
+            n.swipe(1);assertEquals(page,n.page)
+        }
     }
     @Test fun gesturesDoNotStealScrollingTapsOrMultiTouch() {
         val horizontal=HubSwipeGesture(50f,true)
