@@ -8,6 +8,7 @@ internal class HubNavigation {
     private var roomPresent:Boolean?=null
     private var voiceReturn:Page?=null
     fun select(value:Page){page=value;if(value!=Page.GHOST)voiceReturn=null}
+    fun home(hasSession:Boolean) {voiceReturn=null;page=if(hasSession)Page.GHOST else Page.HOME}
     fun swipe(direction:Int) {
         if(direction==0)return
         val pages=Page.values();val offset=if(direction<0)1 else -1

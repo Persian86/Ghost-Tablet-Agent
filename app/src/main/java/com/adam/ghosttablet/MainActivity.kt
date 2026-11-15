@@ -101,7 +101,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_SETTINGS, false) && Prefs.isPaired(this)) showSettings()
     }
 
     private fun handleIntent(i: Intent?) {
@@ -178,6 +180,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(pair)
         root.addView(space(12))
         root.addView(status)
+        root.addView(button("Tablet controls") { GhostHome.controls(this) })
         setContentView(ScrollView(this).apply { setBackgroundColor(BG); addView(root) })
     }
 
@@ -419,6 +422,13 @@ class MainActivity : AppCompatActivity() {
         val ctx = this@MainActivity
         val page = SettingsPage(this, "Settings") { leaveSettings() }
         settingsPage = page
+
+        page.section("Ghost Home", "Make Ghost the tablet’s main screen. Android will ask you to choose. You can switch back to One UI Home at any time.") {
+            info(R.drawable.ic_house, "Home app", {GhostHome.status(ctx)})
+            link(R.drawable.ic_house, "Use Ghost as Home", {"Choose Ghost Hub in the Android prompt"}) {GhostHome.request(ctx)}
+            link(R.drawable.ic_settings, "Change Home app", {"Choose One UI Home to return to Samsung’s home screen"}) {GhostHome.homeSettings(ctx)}
+            link(R.drawable.ic_layers, "Apps & tablet controls", {"Open other apps or Android settings"}) {GhostHome.controls(ctx)}
+        }
 
         page.section("Privacy") {
             link(R.drawable.ic_settings,"Privacy Centre",{"Microphone, camera, recognition and server data"}) {showPrivacyCentre()}
