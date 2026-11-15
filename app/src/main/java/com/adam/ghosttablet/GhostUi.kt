@@ -337,13 +337,15 @@ class WeatherSky(ctx: Context) : BudgetAnimationView(ctx) {
  */
 class FitFrame(ctx: Context) : android.widget.FrameLayout(ctx) {
     private var s = 1f
+    var scaleToCanvas=true
+        set(value){if(field!=value){field=value;requestLayout()}}
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         val d = resources.displayMetrics.density
         val (dw, dh) = if (w >= h) 1280f to 800f else 800f to 1280f
-        s = minOf(1f, w / (dw * d), h / (dh * d)).coerceAtLeast(0.5f)
+        s = if(scaleToCanvas)minOf(1f, w / (dw * d), h / (dh * d)).coerceAtLeast(0.5f) else 1f
         val cw = (w / s).toInt(); val ch = (h / s).toInt()
         for (i in 0 until childCount) getChildAt(i).measure(
             MeasureSpec.makeMeasureSpec(cw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch, MeasureSpec.EXACTLY))

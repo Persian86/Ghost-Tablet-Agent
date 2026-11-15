@@ -507,6 +507,9 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setBareGhost(ctx, on)
                 GhostService.syncWake(ctx, restart = true)
             }
+            choice(R.drawable.ic_mic,"Wake-word sensitivity",WakeSensitivity.options,
+                get={Prefs.wakeSensitivity(ctx)},set={Prefs.setWakeSensitivity(ctx,it);GhostService.syncWake(ctx,restart=true)})
+            info(R.drawable.ic_mic,"Sensitivity",{"High hears quieter wake phrases more easily; Low reduces accidental wakes from TV. This changes wake detection, not voice recognition."})
             permission(R.drawable.ic_mic, "Microphone", { if (hasMic()) "Allowed" else "Needed to hear you" }, { hasMic() },
                 request = { micPermission.launch(Manifest.permission.RECORD_AUDIO) }, manage = appDetails)
         }

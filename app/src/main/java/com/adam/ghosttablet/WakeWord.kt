@@ -22,8 +22,8 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
  * With "Just 'Ghost'" on (keywords_plus_ghost.txt), the bare word "Ghost" too.
  * That's quicker, but it can also fire on "ghost" in conversation or on TV, or
  * on sound-alikes such as "go st(raight)".
- * Each one is boosted 3.0 with a trigger threshold of 0.10. On Ghost Desktop, those
- * values caught American, British and Australian voices with no false triggers.
+ * Balanced retains the existing phrase defaults. Low/High select separate
+ * per-phrase keyword assets; the setting changes detection, not speaker identity.
  */
 class WakeWord(
     private val ctx: Context,
@@ -42,7 +42,7 @@ class WakeWord(
         /** Loaded once and kept: building the model takes ~0.5 s. */
         @Synchronized
         private fun spotter(ctx: Context): KeywordSpotter? {
-            val file = if (Prefs.bareGhost(ctx)) "$DIR/keywords_plus_ghost.txt" else "$DIR/keywords.txt"
+            val file = WakeSensitivity.file(Prefs.bareGhost(ctx),Prefs.wakeSensitivity(ctx))
             if (spotterFile == file) spotter?.let { return it }
             spotter?.release(); spotter = null
             return try {
@@ -75,15 +75,17 @@ class WakeWord(
     }
 
     @Volatile private var running = false
-    private var thread: Thread? = null
+    @Volatile private var thread: Thread? = null
     private var recorder: AudioRecord? = null
 
     val isRunning get() = running
+    val isStopping get()=thread?.isAlive==true && !running
 
     /** Starts listening. Returns false (with [lastError] set) if it can't. */
     @SuppressLint("MissingPermission")   // the service checks RECORD_AUDIO first
     fun start(): Boolean {
         if (running) return true
+        if(thread?.isAlive==true){lastError="The wake listener is still stopping";return false}
         val kws = spotter(ctx) ?: return false
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
@@ -108,12 +110,13 @@ class WakeWord(
     }
 
     private fun loop(kws: KeywordSpotter, rec: AudioRecord) {
-        var stream: OnlineStream? = kws.createStream("")
+        var stream: OnlineStream? = null
         val pcm = ShortArray(1600)           // 100 ms
         val samples = FloatArray(1600)
         var heardAnything = false
         var blocks = 0
         try {
+            stream=kws.createStream("")
             while (running) {
                 val n = rec.read(pcm, 0, pcm.size)
                 if (n <= 0) { if (n < 0) break else continue }
@@ -148,6 +151,9 @@ class WakeWord(
             lastError = "${e.javaClass.simpleName}: ${e.message}"
         } finally {
             stream?.release()
+            try {rec.stop()}catch(_:Exception){}
+            rec.release()
+            if(recorder===rec){recorder=null;running=false;thread=null}
         }
     }
 
@@ -155,8 +161,8 @@ class WakeWord(
         running = false
         try { recorder?.stop() } catch (_: Exception) { }
         if (Thread.currentThread() !== thread) thread?.join(500)
-        recorder?.release()
-        recorder = null
-        thread = null
+        // Keep ownership until a slow native decode finishes; don't release its model underneath it.
+        if(thread?.isAlive==true)return
+        recorder?.release();recorder=null;thread=null
     }
 }

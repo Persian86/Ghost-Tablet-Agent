@@ -1,9 +1,9 @@
 package com.adam.ghosttablet
 
-/** Interactive plans/cameras own central drags. Page navigation starts at an edge. */
+/** Interactive pages keep their drags; use the bottom indicators to change pages. */
 internal object HubSwipeRegion {
     fun page(interactive:Boolean,x:Float,width:Float,edge:Float):Boolean =
-        !interactive || (width>edge*2 && (x<=edge || x>=width-edge))
+        !interactive && width>edge*2 && x>edge && x<width-edge
     fun navigation(interactive:Boolean,y:Float,edge:Float,normal:Float):Boolean =
         y<=if(interactive)edge else normal
 }

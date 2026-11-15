@@ -90,6 +90,7 @@ class Capabilities(private val ctx: Context) {
         add("copy_to_phone", "Put text on this phone's clipboard so the user can paste it.",
             obj("text" to s("Text to copy")), listOf("text"))
         add("recent_notifications", "Read this phone's recent notifications (messages, missed calls…).", obj())
+        add("open_marquee", "Open the built-in Marquee movie and TV library on this tablet. Use marquee with target here to play a title.",obj())
         val d = Decls(a)
         skills.forEach { it.declare(d) }
         if (!forModel) add("open_camera_view", "Show a live security camera view from Ghost Server full screen " +
@@ -103,6 +104,7 @@ class Capabilities(private val ctx: Context) {
     /** Runs a capability. Never throws; returns a short result for the model. */
     fun run(name: String, args: JSONObject): String = try {
         when (name) {
+            "open_marquee" -> launch(Intent(ctx,HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("open_marquee",true),"Open Marquee")
             "marquee_player" -> MarqueeVoiceBridge.call(args)
             "open_camera_view" -> {
                 val path = args.optString("path")

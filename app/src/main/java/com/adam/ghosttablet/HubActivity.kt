@@ -113,6 +113,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var lastHeard: TextView
     private lateinit var lastSaid: TextView
+    private lateinit var fitFrame:FitFrame
     private lateinit var linkDot: TextView
     private lateinit var banner: TextView
     private lateinit var night: TextView
@@ -185,18 +186,20 @@ class HubActivity : AppCompatActivity() {
                 if(hubPages.hideNavigation())return
                 if(hubPages.marqueeBack())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
-                else if(!GhostHome.isDefault(this@HubActivity)) { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
+                else android.widget.Toast.makeText(this@HubActivity,"Use the page indicators to switch pages. Android Home still leaves Ghost.",android.widget.Toast.LENGTH_SHORT).show()
             }
         })
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        if(intent?.getBooleanExtra("open_marquee",false)==true)hubPages.openMarqueePage()
         if (intent?.action == Shortcuts.ACTION_TALK) ui.postDelayed({ toggleTalk() }, 500)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if(intent.getBooleanExtra("open_marquee",false))hubPages.openMarqueePage()
         if(GhostHome.isHomeIntent(intent)) {
             stopPhotos();stopGhostSaver()
             hubPages.launcherHome(LiveSession.current!=null)
@@ -285,7 +288,8 @@ class HubActivity : AppCompatActivity() {
                     val interactive=hubNavigation.page in setOf(HubNavigation.Page.ROOMS,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE)
                     val edge=dp(28).toFloat()
                     pullNavigation.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.navigation(interactive,ev.y,edge,dp(112).toFloat()))
-                    pageSwipe.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.page(interactive,ev.x,window.decorView.width.toFloat(),edge))
+                    val rail=hubPages.pageNavigationTouch(ev.rawX,ev.rawY)
+                    pageSwipe.down(ev.rawX,ev.rawY,allowed && !hubPages.mediaFullscreen && (rail || HubSwipeRegion.page(interactive,ev.x,window.decorView.width.toFloat(),edge)))
                 }
                 android.view.MotionEvent.ACTION_MOVE->{
                     val pull=pullNavigation.move(ev.rawX,ev.rawY,ev.pointerCount)
@@ -466,14 +470,22 @@ class HubActivity : AppCompatActivity() {
                 if(!dashboardRefreshing){ui.removeCallbacks(refresh);refresh.run()}
             },fullscreenChanged={full->
                 embeddedFullscreen=full
+                if(::fitFrame.isInitialized)fitFrame.scaleToCanvas=!full
                 applyAmbientEffects()
                 masthead.visibility=if(full)View.GONE else View.VISIBLE
                 if(full)main.setPadding(0,0,0,0) else main.setPadding(dp(16),dp(12),dp(16),dp(12))
             })
         hubPages.cameraLoading(openingCameras)
         main.addView(hubPages,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f))
-        val fit = FitFrame(this).apply { addView(main) }
+        val fit = FitFrame(this).apply {scaleToCanvas=!embeddedFullscreen;addView(main)}
+        fitFrame=fit
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) {_,insets->
+            val safe=insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures() or WindowInsetsCompat.Type.displayCutout())
+            root.setPadding(safe.left,safe.top,safe.right,safe.bottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(root)
         // the season's bats / snow / hearts drifting over the hub (never takes taps)
         hubParticles=SeasonParticles(this)
         applyAmbientEffects()

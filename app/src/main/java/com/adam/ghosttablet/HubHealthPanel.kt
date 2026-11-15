@@ -7,6 +7,8 @@ import android.widget.LinearLayout
 
 /** Reserves its own layout space; never overlays the floor plan, cameras or Ghost. */
 internal class HubHealthPanel(context:Context,private val retry:()->Unit,private val settings:()->Unit):LinearLayout(context) {
+    var playback=false
+        set(value){field=value;render()}
     private var connection=ConnectionHealth()
     private var savedHome=false
     private var homeVisible=true
@@ -38,6 +40,7 @@ internal class HubHealthPanel(context:Context,private val retry:()->Unit,private
     fun page(home:Boolean){homeVisible=home;render()}
     fun render() {
         removeCallbacks(tick)
+        if(playback){visibility=GONE;return}
         val now=android.os.SystemClock.elapsedRealtime()
         val problem=connection.phase!="online"
         val showHome=homeVisible && savedHome

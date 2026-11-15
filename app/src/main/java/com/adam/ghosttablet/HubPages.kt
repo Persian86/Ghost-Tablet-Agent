@@ -30,6 +30,8 @@ internal class HubPages(
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
     private val roomPrefs=context.getSharedPreferences("ghost_hub_rooms",Context.MODE_PRIVATE)
+    private var movieFullscreen=false
+    private val indicators=HubPageIndicators(context,{select(it)},{swipePage(it)})
     private val health=HubHealthPanel(context,retryConnection,settings)
     private val host=FrameLayout(context)
     private val dock=FrameLayout(context)
@@ -48,12 +50,26 @@ internal class HubPages(
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val floorPlan=HubFloorPlan(context,settings)
     private val liveCameras=HubLiveCameras(context,allCameras)
-    private val marquee=HubMarquee(context,openMarquee)
+    private val marquee=HubMarquee(context,openMarquee) {full->
+        movieFullscreen=full;indicators.visibility=if(full)View.GONE else View.VISIBLE
+        health.playback=full
+        requestLayout()
+    }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
     val mediaBusy:Boolean get()=navigation.page==HubNavigation.Page.MARQUEE && marquee.busy
+    fun openMarqueePage(){hideNavigation();interacted();marquee.openLibrary();navigation.openMarquee();renderPage()}
+    val mediaFullscreen:Boolean get()=movieFullscreen
+    fun pageNavigationTouch(x:Float,y:Float):Boolean {
+        if(indicators.visibility!=View.VISIBLE)return false
+        val rect=Rect();return indicators.getGlobalVisibleRect(rect) && rect.contains(x.toInt(),y.toInt())
+    }
     fun marqueeBack()=navigation.page==HubNavigation.Page.MARQUEE && marquee.back()
     val preparingMarquee:Boolean get()=marquee.preparing
     fun handleMarqueeVoice(request:MarqueeVoiceBridge.Request) {
-        if(navigation.page!=HubNavigation.Page.GHOST || !navigation.talking){request.fail("Stay on Ghost while requesting tablet playback.");return}
+        if(navigation.page !in setOf(HubNavigation.Page.GHOST,HubNavigation.Page.MARQUEE) || !navigation.talking){request.fail("Stay on Ghost while requesting tablet playback.");return}
+        if(request.args.optString("action")=="open"){
+            if(!request.valid()){request.fail("The request ended.");return}
+            openMarqueePage();request.finish(JSONObject().put("ok",true));return
+        }
         marquee.voiceRequest(request) {navigation.returnToMarquee()}
     }
     fun cancelMarqueeVoice(tokens:List<String>)=marquee.cancelVoice(tokens)
@@ -74,6 +90,7 @@ internal class HubPages(
         val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
         column.addView(health,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(6)})
         column.addView(host,LinearLayout.LayoutParams(-1,0,1f))
+        column.addView(indicators,LinearLayout.LayoutParams(-1,-2))
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
@@ -217,6 +234,7 @@ internal class HubPages(
     }
     private fun renderPage() {
         health.page(navigation.page==HubNavigation.Page.HOME)
+        indicators.show(navigation.page)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=View.GONE
@@ -276,6 +294,7 @@ internal class HubPages(
         action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
         ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
         renderPage()
+        if(wasTalking && !navigation.talking)marquee.voiceEnded()
     }
     fun roomPresence(present:Boolean?) {
         if(navigation.presence(present,mediaBusy)) {
