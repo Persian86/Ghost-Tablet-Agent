@@ -226,6 +226,7 @@ class HubActivity : AppCompatActivity() {
         super.onResume()
         AppState.inForeground = true
         orb.attentionEnabled=CompanionPrefs.attention(this)
+        applyAmbientEffects()
         Bus.listen(busListener)
         setVoice(if(LiveSession.current!=null) "listening" else "idle")
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
@@ -460,7 +461,7 @@ class HubActivity : AppCompatActivity() {
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
             },openMarquee={openMarquee()},fullscreenChanged={full->
                 embeddedFullscreen=full
-                if(::hubParticles.isInitialized)hubParticles.visibility=if(full)View.GONE else View.VISIBLE
+                applyAmbientEffects()
                 masthead.visibility=if(full)View.GONE else View.VISIBLE
                 if(full)main.setPadding(0,0,0,0) else main.setPadding(dp(16),dp(12),dp(16),dp(12))
             })
@@ -469,7 +470,8 @@ class HubActivity : AppCompatActivity() {
         val fit = FitFrame(this).apply { addView(main) }
         root.addView(fit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // the season's bats / snow / hearts drifting over the hub (never takes taps)
-        hubParticles=SeasonParticles(this).apply {visibility=if(embeddedFullscreen)View.GONE else View.VISIBLE}
+        hubParticles=SeasonParticles(this)
+        applyAmbientEffects()
         root.addView(hubParticles, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         ghostSaver=GhostScreensaver(this) { stopPhotos() }.apply { setActive(false) }
         root.addView(ghostSaver, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -890,6 +892,10 @@ class HubActivity : AppCompatActivity() {
                     else "Tap to talk"
         }
         if (s != "idle") { awakeUntil = System.currentTimeMillis() + 60_000; applyNight() }
+    }
+
+    private fun applyAmbientEffects() {
+        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
 
     private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {

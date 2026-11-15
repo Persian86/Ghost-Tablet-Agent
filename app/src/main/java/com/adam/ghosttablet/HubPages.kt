@@ -34,8 +34,8 @@ internal class HubPages(
     private val dock=FrameLayout(context)
     private val viewport=FrameLayout(context)
     private val response=HubResponseCard(context) {ghost.attendTo(0f,0f);requestLayout()}
-    private val conversationStage=LinearLayout(context)
-    private var wideResponse=false
+    private val conversationStage=ConversationStage(context,viewport,response)
+    private val captionBox=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL}
     private val ghostTitle=label("Ghost",24f)
     private val heard=label("",16f)
     private val said=label("Say “Ghost” or tap Talk to begin.",18f)
@@ -77,15 +77,21 @@ internal class HubPages(
             setPadding(dp(12),dp(8),dp(12),dp(8))
         }
         ghostTitle.gravity=Gravity.CENTER
+        ghostTitle.textSize=18f;ghostTitle.setTextColor(Ui.TEXT2);ghostTitle.setPadding(0,dp(4),0,dp(4))
         conversation.addView(ghostTitle,LinearLayout.LayoutParams(-1,-2))
-        conversationStage.orientation=LinearLayout.HORIZONTAL
-        conversationStage.addView(viewport,LinearLayout.LayoutParams(0,-1,1f))
-        conversationStage.addView(response,LinearLayout.LayoutParams(dp(310),-1).apply {leftMargin=dp(16)})
         conversation.addView(conversationStage,LinearLayout.LayoutParams(-1,0,1f))
         heard.apply { gravity=Gravity.CENTER;maxLines=2;setTextColor(Ui.DIM) }
         said.apply { gravity=Gravity.CENTER;maxLines=3 }
-        conversation.addView(heard,LinearLayout.LayoutParams(-1,-2))
-        conversation.addView(said,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        captionBox.setPadding(dp(14),dp(4),dp(14),dp(4))
+        captionBox.background=Ui.round(0x66191a2c,dp(18).toFloat())
+        captionBox.addView(heard,LinearLayout.LayoutParams(-1,-2))
+        captionBox.addView(said,LinearLayout.LayoutParams(-1,-2))
+        captionBox.isClickable=true;captionBox.isFocusable=true;captionBox.contentDescription="Read full current captions"
+        captionBox.setOnClickListener {
+            AlertDialog.Builder(context).setTitle("Current captions").setMessage(listOf(heard.text,said.text).filter {it.isNotBlank()}.joinToString("\n\n"))
+                .setPositiveButton("Close",null).show()
+        }
+        conversation.addView(captionBox,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(10);topMargin=dp(8)})
         decorate(action) { if(navigation.talking)endTalk() else talk() }
         val actions=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER}
         actions.addView(action,LinearLayout.LayoutParams(-2,dp(52)))
@@ -203,13 +209,12 @@ internal class HubPages(
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=View.GONE
-        heard.visibility=if(CompanionPrefs.captions(context))View.VISIBLE else View.GONE
-        said.visibility=if(CompanionPrefs.captions(context))View.VISIBLE else View.GONE
+        updateCaptions()
         if(!CompanionPrefs.cards(context))response.clear()
         val floorPlanPage=navigation.page==HubNavigation.Page.ROOMS
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
-        fullscreenChanged(floorPlanPage || cameraPage || mediaPage)
+        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || navigation.page==HubNavigation.Page.GHOST)
         floorPlan.setActive(floorPlanPage)
         liveCameras.setActive(cameraPage)
         marquee.setActive(mediaPage,navigation.talking && navigation.page==HubNavigation.Page.GHOST)
@@ -224,12 +229,7 @@ internal class HubPages(
         requestLayout()
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
-        super.onSizeChanged(w,h,oldw,oldh)
-        wideResponse=w>=dp(850) && w>h
-        conversationStage.orientation=if(wideResponse)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        viewport.layoutParams=if(wideResponse)LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,0,1f)
-        response.layoutParams=if(wideResponse)LinearLayout.LayoutParams(dp(310),-1).apply {leftMargin=dp(16)}
-            else LinearLayout.LayoutParams(-1,dp(170)).apply {topMargin=dp(8)}
+        super.onSizeChanged(w,h,oldw,oldh);updateCaptions()
     }
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
         super.onLayout(changed,left,top,right,bottom)
@@ -261,7 +261,7 @@ internal class HubPages(
             "connecting"->"Connecting to Ghost…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
             "speaking"->"Ghost is speaking";else->"Ghost"
         }
-        gestures.isEnabled=!navigation.talking;gestures.alpha=if(navigation.talking).5f else 1f
+        gestures.visibility=if(navigation.talking)View.GONE else View.VISIBLE
         action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
         ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
         renderPage()
@@ -272,16 +272,26 @@ internal class HubPages(
             interacted();renderPage()
         }
     }
+    private fun updateCaptions() {
+        val show=CompanionPrefs.captions(context)
+        heard.visibility=if(show && heard.text.isNotBlank())View.VISIBLE else View.GONE
+        said.visibility=if(show && said.text.isNotBlank())View.VISIBLE else View.GONE
+        captionBox.visibility=if(show && (heard.text.isNotBlank() || said.text.isNotBlank()))View.VISIBLE else View.GONE
+        val lines=ConversationLayout.captionLines((height/resources.displayMetrics.density).toInt(),resources.configuration.fontScale)
+        if(heard.maxLines!=1)heard.maxLines=1
+        if(said.maxLines!=lines)said.maxLines=lines
+        heard.ellipsize=android.text.TextUtils.TruncateAt.END;said.ellipsize=android.text.TextUtils.TruncateAt.END
+    }
     fun heard(text:String){
-        heard.text="You: $text";ghost.acknowledgeSpeech()
+        heard.text="You: $text";updateCaptions();ghost.acknowledgeSpeech()
         val topic=ResponseTopic.from(text)
         if(topic!=null && CompanionPrefs.cards(context) && navigation.page==HubNavigation.Page.GHOST){
-            response.focus(topic);ghost.attendTo(if(wideResponse).7f else 0f,if(wideResponse)0f else -.6f)
+            response.focus(topic);ghost.attendTo(if(conversationStage.sideBySide).7f else 0f,if(conversationStage.sideBySide)0f else -.6f)
         }else if(topic==null){response.clear();ghost.attendTo(0f,0f)}
     }
     fun linkChanged(up:Boolean){response.link(up)}
     fun timersChanged(){response.timersChanged()}
-    fun said(text:String){said.text=text}
+    fun said(text:String){said.text=text;updateCaptions()}
     fun updateDashboard(data:JSONObject){dashboardData=data;response.update(data);drawCalendar();drawRooms()}
     fun showLiveCameras(path:String){liveCameras.show(path)}
     fun cameraError(text:String){liveCameras.error(text)}
