@@ -431,6 +431,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         page.section("Companion", "Choose how much visual detail appears during a conversation.") {
+            toggle(R.drawable.ic_ghost_line, "Calmer Home", "Keep animated weather and seasonal outfits, with fewer decorations over the dashboard", isOn={CompanionPrefs.calmHome(ctx)}) {CompanionPrefs.set(ctx,"calm_home",it)}
             toggle(R.drawable.ic_ghost_line, "Visual response cards", "Weather, timers and agenda beside Ghost", isOn={CompanionPrefs.cards(ctx)}) {CompanionPrefs.set(ctx,"cards",it)}
             toggle(R.drawable.ic_ghost_line, "Attention turns", "Small turns towards response cards and final-turn acknowledgements", isOn={CompanionPrefs.attention(ctx)}) {CompanionPrefs.set(ctx,"attention",it)}
             toggle(R.drawable.ic_ghost_line, "Conversation captions", "Show what you and Ghost said; turn off for a larger, quieter character view", isOn={CompanionPrefs.captions(ctx)}) {CompanionPrefs.set(ctx,"captions",it)}

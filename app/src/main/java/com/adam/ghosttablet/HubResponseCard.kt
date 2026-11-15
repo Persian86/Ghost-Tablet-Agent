@@ -20,6 +20,9 @@ internal class HubResponseCard(context:Context,private val closed:()->Unit):Line
     private var connected=false
     private val title=text("",20f)
     private val content=LinearLayout(context).apply {orientation=VERTICAL}
+    private var compact=false
+    private val details=text("Details",14f,Ui.ACCENT_SOFT)
+    private val bodyScroll=ScrollView(context).apply {isFillViewport=false;addView(content)}
     private val tick=object:Runnable {
         override fun run(){if(isShown && topic==ResponseTopic.Topic.TIMERS){draw();postDelayed(this,1000)}}
     }
@@ -32,8 +35,25 @@ internal class HubResponseCard(context:Context,private val closed:()->Unit):Line
             gravity=Gravity.CENTER;minHeight=dp(48);minWidth=dp(60);isClickable=true;isFocusable=true
             contentDescription="Close response card";setOnClickListener {clear();closed()}
         })
+        details.apply {
+            gravity=Gravity.CENTER;minHeight=dp(48);minWidth=dp(60);isClickable=true;isFocusable=true;visibility=GONE
+            contentDescription="Read full response details";setOnClickListener {showDetails()}
+        }
+        header.addView(details,1)
         addView(header,LayoutParams(-1,-2))
-        addView(ScrollView(context).apply {isFillViewport=false;addView(content)},LayoutParams(-1,0,1f))
+        addView(bodyScroll,LayoutParams(-1,0,1f))
+    }
+    fun setCompact(value:Boolean) {
+        if(compact==value)return
+        compact=value;bodyScroll.visibility=if(value)GONE else VISIBLE;details.visibility=if(value)VISIBLE else GONE
+        setPadding(dp(14),dp(if(value)8 else 12),dp(14),dp(if(value)8 else 12))
+        title.maxLines=if(value)1 else 2;title.ellipsize=android.text.TextUtils.TruncateAt.END
+        gravity=if(value)Gravity.CENTER_VERTICAL else Gravity.TOP
+    }
+    private fun showDetails() {
+        val lines=(0 until content.childCount).mapNotNull {(content.getChildAt(it) as? TextView)?.text?.toString()}.filter {it.isNotBlank()}
+        android.app.AlertDialog.Builder(context).setTitle(title.text.toString()+" · snapshot")
+            .setMessage(lines.joinToString("\n\n")).setPositiveButton("Close",null).show()
     }
     fun focus(value:ResponseTopic.Topic) {topic=value;visibility=VISIBLE;draw();schedule()}
     fun clear(){topic=null;visibility=GONE;removeCallbacks(tick)}
