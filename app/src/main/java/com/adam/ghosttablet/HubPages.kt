@@ -24,7 +24,7 @@ internal class HubPages(
     private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
-    private val fullscreenChanged:(Boolean)->Unit={}
+    private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -41,6 +41,11 @@ internal class HubPages(
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val floorPlan=HubFloorPlan(context,settings)
     private val liveCameras=HubLiveCameras(context,allCameras)
+    private val marquee=HubMarquee(context,openMarquee)
+    val mediaBusy:Boolean get()=navigation.page==HubNavigation.Page.MARQUEE && marquee.busy
+    fun marqueeBack()=navigation.page==HubNavigation.Page.MARQUEE && marquee.back()
+    fun showMarquee(url:String)=marquee.show(url)
+    fun marqueeError(text:String)=marquee.error(text)
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val pages=linkedMapOf<HubNavigation.Page,View>()
     private val buttons=linkedMapOf<HubNavigation.Page,TextView>()
@@ -82,12 +87,17 @@ internal class HubPages(
         conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
         pages[HubNavigation.Page.GHOST]=conversation
         pages[HubNavigation.Page.CAMERAS]=liveCameras
+        pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.ROOMS]=floorPlan
         pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
-        val nav=LinearLayout(context).apply {
-            orientation=LinearLayout.HORIZONTAL;setPadding(dp(5),dp(5),dp(5),dp(5))
+        val nav=GridLayout(context).apply {
+            columnCount=7;setPadding(dp(5),dp(5),dp(5),dp(5))
             background=FrostedUi.glass(context,24)
+        }
+        nav.addOnLayoutChangeListener { _,left,_,right,_,_,_,_,_->
+            val count=if(right-left<dp(900))4 else 7
+            if(nav.columnCount!=count)nav.columnCount=count
         }
         HubNavigation.Page.values().forEach { page ->
             val button=label(page.title,14f)
@@ -96,13 +106,14 @@ internal class HubPages(
                 HubNavigation.Page.HOME->R.drawable.ic_house;HubNavigation.Page.GHOST->R.drawable.ic_ghost_line
                 HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
                 HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
+                HubNavigation.Page.MARQUEE->R.drawable.ic_play
             }
             navigationIcon(button,icon)
             buttons[page]=button
-            nav.addView(button,LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(2),0,dp(2),0) })
+            nav.addView(button,GridLayout.LayoutParams().apply {width=0;height=dp(88);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(2),dp(2),dp(2),dp(2))})
         }
         nav.addView(label("Settings",14f).also { decorate(it) { hideNavigation();interacted();settings() };navigationIcon(it,R.drawable.ic_settings) },
-            LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(2),0,dp(2),0) })
+            GridLayout.LayoutParams().apply {width=0;height=dp(88);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(2),dp(2),dp(2),dp(2))})
         addView(column,LayoutParams(-1,-1))
         // This is the same GhostFace from the status bar. Never detach it on page switches.
         addView(ghost,LayoutParams(1,1))
@@ -130,10 +141,10 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
-    fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false)}
+    fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false);marquee.setActive(false)}
     fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
     fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
-    fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds)){hideNavigation();renderPage()}}
+    fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds,mediaBusy)){hideNavigation();renderPage()}}
     fun swipePage(direction:Int) {
         if(direction==0 || navigationOpen)return
         navigation.swipe(direction);hideNavigation();interacted();renderPage()
@@ -175,9 +186,11 @@ internal class HubPages(
         bar.visibility=View.GONE
         val floorPlanPage=navigation.page==HubNavigation.Page.ROOMS
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
-        fullscreenChanged(floorPlanPage || cameraPage)
+        val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
+        fullscreenChanged(floorPlanPage || cameraPage || mediaPage)
         floorPlan.setActive(floorPlanPage)
         liveCameras.setActive(cameraPage)
+        marquee.setActive(mediaPage,navigation.talking && navigation.page==HubNavigation.Page.GHOST)
         ghost.visibility=View.VISIBLE
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
@@ -224,7 +237,7 @@ internal class HubPages(
         renderPage()
     }
     fun roomPresence(present:Boolean?) {
-        if(navigation.presence(present)) {
+        if(navigation.presence(present,mediaBusy)) {
             if(present==false) { heard.text="";said.text="Say “Ghost” to talk." }
             interacted();renderPage()
         }

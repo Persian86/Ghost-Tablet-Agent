@@ -2,33 +2,35 @@ package com.adam.ghosttablet
 
 /** Presentation only: navigation never starts/stops a microphone or a voice session. */
 internal class HubNavigation {
-    enum class Page(val title:String) { HOME("Home"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), CALENDAR("Calendar") }
+    enum class Page(val title:String) { HOME("Home"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), MARQUEE("Marquee"), CALENDAR("Calendar") }
     var page=Page.HOME;private set
     var talking=false;private set
     private var roomPresent:Boolean?=null
-    fun select(value:Page){page=value}
+    private var voiceReturn:Page?=null
+    fun select(value:Page){page=value;if(value!=Page.GHOST)voiceReturn=null}
     fun swipe(direction:Int) {
         if(direction==0)return
         val pages=Page.values();val offset=if(direction<0)1 else -1
         page=pages[(page.ordinal+offset+pages.size)%pages.size]
+        voiceReturn=null
     }
-    fun idle(elapsed:Long,timeoutSeconds:Int):Boolean {
-        if(talking || page==Page.HOME || timeoutSeconds<=0 || elapsed<timeoutSeconds*1000L)return false
+    fun idle(elapsed:Long,timeoutSeconds:Int,mediaPlaying:Boolean=false):Boolean {
+        if(talking || (page==Page.MARQUEE && mediaPlaying) || page==Page.HOME || timeoutSeconds<=0 || elapsed<timeoutSeconds*1000L)return false
         page=Page.HOME;return true
     }
     fun restore(value:String?){page=Page.values().firstOrNull{it.name==value} ?: Page.HOME}
-    fun presence(present:Boolean?):Boolean {
+    fun presence(present:Boolean?,mediaPlaying:Boolean=false):Boolean {
         if(present==null || present==roomPresent)return false
         roomPresent=present
-        if(talking)return false
+        if(talking || (page==Page.MARQUEE && mediaPlaying))return false
         page=if(present)Page.HOME else Page.GHOST
         return true
     }
     fun voice(state:String):Boolean {
         val active=state in ACTIVE
         val started=active && !talking
-        if(started)page=Page.GHOST
-        else if(!active && talking)page=if(roomPresent==false)Page.GHOST else Page.HOME
+        if(started){voiceReturn=if(page==Page.MARQUEE)Page.MARQUEE else null;page=Page.GHOST}
+        else if(!active && talking){page=voiceReturn ?: if(roomPresent==false)Page.GHOST else Page.HOME;voiceReturn=null}
         talking=active
         return started
     }

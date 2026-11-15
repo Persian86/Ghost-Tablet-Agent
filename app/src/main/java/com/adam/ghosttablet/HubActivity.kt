@@ -134,6 +134,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var ghostSaver: GhostScreensaver
     private lateinit var hubParticles: SeasonParticles
     private var embeddedFullscreen=false
+    private var openingMarquee=false
     private var person: String? = null            // who Visual ID last recognised here
     private var personUntil = 0L
     private var personAgenda = JSONArray()
@@ -182,6 +183,7 @@ class HubActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if(hubPages.hideNavigation())return
+                if(hubPages.marqueeBack())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
                 else { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
             }
@@ -270,7 +272,7 @@ class HubActivity : AppCompatActivity() {
                 (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE)
             when(ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN->{
-                    val interactive=hubNavigation.page==HubNavigation.Page.ROOMS || hubNavigation.page==HubNavigation.Page.CAMERAS
+                    val interactive=hubNavigation.page in setOf(HubNavigation.Page.ROOMS,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE)
                     val edge=dp(28).toFloat()
                     pullNavigation.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.navigation(interactive,ev.y,edge,dp(112).toFloat()))
                     pageSwipe.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.page(interactive,ev.x,window.decorView.width.toFloat(),edge))
@@ -449,7 +451,7 @@ class HubActivity : AppCompatActivity() {
                 stopPhotos();if(::night.isInitialized)applyNight()
             },homeGhost=homeGhostDock,utilities={showUtilities()},editWidgets={
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
-            },fullscreenChanged={full->
+            },openMarquee={openMarquee()},fullscreenChanged={full->
                 embeddedFullscreen=full
                 if(::hubParticles.isInitialized)hubParticles.visibility=if(full)View.GONE else View.VISIBLE
                 masthead.visibility=if(full)View.GONE else View.VISIBLE
@@ -554,7 +556,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun applyNight() {
         val dark = isNight() && System.currentTimeMillis() > awakeUntil && LiveSession.current == null &&
-                !(roomPresent==true && presence?.fresh==true) &&
+                !(roomPresent==true && presence?.fresh==true) && !(::hubPages.isInitialized && hubPages.mediaBusy) &&
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark) View.VISIBLE else View.GONE
@@ -836,6 +838,20 @@ class HubActivity : AppCompatActivity() {
                 openingCameras=false
                 if(::hubPages.isInitialized)hubPages.cameraLoading(false)
             }
+        }
+    }
+
+    private fun openMarquee() {
+        if(openingMarquee)return
+        openingMarquee=true
+        lifecycleScope.launch {
+            try {
+                val result=withContext(Dispatchers.IO){try {ServerApi(this@HubActivity).marqueeLaunch()} catch(_:Exception){null}}
+                if(hubNavigation.page!=HubNavigation.Page.MARQUEE || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
+                if(result==null)hubPages.marqueeError("Marquee couldn't connect. Check that Ghost Server is updated and online, then tap Retry.")
+                else if(!result.optBoolean("configured"))hubPages.marqueeError("Add Marquee's app address on Ghost Server, then tap Retry. Sign in to Marquee here with your usual account.")
+                else hubPages.showMarquee(result.optString("url"))
+            }finally {openingMarquee=false}
         }
     }
 
@@ -1183,6 +1199,7 @@ class HubActivity : AppCompatActivity() {
     private fun presencePagesActive()=HubPrefs.presence(this) && roomPresent!=null && presence?.fresh==true
 
     private fun maybeGhostSaver() {
+        if(::hubPages.isInitialized && hubPages.mediaBusy){stopGhostSaver();return}
         if(presencePagesActive()) { stopGhostSaver();return }
         if(ghostSaver.visibility==View.VISIBLE) return
         val allowed=GhostIdlePolicy.shouldStart(HubPrefs.ghostSaver(this),
@@ -1205,6 +1222,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun maybePhotos() {
+        if(::hubPages.isInitialized && hubPages.mediaBusy)return
         if (presencePagesActive() || HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
         val idle = android.os.SystemClock.elapsedRealtime() - lastActivity > photoAfterMin * 60_000L
         if (idle && !isNight() && LiveSession.current == null && banner.visibility != View.VISIBLE &&
@@ -1220,7 +1238,7 @@ class HubActivity : AppCompatActivity() {
             }
             if (photoIds.length() == 0) return@launch      // no photo folder set up: stay on the hub
             // A photo fetch may finish after a touch, conversation or mode change.
-            if(presencePagesActive() || HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
+            if((::hubPages.isInitialized && hubPages.mediaBusy) || presencePagesActive() || HubPrefs.ghostSaver(this@HubActivity) || !HubPrefs.photoFrame(this@HubActivity) ||
                 LiveSession.current!=null || isNight() ||
                 android.os.SystemClock.elapsedRealtime()-lastActivity<=photoAfterMin*60_000L) return@launch
             photoLayer.visibility = View.VISIBLE
