@@ -19,8 +19,9 @@ import android.widget.FrameLayout
 
 /** Native 3D at useful sizes; a matching sheet Ghost for compact/loading views. */
 class GhostFace(ctx: Context) : FrameLayout(ctx) {
+    var attentionEnabled=true
     private val attention=GhostAttention()
-    fun attendTo(x:Float,y:Float) {attention.focus(x,y,android.os.SystemClock.elapsedRealtime())}
+    fun attendTo(x:Float,y:Float) {attention.focus(x,y,android.os.SystemClock.elapsedRealtime());if(!paused)frameClock.schedule(0)}
     fun acknowledgeSpeech() {attention.acknowledge(android.os.SystemClock.elapsedRealtime())}
     var flightBank=0f
     var flightPitch=0f
@@ -85,14 +86,14 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
                 updatePreview(minOf(width,height)>=64*resources.displayMetrics.density)
             }
             val pose=attention.sample(appearanceNow,displayState)
-            val attentionAllowed=renderer?.performing!=true && kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)<.01f
+            val attentionAllowed=attentionEnabled && renderer?.performing!=true && kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)<.01f
             renderer?.appearance=cachedAppearance.copy(state=displayState,level=level,bank=flightBank,flightPitch=flightPitch+(if(attentionAllowed)pose.pitch else 0f),flightYaw=flightYaw+(if(attentionAllowed)pose.yaw else 0f),
                 mouthOpen=if(speech.enabled)speech.shape.opening else -1f,mouthWide=if(speech.enabled)speech.shape.width else 0f)
             surface?.requestFrame()
             val now=android.os.SystemClock.elapsedRealtime()
             if(now-powerCheckedAt>=5000){powerCheckedAt=now;powerSaving=power?.isPowerSaveMode==true}
             val active=displayState in setOf("speaking","listening","thinking","connecting","processing")
-            val moving=kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true || (!powerSaving && cachedAppearance.temperament!="quiet" && displayState !in setOf("sleeping","muted","asleep"))
+            val moving=(attentionEnabled && attention.active(appearanceNow)) || kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)>.01f || renderer?.performing==true || (!powerSaving && cachedAppearance.temperament!="quiet" && displayState !in setOf("sleeping","muted","asleep"))
             val compact=minOf(width,height)<64*resources.displayMetrics.density
             frameClock.schedule(if(compact)250L else AnimationBudget.delay(active,moving,
                 (displayState in setOf("sleeping","muted","asleep") || (cachedAppearance.temperament=="quiet" && !active)),powerSaving))

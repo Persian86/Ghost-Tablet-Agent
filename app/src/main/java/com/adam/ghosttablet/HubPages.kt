@@ -203,6 +203,9 @@ internal class HubPages(
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=View.GONE
+        heard.visibility=if(CompanionPrefs.captions(context))View.VISIBLE else View.GONE
+        said.visibility=if(CompanionPrefs.captions(context))View.VISIBLE else View.GONE
+        if(!CompanionPrefs.cards(context))response.clear()
         val floorPlanPage=navigation.page==HubNavigation.Page.ROOMS
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
@@ -272,7 +275,7 @@ internal class HubPages(
     fun heard(text:String){
         heard.text="You: $text";ghost.acknowledgeSpeech()
         val topic=ResponseTopic.from(text)
-        if(topic!=null && navigation.page==HubNavigation.Page.GHOST){
+        if(topic!=null && CompanionPrefs.cards(context) && navigation.page==HubNavigation.Page.GHOST){
             response.focus(topic);ghost.attendTo(if(wideResponse).7f else 0f,if(wideResponse)0f else -.6f)
         }else if(topic==null){response.clear();ghost.attendTo(0f,0f)}
     }

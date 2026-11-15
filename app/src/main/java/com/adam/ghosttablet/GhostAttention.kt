@@ -12,7 +12,6 @@ internal class GhostAttention {
     private var previous= -1L
     private var yaw=0f
     private var pitch=0f
-    private var listeningSince= -1L
     private var nodAt= -10000L
 
     fun focus(x:Float,y:Float,now:Long) {
@@ -21,14 +20,12 @@ internal class GhostAttention {
         until=now+7000
     }
     fun acknowledge(now:Long) {if(now-nodAt>=4000)nodAt=now}
+    fun active(now:Long)=now<until || now-nodAt in 0..1600
     fun sample(now:Long,state:String):Pose {
         val dt=if(previous<0)0f else ((now-previous).coerceIn(0,100)/1000f)
         previous=now
         val resting=state in setOf("sleeping","asleep","muted")
-        if(state=="listening") {
-            if(listeningSince<0)listeningSince=now
-            if(now-listeningSince>=1800 && now-nodAt>=8500)acknowledge(now)
-        }else listeningSince= -1
+        // The renderer already nods to microphone pauses; add only a final-turn acknowledgement.
         val attentive=!resting && now<until
         val nodProgress=(now-nodAt)/1300f
         val nod=if(!resting && nodProgress in 0f..1f)(sin(nodProgress*Math.PI)*sin(nodProgress*Math.PI)*2.4).toFloat() else 0f

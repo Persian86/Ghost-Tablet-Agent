@@ -21,7 +21,7 @@ class CompanionAttentionTest {
         repeat(100){val pose=attention.sample(1600+it*16L,"idle");assertTrue(pose.yaw in -5f..5f);assertTrue(pose.pitch in -2.5f..2.5f)}
     }
     @Test fun listeningNodsAreSmallAndReturnWithoutOscillation() {
-        val attention=GhostAttention();var maximum=0f
+        val attention=GhostAttention();attention.acknowledge(0);var maximum=0f
         for(t in 0L..6000L step 16){maximum=maxOf(maximum,attention.sample(t,"listening").pitch)}
         assertTrue(maximum in .5f..2.4f)
         assertEquals(0f,attention.sample(6016,"idle").pitch,.01f)

@@ -225,6 +225,7 @@ class HubActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AppState.inForeground = true
+        orb.attentionEnabled=CompanionPrefs.attention(this)
         Bus.listen(busListener)
         setVoice(if(LiveSession.current!=null) "listening" else "idle")
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
