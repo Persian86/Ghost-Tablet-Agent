@@ -50,6 +50,12 @@ internal class HubPages(
     private val marquee=HubMarquee(context,openMarquee)
     val mediaBusy:Boolean get()=navigation.page==HubNavigation.Page.MARQUEE && marquee.busy
     fun marqueeBack()=navigation.page==HubNavigation.Page.MARQUEE && marquee.back()
+    val preparingMarquee:Boolean get()=marquee.preparing
+    fun handleMarqueeVoice(request:MarqueeVoiceBridge.Request) {
+        if(navigation.page!=HubNavigation.Page.GHOST || !navigation.talking){request.fail("Stay on Ghost while requesting tablet playback.");return}
+        marquee.voiceRequest(request) {navigation.returnToMarquee()}
+    }
+    fun cancelMarqueeVoice(tokens:List<String>)=marquee.cancelVoice(tokens)
     fun showMarquee(url:String)=marquee.show(url)
     fun marqueeError(text:String)=marquee.error(text)
     private val calendarRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }

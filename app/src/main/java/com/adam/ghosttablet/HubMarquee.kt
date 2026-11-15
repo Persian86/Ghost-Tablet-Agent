@@ -21,6 +21,8 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
     private var active=false
     private var address=""
     private var retained=false
+    var preparing=false;private set
+    private var voiceEpoch=0
     private var generation=0
     private var playing=false
     private var failed=false
@@ -53,7 +55,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
     init {setBackgroundColor(Color.BLACK);addView(status,LayoutParams(-2,-2,Gravity.CENTER))}
     fun setActive(value:Boolean,preserveForVoice:Boolean=false) {
         if(value==active){
-            if(!value && !preserveForVoice && retained){retained=false;web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
+            if(!value && !preserveForVoice && (retained || preparing)){preparing=false;voiceEpoch++;retained=false;web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
             return
         }
         active=value;generation++;ui.removeCallbacks(monitor);ui.removeCallbacks(timeout);removeCallbacks(open)
@@ -61,22 +63,22 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
             web?.onResume()
             if(retained && web!=null){
                 retained=false;web?.visibility=View.VISIBLE
-                web?.evaluateJavascript("(()=>{const a=window.__ghostPausedMedia||[];delete window.__ghostPausedMedia;a.forEach(v=>{if(v.isConnected&&v.paused&&!v.ended)v.play().catch(()=>{});});})()",null)
+                web?.evaluateJavascript("(()=>{if(window.GhostMarquee){window.GhostMarquee.release();return;}const a=window.__ghostPausedMedia||[];delete window.__ghostPausedMedia;a.forEach(v=>{if(v.isConnected&&v.paused&&!v.ended)v.play().catch(()=>{});});})()",null)
             }else {loading();post(open)}
             ui.post(monitor)
         }else {
             hideFullscreen();playing=false;keepScreenOn=false
             if(preserveForVoice && address.isNotEmpty() && web!=null){
                 retained=true
-                web?.evaluateJavascript("(()=>{window.__ghostPausedMedia=Array.from(document.querySelectorAll('video,audio')).filter(v=>!v.paused&&!v.ended);window.__ghostPausedMedia.forEach(v=>v.pause());})()",null)
+                web?.evaluateJavascript("(()=>{if(window.GhostMarquee){window.GhostMarquee.hold();return;}window.__ghostPausedMedia=Array.from(document.querySelectorAll('video,audio')).filter(v=>!v.paused&&!v.ended);window.__ghostPausedMedia.forEach(v=>v.pause());})()",null)
                 web?.onPause()
-            }else {retained=false;web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
+            }else {preparing=false;voiceEpoch++;retained=false;web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
         }
     }
     fun loading(){failed=false;message.text="Opening Marquee…";retry.visibility=View.GONE;status.visibility=View.VISIBLE;status.bringToFront()}
-    fun error(text:String){if(active){ui.removeCallbacks(timeout);failed=true;message.text=text;retry.visibility=View.VISIBLE;status.visibility=View.VISIBLE;status.bringToFront()}}
+    fun error(text:String){if(active || preparing){ui.removeCallbacks(timeout);failed=true;message.text=text;retry.visibility=View.VISIBLE;status.visibility=View.VISIBLE;status.bringToFront()}}
     fun show(url:String) {
-        if(!active)return
+        if(!active && !preparing)return
         if(!MarqueeLink.valid(url))return error("Set a valid Marquee app address on Ghost Server, then tap Retry.")
         address=url
         val view=web ?: WebView(context).also {v->
@@ -88,7 +90,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
             v.webViewClient=object:WebViewClient() {
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=
                     request.isForMainFrame && !MarqueeLink.sameOrigin(address,request.url.toString())
-                override fun onPageCommitVisible(view:WebView,url:String){if(active && !failed && MarqueeLink.sameOrigin(address,url)){
+                override fun onPageCommitVisible(view:WebView,url:String){if((active || preparing) && !failed && MarqueeLink.sameOrigin(address,url)){
                     ui.removeCallbacks(timeout);status.visibility=View.GONE
                     if(clearHistoryOnCommit){view.clearHistory();clearHistoryOnCommit=false}
                 }}
@@ -108,6 +110,50 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
         }
         loading();clearHistoryOnCommit=true;view.visibility=View.VISIBLE;view.onResume();view.loadUrl(url)
         ui.removeCallbacks(timeout);ui.postDelayed(timeout,30_000)
+    }
+    fun cancelVoice(tokens:List<String>) {
+        if(web!=null && MarqueeLink.sameOrigin(address,web?.url ?: ""))
+            web?.evaluateJavascript("window.GhostMarquee?.cancel("+org.json.JSONArray(tokens).toString()+")",null)
+    }
+    fun voiceRequest(request:MarqueeVoiceBridge.Request,onConfirmed:()->Boolean) {
+        val action=request.args.optString("action")
+        if(action !in setOf("prepare","confirm")){request.fail("Unknown player request.");return}
+        if(preparing){request.fail("Another player request is still being prepared.");return}
+        preparing=true;val epoch=++voiceEpoch
+        val deadline=android.os.SystemClock.elapsedRealtime()+if(action=="prepare")9500L else 3000L
+        if(action=="prepare") {
+            retained=true;web?.onResume()
+            if(web==null || !MarqueeLink.sameOrigin(address,web?.url ?: ""))this.request()
+        }
+        fun poll() {
+            if(epoch!=voiceEpoch || !request.valid()) {
+                preparing=false;cancelVoice(listOf(request.token));request.fail("This voice request has ended.");return
+            }
+            if(android.os.SystemClock.elapsedRealtime()>deadline || failed) {
+                preparing=false;cancelVoice(listOf(request.token));request.fail("Marquee is not ready. Open its page and sign in, or update Marquee.");return
+            }
+            val view=web
+            if(view==null || !MarqueeLink.sameOrigin(address,view.url ?: "")){ui.postDelayed({poll()},150);return}
+            val script=if(action=="prepare") "JSON.stringify(window.GhostMarquee?.hold()||null)" else
+                "JSON.stringify(window.GhostMarquee?.result("+org.json.JSONObject.quote(request.args.optString("request_id"))+")||null)"
+            view.evaluateJavascript(script) {raw->
+                if(epoch!=voiceEpoch || !request.valid()){preparing=false;cancelVoice(listOf(request.token));request.fail("This voice request has ended.");return@evaluateJavascript}
+                val obj=try {val decoded=org.json.JSONTokener(raw).nextValue();if(decoded is String)org.json.JSONObject(decoded) else null}catch(_:Exception){null}
+                if(action=="prepare" && obj?.optInt("version")==1 && obj.optBoolean("ready")) {
+                    preparing=false;retained=true
+                    request.finish(org.json.JSONObject().put("ok",true).put("client_id",obj.optString("clientId")).put("connection_id",obj.optString("connectionId")))
+                }else if(action=="confirm" && obj!=null){
+                    preparing=false
+                    if(obj.optString("status")=="queued") {
+                        view.evaluateJavascript("window.GhostMarquee?.commit("+org.json.JSONObject.quote(request.args.optString("request_id"))+")") {committed->
+                            if(request.valid() && committed=="true" && onConfirmed())request.finish(org.json.JSONObject().put("ok",true))
+                            else {cancelVoice(listOf(request.token));request.fail("This voice request has ended.")}
+                        }
+                    }else {cancelVoice(listOf(request.token));request.fail("Marquee didn't queue that request on this tablet.")}
+                }else ui.postDelayed({poll()},150)
+            }
+        }
+        poll()
     }
     private fun hideFullscreen(){
         fullView?.let {removeView(it)};fullView=null

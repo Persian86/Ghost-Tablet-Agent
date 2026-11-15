@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MarqueeNavigationTest {
+    @Test fun confirmedPlaybackReturnsToMarqueeOnlyWhenConversationEnds() {
+        val n=HubNavigation();n.voice("connecting");assertTrue(n.returnToMarquee())
+        n.voice("speaking");assertEquals(HubNavigation.Page.GHOST,n.page)
+        n.voice("idle");assertEquals(HubNavigation.Page.MARQUEE,n.page)
+    }
+    @Test fun manualNavigationOverridesAPlaybackReturnAndCannotBeReclaimed() {
+        val n=HubNavigation();n.voice("connecting");assertTrue(n.returnToMarquee())
+        n.select(HubNavigation.Page.ROOMS);assertFalse(n.returnToMarquee())
+        n.voice("idle");assertEquals(HubNavigation.Page.HOME,n.page)
+        assertFalse(n.returnToMarquee())
+    }
     @Test fun mediaIsPartOfTheSwipeCycleAndSavedPage() {
         val n=HubNavigation();n.select(HubNavigation.Page.CAMERAS);n.swipe(-1)
         assertEquals(HubNavigation.Page.MARQUEE,n.page)

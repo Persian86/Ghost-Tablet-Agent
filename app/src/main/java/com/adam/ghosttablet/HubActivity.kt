@@ -225,6 +225,7 @@ class HubActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AppState.inForeground = true
+        MarqueeVoiceBridge.attach({hubPages.handleMarqueeVoice(it)},{hubPages.cancelMarqueeVoice(it)})
         orb.attentionEnabled=CompanionPrefs.attention(this)
         applyAmbientEffects()
         Bus.listen(busListener)
@@ -247,6 +248,7 @@ class HubActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        MarqueeVoiceBridge.detach()
         AppState.inForeground = false
         pullNavigation.end();pageSwipe.end()
         if(::hubPages.isInitialized){hubPages.hideNavigation();hubPages.pauseEmbeddedPages()}
@@ -856,7 +858,7 @@ class HubActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val result=withContext(Dispatchers.IO){try {ServerApi(this@HubActivity).marqueeLaunch()} catch(_:Exception){null}}
-                if(hubNavigation.page!=HubNavigation.Page.MARQUEE || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
+                if((hubNavigation.page!=HubNavigation.Page.MARQUEE && !hubPages.preparingMarquee) || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
                 if(result==null)hubPages.marqueeError("Marquee couldn't connect. Check that Ghost Server is updated and online, then tap Retry.")
                 else if(!result.optBoolean("configured"))hubPages.marqueeError("Add Marquee's app address on Ghost Server, then tap Retry. Sign in to Marquee here with your usual account.")
                 else hubPages.showMarquee(result.optString("url"))

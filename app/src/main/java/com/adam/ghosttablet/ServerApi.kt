@@ -161,8 +161,8 @@ class ServerApi(private val ctx: Context) {
     fun session(quick: Boolean = false): JSONObject =
         exec(auth(Request.Builder().url("$base/api/v1/session")).get().build(), if (quick) QUICK else HTTP)
 
-    fun callTool(name: String, args: JSONObject): String = try {
-        val body = JSONObject().put("name", name).put("args", args).toString().toRequestBody(json)
+    fun callTool(name: String, args: JSONObject, requestId: String = ""): String = try {
+        val body = JSONObject().put("name", name).put("args", args).put("request_id", requestId).toString().toRequestBody(json)
         exec(auth(Request.Builder().url("$base/api/v1/tools/call")).post(body).build(), SLOW).optString("result", "Done.")
     } catch (e: Exception) {
         "Couldn't reach Ghost Server for $name (${e.message})."

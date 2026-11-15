@@ -18,6 +18,8 @@ internal class VoiceToolGate {
         calls[id]=State.FINISHED;return true
     }
     @Synchronized fun respond(id:String)=!stopped && calls[id]==State.FINISHED
+    @Synchronized fun running(id:String)=!stopped && calls[id]==State.RUNNING
+    @Synchronized fun pendingIds()=calls.filterValues {it==State.QUEUED || it==State.RUNNING}.keys.toList()
     @Synchronized fun pending()=!stopped && calls.values.any {it==State.QUEUED || it==State.RUNNING}
     @Synchronized fun cancel(ids:List<String>) {
         // Keep cancellations which arrive just before the corresponding queued callback too.
