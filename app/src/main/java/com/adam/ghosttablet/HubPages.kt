@@ -34,7 +34,9 @@ internal class HubPages(
     private val dock=FrameLayout(context)
     private val viewport=FrameLayout(context)
     private val response=HubResponseCard(context) {ghost.attendTo(0f,0f);requestLayout()}
-    private val conversationStage=ConversationStage(context,viewport,response)
+    private val conversationStage=ConversationStage(context,viewport,response) {side->
+        if(navigation.page==HubNavigation.Page.GHOST && response.topic!=null)ghost.attendTo(if(side).7f else 0f,if(side)0f else -.6f)
+    }
     private val captionBox=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL}
     private val ghostTitle=label("Ghost",24f)
     private val heard=label("",16f)

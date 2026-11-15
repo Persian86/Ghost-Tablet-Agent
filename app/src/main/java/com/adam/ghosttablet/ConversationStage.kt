@@ -5,8 +5,9 @@ import android.view.View
 import android.view.ViewGroup
 
 /** Measures the single avatar viewport and its optional card without recreating either. */
-internal class ConversationStage(context:Context,private val viewport:View,private val card:HubResponseCard):ViewGroup(context) {
+internal class ConversationStage(context:Context,private val viewport:View,private val card:HubResponseCard,private val attentionChanged:(Boolean)->Unit={}):ViewGroup(context) {
     private var plan=ConversationLayout.Plan(false,0,0,0,false)
+    private var lastPlacement=0
     val sideBySide:Boolean get()=plan.side
     init {addView(viewport);addView(card)}
     override fun onMeasure(widthSpec:Int,heightSpec:Int) {
@@ -30,6 +31,8 @@ internal class ConversationStage(context:Context,private val viewport:View,priva
             val y=if(plan.side)0 else viewport.measuredHeight+gap
             card.layout(x,y,x+card.measuredWidth,y+card.measuredHeight)
         }
+        val placement=if(card.visibility!=GONE)if(plan.side)2 else 1 else 0
+        if(placement!=lastPlacement){lastPlacement=placement;if(placement!=0)attentionChanged(plan.side)}
     }
     override fun generateDefaultLayoutParams()=LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.MATCH_PARENT)
 }
