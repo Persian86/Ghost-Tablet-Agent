@@ -51,8 +51,12 @@ internal class HubHealthPanel(context:Context,private val retry:()->Unit,private
         actionText.setTextColor(if(receipt?.phase=="confirmed")Ui.OK else Ui.TEXT)
         actionText.contentDescription=actionText.text
         visibility=if(problem || showHome || receipt!=null)VISIBLE else GONE
-        if(visibility==VISIBLE && isAttachedToWindow)postDelayed(tick,1000)
+        if(visibility==VISIBLE && isAttachedToWindow && windowVisibility==VISIBLE)postDelayed(tick,1000)
     }
     override fun onAttachedToWindow(){super.onAttachedToWindow();render()}
+    override fun onWindowVisibilityChanged(value:Int){
+        super.onWindowVisibilityChanged(value)
+        if(value==VISIBLE && isAttachedToWindow)post(tick) else removeCallbacks(tick)
+    }
     override fun onDetachedFromWindow(){removeCallbacks(tick);super.onDetachedFromWindow()}
 }
