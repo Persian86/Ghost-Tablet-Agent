@@ -5,10 +5,12 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -22,10 +24,11 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
     private var currentLink=""
     private var scheduled=false
     private val ui=Handler(Looper.getMainLooper())
+    private val recovery=CameraRecovery()
     private val message=Ui.text(context,"Opening all cameras live…",18f,Ui.TEXT).apply {gravity=Gravity.CENTER}
     private val retry=Ui.text(context,"Retry",17f,Ui.ACCENT_SOFT).apply {
         gravity=Gravity.CENTER;minHeight=Ui.dp(context,52);isClickable=true;isFocusable=true
-        setOnClickListener {reload()}
+        setOnClickListener {recovery.begin(SystemClock.elapsedRealtime());reload()}
     }
     private val status=LinearLayout(context).apply {
         orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(Ui.dp(context,24),Ui.dp(context,20),Ui.dp(context,24),Ui.dp(context,20))
@@ -38,20 +41,34 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
     private val expire=Runnable {
         if(active){stopStream();error("Live view paused after ten minutes. Tap Retry to reopen.")}
     }
+    private val retryFetch=Runnable {if(active && recovery.remaining(SystemClock.elapsedRealtime())>0)reload()}
+    private val loadTimeout=Runnable {if(active && !pageFailed)connectionError("The camera view did not open in time.")}
     init {setBackgroundColor(Color.BLACK);addView(status,LayoutParams(-2,-2,Gravity.CENTER))}
     fun setActive(value:Boolean) {
         if(active==value)return
         active=value
-        if(value)reload() else {removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);stopStream()}
+        if(value){recovery.begin(SystemClock.elapsedRealtime());reload()}
+        else {removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()}
     }
     fun reload() {
         if(!active || scheduled)return
+        ui.removeCallbacks(retryFetch)
         loading();scheduled=true
         // Defer until the parent has assigned its HubPages instance and attached.
         post(fetch)
     }
     fun loading() {if(active){pageFailed=false;message.text="Opening all cameras live…";retry.visibility=View.GONE;status.visibility=View.VISIBLE;status.bringToFront()}}
-    fun error(text:String) {if(active){pageFailed=true;message.text=text;retry.visibility=View.VISIBLE;status.visibility=View.VISIBLE;status.bringToFront()}}
+    fun error(text:String) {if(active){ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);pageFailed=true;message.text=text;retry.visibility=View.VISIBLE;status.visibility=View.VISIBLE;status.bringToFront()}}
+    private fun connectionError(text:String) {
+        if(!active || pageFailed)return
+        stopStream()
+        val delay=recovery.next(SystemClock.elapsedRealtime())
+        error(if(delay==null)"$text Tap Retry to try again." else "$text Reconnecting in ${delay/1000}s…")
+        if(delay!=null){retry.visibility=View.GONE;ui.postDelayed(retryFetch,delay)}
+    }
+    private fun documentVisible(url:String) {
+        if(active && !pageFailed && url==currentLink){ui.removeCallbacks(loadTimeout);status.visibility=View.GONE}
+    }
     fun show(path:String) {
         if(!active)return
         val base=ServerApi(context).base
@@ -65,9 +82,18 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=!HubCameraLink.sameOrigin(ServerApi(context).base,request.url.toString())
                 // MJPEG images never finish downloading. Dismiss the shell loader
                 // once the document is visible instead of waiting for every feed.
-                override fun onPageCommitVisible(view:WebView,url:String){if(active && !pageFailed && url==currentLink)status.visibility=View.GONE}
-                override fun onPageFinished(view:WebView,url:String){if(active && !pageFailed && url==currentLink)status.visibility=View.GONE}
-                override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){if(request.isForMainFrame)this@HubLiveCameras.error("Could not load the live camera view. Tap Retry.")}
+                override fun onPageCommitVisible(view:WebView,url:String)=documentVisible(url)
+                override fun onPageFinished(view:WebView,url:String)=documentVisible(url)
+                override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError){
+                    if(!request.isForMainFrame || request.url.toString()!=currentLink)return
+                    if(error.errorCode in listOf(ERROR_HOST_LOOKUP,ERROR_CONNECT,ERROR_TIMEOUT,ERROR_IO))connectionError("The camera connection was interrupted.")
+                    else this@HubLiveCameras.error("Could not load the live camera view. Tap Retry.")
+                }
+                override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,response:WebResourceResponse){
+                    if(!request.isForMainFrame || request.url.toString()!=currentLink)return
+                    if(CameraRecovery.retryHttp(response.statusCode))connectionError("Ghost Server is temporarily unavailable.")
+                    else this@HubLiveCameras.error("Ghost Server declined this camera link. Open Cameras again.")
+                }
                 override fun onReceivedSslError(view:WebView,handler:android.webkit.SslErrorHandler,error:android.net.http.SslError) {
                     val certificate=if(Build.VERSION.SDK_INT>=29)error.certificate.x509Certificate else null
                     if(certificate!=null && Tls.on() && Tls.sha256(certificate)==Tls.pin && HubCameraLink.sameOrigin(ServerApi(context).base,error.url))handler.proceed()
@@ -76,12 +102,15 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
             }
             web=v;addView(v,0,LayoutParams(-1,-1))
         }
+        val remaining=recovery.remaining(SystemClock.elapsedRealtime())
+        if(remaining<=0)return error("Live view paused after ten minutes. Tap Retry to reopen.")
         loading();currentLink=url;view.onResume();view.loadUrl(url)
-        ui.removeCallbacks(expire);ui.postDelayed(expire,10*60_000L)
+        ui.removeCallbacks(loadTimeout);ui.postDelayed(loadTimeout,30_000L.coerceAtMost(remaining))
+        ui.removeCallbacks(expire);ui.postDelayed(expire,remaining)
     }
     private fun stopStream(){currentLink="";web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
     override fun onDetachedFromWindow() {
-        removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);stopStream()
+        removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()
         web?.let {removeView(it);it.destroy()};web=null;active=false
         super.onDetachedFromWindow()
     }
