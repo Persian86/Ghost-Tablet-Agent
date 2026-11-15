@@ -595,9 +595,14 @@ class HubActivity : AppCompatActivity() {
                 try {
                     val d=withContext(Dispatchers.IO) {try {ServerApi(this@HubActivity).dashboard()}catch(_:Exception){null}}
                     if(d!=null) {
-                        hubPages.savedHome(false)
-                        HubPrefs.saveDashboard(this@HubActivity,d.toString())
-                        try {render(d)}catch(_:Exception) {newsStatus.text="Home couldn't finish updating. Tap to retry."}
+                        try {
+                            render(d)
+                            HubPrefs.saveDashboard(this@HubActivity,d.toString())
+                            hubPages.savedHome(false)
+                        }catch(_:Exception) {
+                            hubPages.savedHome(true)
+                            newsStatus.text="Home couldn't finish updating. Tap to retry."
+                        }
                         val panels=d.optJSONObject("panel_status")
                         if(panels!=null && listOf("weather","headlines").any {panels.optString(it) in setOf("loading","refreshing")})delay=10_000L
                     }else {
