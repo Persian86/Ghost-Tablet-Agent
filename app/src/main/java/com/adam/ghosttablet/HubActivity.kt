@@ -892,6 +892,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {
+        if(::hubPages.isInitialized)hubPages.linkChanged(up)
         linkDot.text = if (up) "● Home" else "○ Offline"
         linkDot.setTextColor(if (up) Ui.OK else Ui.DIM)
     }
@@ -917,7 +918,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text) }
             is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
             is Bus.Event.Quiet -> refreshQuiet()
-            is Bus.Event.Timers -> drawTimers()
+            is Bus.Event.Timers -> {drawTimers();hubPages.timersChanged()}
             is Bus.Event.TimerRing -> showRing(e.timer, e.text)
             is Bus.Event.TimerStopped -> if (House.ringing == null) hideRing()
             is Bus.Event.Lists -> drawLists()

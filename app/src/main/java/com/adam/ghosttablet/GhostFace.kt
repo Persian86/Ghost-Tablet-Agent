@@ -19,6 +19,9 @@ import android.widget.FrameLayout
 
 /** Native 3D at useful sizes; a matching sheet Ghost for compact/loading views. */
 class GhostFace(ctx: Context) : FrameLayout(ctx) {
+    private val attention=GhostAttention()
+    fun attendTo(x:Float,y:Float) {attention.focus(x,y,android.os.SystemClock.elapsedRealtime())}
+    fun acknowledgeSpeech() {attention.acknowledge(android.os.SystemClock.elapsedRealtime())}
     var flightBank=0f
     var flightPitch=0f
     var flightYaw=0f
@@ -81,7 +84,9 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
                 appearanceAt=appearanceNow;appearanceRevision=GhostStyle.revision;appearanceDressUp=dressUp
                 updatePreview(minOf(width,height)>=64*resources.displayMetrics.density)
             }
-            renderer?.appearance=cachedAppearance.copy(state=displayState,level=level,bank=flightBank,flightPitch=flightPitch,flightYaw=flightYaw,
+            val pose=attention.sample(appearanceNow,displayState)
+            val attentionAllowed=renderer?.performing!=true && kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)<.01f
+            renderer?.appearance=cachedAppearance.copy(state=displayState,level=level,bank=flightBank,flightPitch=flightPitch+(if(attentionAllowed)pose.pitch else 0f),flightYaw=flightYaw+(if(attentionAllowed)pose.yaw else 0f),
                 mouthOpen=if(speech.enabled)speech.shape.opening else -1f,mouthWide=if(speech.enabled)speech.shape.width else 0f)
             surface?.requestFrame()
             val now=android.os.SystemClock.elapsedRealtime()
