@@ -33,6 +33,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application
@@ -49,7 +53,7 @@
         <activity android:name=".EnrolActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
 
-        <!-- The always-on hub screen. Can also be chosen as the tablet's home app (kiosk). -->
+        <!-- The always-on hub screen. Can be chosen as the tablet's Home app; this does not enable kiosk restrictions. -->
         <activity
             android:name=".HubActivity"
             android:exported="true"

@@ -185,7 +185,7 @@ class HubActivity : AppCompatActivity() {
                 if(hubPages.hideNavigation())return
                 if(hubPages.marqueeBack())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
-                else { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
+                else if(!GhostHome.isDefault(this@HubActivity)) { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
             }
         })
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
@@ -196,6 +196,12 @@ class HubActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        if(GhostHome.isHomeIntent(intent)) {
+            stopPhotos();stopGhostSaver()
+            hubPages.launcherHome(LiveSession.current!=null)
+            awakeUntil=System.currentTimeMillis()+60_000;applyNight()
+        }
         if (intent.action == Shortcuts.ACTION_TALK && LiveSession.current == null) toggleTalk()
         if(intent.getBooleanExtra("ghost_mode",false) && LiveSession.current!=null) {
             awakeUntil=System.currentTimeMillis()+60_000;stopPhotos()

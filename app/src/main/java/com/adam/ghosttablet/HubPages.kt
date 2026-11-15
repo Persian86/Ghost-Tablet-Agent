@@ -144,6 +144,9 @@ internal class HubPages(
         extra.addView(label("Music & timers",16f).also {decorate(it){hideNavigation();interacted();utilities()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
         extra.addView(label("Edit Home widgets",16f).also {decorate(it){hideNavigation();interacted();editWidgets()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
         panel.addView(extra)
+        panel.addView(label("Apps & tablet controls",16f).also {decorate(it){
+            hideNavigation();interacted();(context as? android.app.Activity)?.let {activity->GhostHome.controls(activity)}
+        }},LinearLayout.LayoutParams(-1,dp(56)))
         drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
         addView(drawer,LayoutParams(-1,-1))
         updateCameras(emptyList(),null)
@@ -151,6 +154,7 @@ internal class HubPages(
     }
 
     fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false);marquee.setActive(false)}
+    fun launcherHome(hasSession:Boolean) {navigation.home(hasSession);hideNavigation();interacted();renderPage()}
     fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
     fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
     fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds,mediaBusy)){hideNavigation();renderPage()}}
