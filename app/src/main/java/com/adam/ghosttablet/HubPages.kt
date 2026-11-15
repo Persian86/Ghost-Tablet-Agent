@@ -33,6 +33,9 @@ internal class HubPages(
     private val host=FrameLayout(context)
     private val dock=FrameLayout(context)
     private val viewport=FrameLayout(context)
+    private val response=HubResponseCard(context) {ghost.attendTo(0f,0f);requestLayout()}
+    private val conversationStage=LinearLayout(context)
+    private var wideResponse=false
     private val ghostTitle=label("Ghost",24f)
     private val heard=label("",16f)
     private val said=label("Say “Ghost” or tap Talk to begin.",18f)
@@ -75,7 +78,10 @@ internal class HubPages(
         }
         ghostTitle.gravity=Gravity.CENTER
         conversation.addView(ghostTitle,LinearLayout.LayoutParams(-1,-2))
-        conversation.addView(viewport,LinearLayout.LayoutParams(-1,0,1f))
+        conversationStage.orientation=LinearLayout.HORIZONTAL
+        conversationStage.addView(viewport,LinearLayout.LayoutParams(0,-1,1f))
+        conversationStage.addView(response,LinearLayout.LayoutParams(dp(310),-1).apply {leftMargin=dp(16)})
+        conversation.addView(conversationStage,LinearLayout.LayoutParams(-1,0,1f))
         heard.apply { gravity=Gravity.CENTER;maxLines=2;setTextColor(Ui.DIM) }
         said.apply { gravity=Gravity.CENTER;maxLines=3 }
         conversation.addView(heard,LinearLayout.LayoutParams(-1,-2))
@@ -197,6 +203,9 @@ internal class HubPages(
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=View.GONE
+        heard.visibility=if(CompanionPrefs.captions(context))View.VISIBLE else View.GONE
+        said.visibility=if(CompanionPrefs.captions(context))View.VISIBLE else View.GONE
+        if(!CompanionPrefs.cards(context))response.clear()
         val floorPlanPage=navigation.page==HubNavigation.Page.ROOMS
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
@@ -213,6 +222,14 @@ internal class HubPages(
             view.contentDescription=page.title+if(view.isSelected)", selected" else ", open page"
         }
         requestLayout()
+    }
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        wideResponse=w>=dp(850) && w>h
+        conversationStage.orientation=if(wideResponse)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        viewport.layoutParams=if(wideResponse)LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,0,1f)
+        response.layoutParams=if(wideResponse)LinearLayout.LayoutParams(dp(310),-1).apply {leftMargin=dp(16)}
+            else LinearLayout.LayoutParams(-1,dp(170)).apply {topMargin=dp(8)}
     }
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
         super.onLayout(changed,left,top,right,bottom)
@@ -237,7 +254,7 @@ internal class HubPages(
     fun voice(state:String) {
         val wasTalking=navigation.talking
         val started=navigation.voice(state)
-        if(started) { hideNavigation();heard.text="";said.text="" }
+        if(started) { hideNavigation();heard.text="";said.text="";response.clear() }
         if(wasTalking && !navigation.talking && navigation.page==HubNavigation.Page.GHOST) { heard.text="";said.text="Say “Ghost” to talk." }
         if(started || (wasTalking && !navigation.talking))interacted()
         ghostTitle.text=when(state) {
@@ -255,9 +272,17 @@ internal class HubPages(
             interacted();renderPage()
         }
     }
-    fun heard(text:String){heard.text="You: $text"}
+    fun heard(text:String){
+        heard.text="You: $text";ghost.acknowledgeSpeech()
+        val topic=ResponseTopic.from(text)
+        if(topic!=null && CompanionPrefs.cards(context) && navigation.page==HubNavigation.Page.GHOST){
+            response.focus(topic);ghost.attendTo(if(wideResponse).7f else 0f,if(wideResponse)0f else -.6f)
+        }else if(topic==null){response.clear();ghost.attendTo(0f,0f)}
+    }
+    fun linkChanged(up:Boolean){response.link(up)}
+    fun timersChanged(){response.timersChanged()}
     fun said(text:String){said.text=text}
-    fun updateDashboard(data:JSONObject){dashboardData=data;drawCalendar();drawRooms()}
+    fun updateDashboard(data:JSONObject){dashboardData=data;response.update(data);drawCalendar();drawRooms()}
     fun showLiveCameras(path:String){liveCameras.show(path)}
     fun cameraError(text:String){liveCameras.error(text)}
     fun cameraLoading(loading:Boolean) {
