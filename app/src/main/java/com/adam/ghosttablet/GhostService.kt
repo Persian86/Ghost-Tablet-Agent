@@ -88,6 +88,7 @@ class GhostService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_RECONNECT -> if(reconnectGate.allow(android.os.SystemClock.elapsedRealtime()))startLink()
             ACTION_TALK -> startVoice(idleMs = 90_000L)
             ACTION_STOP_TALK -> LiveSession.current?.stop()
             ACTION_BRIEFING -> morningBriefing()
@@ -345,6 +346,13 @@ class GhostService : Service() {
     }
 
     // ── live link ────────────────────────────────────────────────────────────
+    private val reconnectGate=ConnectionRetry()
+    @Volatile internal var connectionHealth=ConnectionHealth()
+        private set
+    private fun publishConnection(phase:String,retryAfter:Long=0L) {
+        connectionHealth=ConnectionHealth(phase,if(retryAfter>0)android.os.SystemClock.elapsedRealtime()+retryAfter else 0L)
+        Bus.post(Bus.Event.Link(phase=="online",phase,connectionHealth.retryAt))
+    }
     @Volatile var linkUp = false
         private set
 
@@ -377,7 +385,7 @@ class GhostService : Service() {
                 webSocket.send(JSONObject().put("type", "hello").put("capabilities", capsArr)
                     .put("info", JSONObject().put("app", "Ghost Android Agent")).toString())
                 linkUp = true
-                Bus.post(Bus.Event.Link(true))
+                publishConnection("online")
                 if (LiveSession.current == null) safeForeground()
                 scope.launch { backHome() }
                 scope.launch(Dispatchers.IO) {
@@ -386,21 +394,24 @@ class GhostService : Service() {
             },
             message={socket,text ->handle(socket,JSONObject(text))},
             disconnected={
-                if(linkUp)Bus.post(Bus.Event.Link(false))
                 linkUp=false
+                if(connectionHealth.phase !in setOf("approval","signin"))publishConnection("connecting")
                 if(!stopping && LiveSession.current==null)safeForeground()
             },
             closed={code ->
+                if(code==4403)publishConnection("approval")
                 if(code==4403)Bus.post(Bus.Event.Status("Waiting for approval — approve this tablet on the Ghost Server admin page (Security)."))
                 if(code==4401){
+                    publishConnection("signin")
                     Bus.post(Bus.Event.Status("Ghost Server removed this tablet — pair it again in Settings."))
                     Prefs.forget(this@GhostService);stopSelf()
                 }
                 code!=4401 && !stopping
             },
             retrying={ms ->
-                Bus.post(Bus.Event.Status("Ghost Server unavailable — retrying in ${(ms+999)/1000}s. Check Wi-Fi or your Ghost Server."))
-            })
+                if(connectionHealth.phase!="approval")publishConnection("retrying",ms)
+            },
+            connecting={if(connectionHealth.phase!="approval")publishConnection("connecting")})
         connection?.restart()
     }
 
@@ -465,7 +476,7 @@ class GhostService : Service() {
             val had = Offline.available(this)
             Offline.saveFromSession(this, api.session())
             if (!had && Offline.available(this)) Bus.post(Bus.Event.Log("◐ away mode ready — Ghost will keep working when you leave home"))
-            Bus.post(Bus.Event.Link(linkUp))       // redraw the home / away label
+            Bus.post(Bus.Event.Link(linkUp,connectionHealth.phase,connectionHealth.retryAt))
         } catch (_: Exception) { }
     }
 
@@ -535,6 +546,8 @@ class GhostService : Service() {
     companion object {
         private const val CH_LINK = "ghost_link"
         private const val NOTIF_ID = 7
+        const val ACTION_RECONNECT = "com.adam.ghosttablet.RECONNECT"
+        fun reconnect(ctx:Context) {ContextCompat.startForegroundService(ctx,Intent(ctx,GhostService::class.java).setAction(ACTION_RECONNECT))}
         const val ACTION_TALK = "com.adam.ghosttablet.TALK"
         const val ACTION_STOP_TALK = "com.adam.ghosttablet.STOP_TALK"
         const val ACTION_SYNC_WAKE = "com.adam.ghosttablet.SYNC_WAKE"

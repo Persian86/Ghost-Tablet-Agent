@@ -9,6 +9,25 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ServerConnectionTest {
+    @Test fun handshakeAuthenticationFailuresUseApprovalAndRevocationPolicy()=runTest {
+        for ((http,expected) in listOf(401 to 4401,403 to 4403)) {
+            val attempts=mutableListOf<Attempt>();val codes=mutableListOf<Int>();val delays=mutableListOf<Long>()
+            val c=ServerConnection(backgroundScope,{l->Socket().also{attempts+=Attempt(l,it)}},{},{_,_->},{},{codes+=it;it!=4401},retrying={delays+=it},random={.5})
+            c.restart();runCurrent();val attempt=attempts.last()
+            val response=Response.Builder().request(attempt.socket.request()).protocol(Protocol.HTTP_1_1).code(http).message("Denied").build()
+            attempt.listener.onFailure(attempt.socket,RuntimeException("handshake"),response);runCurrent()
+            assertEquals(listOf(expected),codes)
+            assertEquals(if(http==403)listOf(30000L) else emptyList<Long>(),delays)
+            c.stop()
+        }
+    }
+    @Test fun connectingNotificationsBelongOnlyToTheCurrentAttempt()=runTest {
+        val attempts=mutableListOf<Attempt>();var connecting=0
+        val c=ServerConnection(backgroundScope,{l->Socket().also{attempts+=Attempt(l,it)}},{},{_,_->},{},{true},connecting={connecting++},random={.5})
+        c.restart();runCurrent();val old=attempts.last();c.restart();runCurrent()
+        assertEquals(2,connecting);old.fail();runCurrent();assertEquals(2,connecting)
+        c.stop();advanceTimeBy(60000);runCurrent();assertEquals(2,connecting)
+    }
     private class Socket:WebSocket {
         var cancelled=false
         override fun request()=Request.Builder().url("https://ghost.local").build()

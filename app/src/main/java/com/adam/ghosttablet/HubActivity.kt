@@ -188,7 +188,7 @@ class HubActivity : AppCompatActivity() {
                 else if(!GhostHome.isDefault(this@HubActivity)) { isEnabled=false;onBackPressedDispatcher.onBackPressed();isEnabled=true }
             }
         })
-        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
         if (intent?.action == Shortcuts.ACTION_TALK) ui.postDelayed({ toggleTalk() }, 500)
@@ -218,7 +218,7 @@ class HubActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         build()
-        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
         loadCameras()
     }
 
@@ -461,7 +461,10 @@ class HubActivity : AppCompatActivity() {
                 stopPhotos();if(::night.isInitialized)applyNight()
             },homeGhost=homeGhostDock,utilities={showUtilities()},editWidgets={
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
-            },openMarquee={openMarquee()},fullscreenChanged={full->
+            },openMarquee={openMarquee()},retryConnection={
+                if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
+                if(!dashboardRefreshing){ui.removeCallbacks(refresh);refresh.run()}
+            },fullscreenChanged={full->
                 embeddedFullscreen=full
                 applyAmbientEffects()
                 masthead.visibility=if(full)View.GONE else View.VISIBLE
@@ -592,11 +595,13 @@ class HubActivity : AppCompatActivity() {
                 try {
                     val d=withContext(Dispatchers.IO) {try {ServerApi(this@HubActivity).dashboard()}catch(_:Exception){null}}
                     if(d!=null) {
+                        hubPages.savedHome(false)
                         HubPrefs.saveDashboard(this@HubActivity,d.toString())
                         try {render(d)}catch(_:Exception) {newsStatus.text="Home couldn't finish updating. Tap to retry."}
                         val panels=d.optJSONObject("panel_status")
                         if(panels!=null && listOf("weather","headlines").any {panels.optString(it) in setOf("loading","refreshing")})delay=10_000L
                     }else {
+                        hubPages.savedHome(true)
                         newsStatus.text="Couldn't refresh Home. Tap to retry."
                         if(news.tag==null)renderNews(JSONArray(),"unavailable")
                         delay=15_000L
@@ -901,7 +906,11 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {
-        if(::hubPages.isInitialized)hubPages.linkChanged(up)
+        if(::hubPages.isInitialized){
+            hubPages.linkChanged(up)
+            hubPages.connectionHealth(GhostService.instance?.connectionHealth ?: ConnectionHealth(if(up)"online" else "connecting"))
+            hubPages.actionFeedback()
+        }
         linkDot.text = if (up) "● Home" else "○ Offline"
         linkDot.setTextColor(if (up) Ui.OK else Ui.DIM)
     }
@@ -919,7 +928,8 @@ class HubActivity : AppCompatActivity() {
 
     private fun onBus(e: Bus.Event) {
         when (e) {
-            is Bus.Event.Link -> refreshLink(e.up)
+            is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
+            is Bus.Event.Action -> hubPages.actionFeedback()
             is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
             is Bus.Event.Level -> orb.level = e.value
@@ -1190,7 +1200,7 @@ class HubActivity : AppCompatActivity() {
             greetLbl.text = (greet.ifBlank { "Hi ${who.substringBefore(' ')}" }) +
                     if (mine > 0) "  ·  $mine note${if (mine == 1) "" else "s"} for you" else ""
             greetLbl.visibility = View.VISIBLE
-            if (changed) { drawNotes(); HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } } }
+            if (changed) { drawNotes(); HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } } }
             if (greet.isNotBlank() && HubPrefs.sayHello(this) && LiveSession.current == null && !isNight())
                 speak(greet + if (mine > 0) ". You've got $mine note${if (mine == 1) "" else "s"}." else ".")
         }
@@ -1200,7 +1210,7 @@ class HubActivity : AppCompatActivity() {
         person = null; personAgenda = JSONArray()
         greetLbl.visibility = View.GONE
         drawNotes()
-        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
     }
 
     private fun speak(text: String) {

@@ -15,6 +15,7 @@ internal class ServerConnection(
     private val disconnected:()->Unit,
     private val closed:(Int)->Boolean,
     private val retrying:(Long)->Unit={},
+    private val connecting:()->Unit={},
     private val now:()->Long={System.nanoTime()/1_000_000},
     private val random:()->Double={Math.random()},
     private val wait:suspend(Long)->Unit={delay(it)}
@@ -62,11 +63,12 @@ internal class ServerConnection(
                     if(current(owner,done))done.complete(code)
                 }}
                 override fun onFailure(ws:WebSocket,t:Throwable,response:Response?){synchronized(this@ServerConnection){
-                    if(current(owner,done))done.complete(-1)
+                    if(current(owner,done))done.complete(when(response?.code){401->4401;403->4403;else->-1})
                 }}
             }
             val code=try{
                 currentCoroutineContext().ensureActive()
+                synchronized(this){if(owner!=generation)return;connecting()}
                 mine=connect(listener)
                 synchronized(this){
                     if(owner==generation && active===done)socket=mine else mine?.cancel()

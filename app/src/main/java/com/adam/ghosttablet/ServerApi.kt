@@ -161,11 +161,15 @@ class ServerApi(private val ctx: Context) {
     fun session(quick: Boolean = false): JSONObject =
         exec(auth(Request.Builder().url("$base/api/v1/session")).get().build(), if (quick) QUICK else HTTP)
 
-    fun callTool(name: String, args: JSONObject, requestId: String = ""): String = try {
+    fun callTool(name: String, args: JSONObject, requestId: String = "", feedback: (JSONObject?) -> Unit = {}): String = try {
         val body = JSONObject().put("name", name).put("args", args).put("request_id", requestId).toString().toRequestBody(json)
-        exec(auth(Request.Builder().url("$base/api/v1/tools/call")).post(body).build(), SLOW).optString("result", "Done.")
+        // A tool POST may already have changed a device when its response is lost.
+        val once=SLOW.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
+        val response=exec(auth(Request.Builder().url("$base/api/v1/tools/call")).post(body).build(), once)
+        feedback(response.optJSONObject("feedback"))
+        response.optString("result", "The server returned no result. The outcome is unconfirmed.")
     } catch (e: Exception) {
-        "Couldn't reach Ghost Server for $name (${e.message})."
+        "Ghost Server didn't confirm the outcome for $name. The request may have run; don't retry automatically. Check the device or its status first."
     }
 
     fun chat(text: String): JSONObject {
