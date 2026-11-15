@@ -50,6 +50,33 @@ class GhostPlaybackTest {
         assertEquals(1,out.releases); assertEquals(0,out.accepted)
         assertFalse(GhostSpeech.snapshot.enabled)
     }
+    @Test fun bufferedAudioCountsAsSpeakingBeforeThePlaybackHeadMoves() {
+        val out=Output();val player=GhostSpeechPlayback(out)
+        player.write(ByteArray(1920)){true}
+        assertFalse(player.sample().active)
+        assertTrue(player.hasPendingAudio())
+        out.head=480;assertTrue(player.hasPendingAudio())
+        out.head=960;assertFalse(player.hasPendingAudio())
+        player.close()
+    }
+    @Test fun interruptAndCloseClearPendingAudioImmediately() {
+        val out=Output();val player=GhostSpeechPlayback(out)
+        player.write(ByteArray(1920)){true};assertTrue(player.hasPendingAudio())
+        player.interrupt();assertFalse(player.hasPendingAudio())
+        player.write(ByteArray(960)){true};assertTrue(player.hasPendingAudio())
+        player.close();assertFalse(player.hasPendingAudio())
+    }
+    @Test fun failedWritesReportAnErrorInsteadOfInventingQueuedSamples() {
+        var failure=0
+        val out=object:SpeechAudioOutput {
+            override val playbackHead=0
+            override fun write(pcm:ByteArray,offset:Int,count:Int)= -6
+            override fun pause(){};override fun flush(){};override fun play(){};override fun stop(){};override fun release(){}
+        }
+        val player=GhostSpeechPlayback(out){failure=it}
+        player.write(ByteArray(960)){true}
+        assertEquals(-6,failure);assertFalse(player.hasPendingAudio());player.close()
+    }
 }
 
 
