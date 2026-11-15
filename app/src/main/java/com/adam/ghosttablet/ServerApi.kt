@@ -105,6 +105,7 @@ class ServerApi(private val ctx: Context) {
 
     /** Ghost Hub: everything for the always-on screen (weather, calendar, home tiles, headlines). */
     fun dashboard(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/dashboard?partial=true")).get().build())
+    fun marqueeLaunch():JSONObject = exec(auth(Request.Builder().url("$base/api/v1/marquee/launch")).get().build())
 
     /** A tap on a home tile. Returns {ok, tile} or {ok:false, error}. */
     fun homeSwitch(entityId: String, action: String = "toggle"): JSONObject {
