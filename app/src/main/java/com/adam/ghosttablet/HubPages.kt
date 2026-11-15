@@ -25,11 +25,12 @@ internal class HubPages(
     private val camera:(String)->Unit, private val allCameras:()->Unit, private val refreshCameras:()->Unit,
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
-    private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={}
+    private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
     private val roomPrefs=context.getSharedPreferences("ghost_hub_rooms",Context.MODE_PRIVATE)
+    private val health=HubHealthPanel(context,retryConnection,settings)
     private val host=FrameLayout(context)
     private val dock=FrameLayout(context)
     private val viewport=FrameLayout(context)
@@ -71,6 +72,7 @@ internal class HubPages(
 
     init {
         val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
+        column.addView(health,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(6)})
         column.addView(host,LinearLayout.LayoutParams(-1,0,1f))
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
@@ -214,6 +216,7 @@ internal class HubPages(
         if(page==HubNavigation.Page.CAMERAS) {refreshCameras();if(alreadyCameras)liveCameras.reload()}
     }
     private fun renderPage() {
+        health.page(navigation.page==HubNavigation.Page.HOME)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
         bar.visibility=View.GONE
@@ -298,6 +301,9 @@ internal class HubPages(
         }else if(topic==null){response.clear();ghost.attendTo(0f,0f)}
     }
     fun linkChanged(up:Boolean){response.link(up)}
+    fun connectionHealth(value:ConnectionHealth){health.connection(value)}
+    fun savedHome(value:Boolean){health.home(value)}
+    fun actionFeedback(){health.render()}
     fun timersChanged(){response.timersChanged()}
     fun said(text:String){said.text=text;updateCaptions()}
     fun updateDashboard(data:JSONObject){dashboardData=data;response.update(data);drawCalendar();drawRooms()}

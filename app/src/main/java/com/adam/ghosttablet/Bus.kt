@@ -7,7 +7,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Tiny event bus from the service / voice session to whatever screen is open. Always delivers on the main thread. */
 object Bus {
     sealed class Event {
-        data class Link(val up: Boolean) : Event()
+        data class Link(val up: Boolean, val phase:String=if(up)"online" else "retrying", val retryAt:Long=0L) : Event()
+        data class Action(val changed:Boolean=true) : Event()
         data class Voice(val state: String) : Event()
         data class Wake(val listening: Boolean) : Event()
         data class Camera(val on: Boolean, val front: Boolean) : Event()   // Ghost asked to look / stop looking        // "Hey Ghost" listening or not          // idle | connecting | listening | thinking | speaking

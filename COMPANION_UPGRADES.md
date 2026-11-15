@@ -23,7 +23,19 @@ Stage 1 does not claim direct pupil targeting: its attention cue uses the existi
 body/head turn controls. Physical tablet motion, layout and conversation checks
 are still needed after installing the APK.
 
-## Following stages
+## Current software status
+
+Sections 1–4 have been delivered, with physical-device verification still required.
+Section 2 brought the calmer tablet layout; section 3 improved tablet turn-taking;
+section 4 added the exact-player Marquee handoff. Character acknowledgements were
+also carried to phone and desktop; the full tablet card interface is not claimed
+as ported to every screen.
+
+Section 5 adds visible tablet connection recovery and transient voice-action
+receipts, plus honest Home Assistant/device results on the server. See
+[connection and action feedback](docs/connection-and-action-feedback.md).
+
+## Remaining stage descriptions
 
 2. Carry validated character/context behavior to phone and desktop; calm the
    ambient, conversation and activity layouts while keeping the frosted design.
@@ -38,4 +50,4 @@ are still needed after installing the APK.
    plus adaptive idle rendering. Test local capabilities before claiming offline
    availability; battery charge limits remain under Android/Samsung control.
 
-These following stages are planned, not completed by Stage 1.
+Sections 6–7 remain planned. Presence routing and firmware remain on hold.

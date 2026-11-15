@@ -302,6 +302,7 @@ class MainActivity : AppCompatActivity() {
         if (!::orb.isInitialized) return
         when (e) {
             is Bus.Event.Link -> refreshLink(e.up)
+            is Bus.Event.Action -> {} // Hub shows transient receipts without adding them to chat history.
             is Bus.Event.Voice -> setVoiceState(e.state)
             is Bus.Event.Camera -> setCamera(e.on, e.front)
             is Bus.Event.Announce -> {}

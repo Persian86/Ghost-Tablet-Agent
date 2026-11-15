@@ -335,6 +335,7 @@ class LiveSession(
             val cancelled=(0 until ids.length()).map {ids.optString(it)}
             toolGate.cancel(cancelled)
             MarqueeVoiceBridge.cancel(cancelled.map {mediaToken(it)})
+            if(CompanionActions.state.cancel(cancelled.map {mediaToken(it)},android.os.SystemClock.elapsedRealtime()))Bus.post(Bus.Event.Action())
         }
         m.optJSONObject("serverContent")?.let { sc ->
             val interrupted=sc.optBoolean("interrupted")
@@ -386,14 +387,28 @@ class LiveSession(
                 hangUpAfterSpeaking(id,audioGeneration)
                 return
             }
+            val tracked=!away && (name=="device_action" || (name=="home_assistant" && args.optString("action") !in setOf("status","list")))
+            val token=mediaToken(id)
+            val label=if(name=="home_assistant")"Home action" else "Device action"
+            var receipt:JSONObject?=null
+            val stillActive=synchronized(this) {
+                if(ended || current!==this || !toolGate.running(id))false
+                else {if(tracked){CompanionActions.state.begin(token,label,android.os.SystemClock.elapsedRealtime());Bus.post(Bus.Event.Action())};true}
+            }
+            if(!stillActive)continue
             val result = try {when {
                 name in ownTools -> caps.run(name, args)
                 away && name == Offline.REMEMBER_TOOL -> Offline.remember(ctx, args.optString("fact"), args.optString("section"))
                 away -> "That needs the home server, which this phone can't reach right now."
-                else -> api.callTool(name, args, mediaToken(id))
+                else -> api.callTool(name, args, token) {receipt=it}
             }}catch(_:kotlinx.coroutines.CancellationException){return}
             catch(_:Exception){"That action couldn't finish. Check the device or server connection before trying again."}
             if(ended || current!==this || !toolGate.finish(id))continue
+            if(tracked){
+                CompanionActions.state.finish(token,receipt?.optString("phase") ?: "unconfirmed",label,
+                    receipt?.optString("detail") ?: "No confirmation was received. The action may have run; check before trying again.",android.os.SystemClock.elapsedRealtime())
+                Bus.postIf(Bus.Event.Action()){!ended && current===this}
+            }
             Bus.post(Bus.Event.Log("⚙ $name → ${result.take(140)}"))
             responses.put(JSONObject().put("id", fc.optString("id")).put("name", name)
                 .put("response", JSONObject().put("result", result)))
@@ -598,7 +613,9 @@ class LiveSession(
         if (ended) return
         ended = true
         setupAttempt.stop()
-        MarqueeVoiceBridge.cancel(toolGate.pendingIds().map {mediaToken(it)})
+        val pendingActions=toolGate.pendingIds().map {mediaToken(it)}
+        MarqueeVoiceBridge.cancel(pendingActions)
+        if(CompanionActions.state.cancel(pendingActions,android.os.SystemClock.elapsedRealtime()))Bus.post(Bus.Event.Action())
         toolGate.stop()
         turnFlow.stop()
         if(speakerProbeDelegate.isInitialized())try {speakerProbe.close()}catch(_:Exception){}

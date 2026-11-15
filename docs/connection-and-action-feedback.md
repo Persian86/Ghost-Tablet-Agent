@@ -1,0 +1,13 @@
+# Section 5: connection recovery and action feedback
+
+The hub shows a compact strip when the server is connecting, retrying, waiting for household approval or requiring pairing. A healthy connection hides the strip. Saved Home information is labelled on Home until a dashboard refresh succeeds. The strip has its own space above the page, so it does not cover the floor plan or camera controls.
+
+Retry reconnects the server link and refreshes Home information. It does not restart voice, repeat the last device command, grant approval or bypass TLS. Manual socket retries are limited to once every five seconds; automatic reconnects retain their existing bounded backoff and socket ownership checks. HTTP 401/403 handshake failures use the same pairing/approval policy as WebSocket close codes 4401/4403.
+
+During voice, Home Assistant writes and remote device actions show one temporary receipt: waiting, reported state confirmed, request acknowledged, outcome uncertain, blocked or failed. These have different meanings. Home Assistant state confirmation means its reported state matches the requested supported properties. A device acknowledgement or accepted scene/script is not proof of physical completion. Unsupported properties, old server versions, missing acknowledgements and uncertain delivery never turn into a success badge.
+
+End and tool cancellation turn an incomplete receipt into an uncertain result. Late replies cannot change it or replace a newer action. Completed receipts clear after 45 seconds and can be dismissed sooner. The receipt holds no raw arguments, tool text or credentials and is never saved to disk or appended to chat history. Typed conversations benefit from the server's corrected result wording, but this new visual receipt is currently for voice requests in the tablet hub.
+
+Tool HTTP requests disable transport retries and redirects; reconnecting never replays them. The model receives explicit instructions to check status rather than repeat an uncertain write. The connection Retry button is separate from action Dismiss and never resends an action. Existing household approval and spoken security confirmation remain in place.
+
+Update Ghost Server first, then install this APK. Older servers still work but their action results display as unconfirmed. Local checks cover the actual hub/voice compilation, connection ownership/authentication behavior, receipt expiry/cancellation and server read-back/error handling. CI builds the full app and runs the complete suites. Wi-Fi interruption, tablet layout/accessibility, approval screens and physical device state need an on-device check.
