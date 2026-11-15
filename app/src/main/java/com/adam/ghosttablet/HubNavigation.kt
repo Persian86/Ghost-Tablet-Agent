@@ -7,6 +7,10 @@ internal class HubNavigation {
     var talking=false;private set
     private var roomPresent:Boolean?=null
     private var voiceReturn:Page?=null
+    fun returnToMarquee():Boolean {
+        if(!talking || page!=Page.GHOST)return false
+        voiceReturn=Page.MARQUEE;return true
+    }
     fun select(value:Page){page=value;if(value!=Page.GHOST)voiceReturn=null}
     fun home(hasSession:Boolean) {voiceReturn=null;page=if(hasSession)Page.GHOST else Page.HOME}
     fun swipe(direction:Int) {

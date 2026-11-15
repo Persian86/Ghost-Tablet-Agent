@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceTurnFlowTest {
+    @Test fun onlyPendingCallsAreCancelledAtEndSoCompletedPlaybackCanStart() {
+        val gate=VoiceToolGate();gate.register("completed");gate.claim("completed");gate.finish("completed")
+        gate.register("pending");gate.claim("pending");gate.register("queued")
+        assertTrue(gate.running("pending"));assertFalse(gate.running("completed"))
+        assertEquals(setOf("pending","queued"),gate.pendingIds().toSet())
+        gate.cancel(listOf("pending"));assertFalse(gate.running("pending"))
+        gate.stop();assertTrue(gate.pendingIds().isEmpty())
+    }
     @Test fun completionWaitsForTheSpeakerToDrain() {
         val flow=VoiceTurnFlow();flow.ready();assertEquals("listening",flow.next(false))
         assertEquals("speaking",flow.next(true));flow.completed()

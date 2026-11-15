@@ -95,12 +95,15 @@ class Capabilities(private val ctx: Context) {
         if (!forModel) add("open_camera_view", "Show a live security camera view from Ghost Server full screen " +
                 "(the server sends a /cam/… link; used by the show_camera tool).",
             obj("path" to s("Server path /cam/<token>"), "title" to s("Title")), listOf("path"))
+        if (!forModel) add("marquee_player", "Prepare or confirm this tablet's signed-in Marquee player for an active voice request.",
+            obj("action" to s("prepare | confirm | cancel"), "voice_call_id" to s("Owning voice request"), "request_id" to s("Marquee receipt")), listOf("action", "voice_call_id"))
         return a
     }
 
     /** Runs a capability. Never throws; returns a short result for the model. */
     fun run(name: String, args: JSONObject): String = try {
         when (name) {
+            "marquee_player" -> MarqueeVoiceBridge.call(args)
             "open_camera_view" -> {
                 val path = args.optString("path")
                 if (!path.startsWith("/cam/")) "failed: not a camera link"

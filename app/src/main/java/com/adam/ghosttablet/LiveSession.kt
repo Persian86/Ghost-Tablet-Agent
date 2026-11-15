@@ -63,6 +63,10 @@ class LiveSession(
     private val setupAttempt=VoiceSetupAttempt()
     private val turnFlow=VoiceTurnFlow()
     private val toolGate=VoiceToolGate()
+    private val mediaNonce=java.util.UUID.randomUUID().toString()+":"
+    private fun mediaToken(id:String)=mediaNonce+id
+    internal fun ownsMediaToken(token:String)=token.startsWith(mediaNonce) && token.length>mediaNonce.length
+    internal fun mediaCallActive(token:String)=!ended && current===this && ownsMediaToken(token) && toolGate.running(token.removePrefix(mediaNonce))
     private val transcript=VoiceTurnTranscript()
     private var ws: WebSocket? = null
     private var recorder: AudioRecord? = null
@@ -328,7 +332,9 @@ class LiveSession(
         }
         if(!setupDone)return // Never process tools or audio before setup confirmation.
         m.optJSONObject("toolCallCancellation")?.optJSONArray("ids")?.let {ids->
-            toolGate.cancel((0 until ids.length()).map {ids.optString(it)})
+            val cancelled=(0 until ids.length()).map {ids.optString(it)}
+            toolGate.cancel(cancelled)
+            MarqueeVoiceBridge.cancel(cancelled.map {mediaToken(it)})
         }
         m.optJSONObject("serverContent")?.let { sc ->
             val interrupted=sc.optBoolean("interrupted")
@@ -384,7 +390,7 @@ class LiveSession(
                 name in ownTools -> caps.run(name, args)
                 away && name == Offline.REMEMBER_TOOL -> Offline.remember(ctx, args.optString("fact"), args.optString("section"))
                 away -> "That needs the home server, which this phone can't reach right now."
-                else -> api.callTool(name, args)
+                else -> api.callTool(name, args, mediaToken(id))
             }}catch(_:kotlinx.coroutines.CancellationException){return}
             catch(_:Exception){"That action couldn't finish. Check the device or server connection before trying again."}
             if(ended || current!==this || !toolGate.finish(id))continue
@@ -592,6 +598,7 @@ class LiveSession(
         if (ended) return
         ended = true
         setupAttempt.stop()
+        MarqueeVoiceBridge.cancel(toolGate.pendingIds().map {mediaToken(it)})
         toolGate.stop()
         turnFlow.stop()
         if(speakerProbeDelegate.isInitialized())try {speakerProbe.close()}catch(_:Exception){}
