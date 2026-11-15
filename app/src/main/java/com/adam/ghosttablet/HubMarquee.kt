@@ -16,7 +16,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 
 /** Marquee owns sign-in, profiles, library and playback; no native credential bridge. */
-internal class HubMarquee(context:Context,private val request:()->Unit):FrameLayout(context) {
+internal class HubMarquee(context:Context,private val request:()->Unit,private val playerChanged:(Boolean)->Unit={}):FrameLayout(context) {
     private var web:WebView?=null
     private var active=false
     private var address=""
@@ -25,12 +25,15 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
     private var voiceEpoch=0
     private var generation=0
     private var playing=false
+    var onPlaybackStarted:()->Unit={}
+    private var playerOpen=false
+    private fun player(value:Boolean){if(playerOpen!=value){playerOpen=value;playerChanged(value)}}
     private var failed=false
     private var clearHistoryOnCommit=false
     private var fullView:View?=null
     private var fullCallback:WebChromeClient.CustomViewCallback?=null
     private val ui=Handler(Looper.getMainLooper())
-    val busy:Boolean get()=active && playing
+    val busy:Boolean get()=active && (playing || playerOpen)
     private val message=Ui.text(context,"Opening Marquee…",20f,Ui.TEXT).apply {gravity=Gravity.CENTER}
     private val retry=Ui.text(context,"Retry",18f,Ui.ACCENT_SOFT).apply {
         gravity=Gravity.CENTER;minHeight=Ui.dp(context,52);isClickable=true;isFocusable=true
@@ -46,13 +49,19 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
         override fun run(){
             if(!active)return
             val owner=generation
-            web?.evaluateJavascript("Array.from(document.querySelectorAll('video,audio')).some(v=>!v.paused&&!v.ended)") {value->
-                if(active && generation==owner){playing=value=="true";keepScreenOn=busy}
+            web?.evaluateJavascript("JSON.stringify({playing:Array.from(document.querySelectorAll('video,audio')).some(v=>!v.paused&&!v.ended),player:!!document.querySelector('.player')})") {value->
+                if(active && generation==owner){
+                    val state=try {org.json.JSONObject(org.json.JSONTokener(value).nextValue() as String)}catch(_:Exception){null}
+                    val wasPlaying=playing
+                    playing=state?.optBoolean("playing")==true;player(state?.optBoolean("player")==true);keepScreenOn=busy
+                    if(playing && !wasPlaying)onPlaybackStarted()
+                }
             }
-            ui.postDelayed(this,2000)
+            ui.postDelayed(this,500)
         }
     }
     init {setBackgroundColor(Color.BLACK);addView(status,LayoutParams(-2,-2,Gravity.CENTER))}
+    fun openLibrary(){setActive(false)}
     fun setActive(value:Boolean,preserveForVoice:Boolean=false) {
         if(value==active){
             if(!value && !preserveForVoice && (retained || preparing)){preparing=false;voiceEpoch++;retained=false;web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
@@ -67,7 +76,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
             }else {loading();post(open)}
             ui.post(monitor)
         }else {
-            hideFullscreen();playing=false;keepScreenOn=false
+            hideFullscreen();player(false);playing=false;keepScreenOn=false
             if(preserveForVoice && address.isNotEmpty() && web!=null){
                 retained=true
                 web?.evaluateJavascript("(()=>{if(window.GhostMarquee){window.GhostMarquee.hold();return;}window.__ghostPausedMedia=Array.from(document.querySelectorAll('video,audio')).filter(v=>!v.paused&&!v.ended);window.__ghostPausedMedia.forEach(v=>v.pause());})()",null)
@@ -81,8 +90,10 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
         if(!active && !preparing)return
         if(!MarqueeLink.valid(url))return error("Set a valid Marquee app address on Ghost Server, then tap Retry.")
         address=url
+        player(false);playing=false
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true
+            v.settings.useWideViewPort=true;v.settings.loadWithOverviewMode=true;v.settings.textZoom=100
             v.settings.mediaPlaybackRequiresUserGesture=false
             v.settings.allowFileAccess=false;v.settings.allowContentAccess=false
             v.settings.mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -90,6 +101,9 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
             v.webViewClient=object:WebViewClient() {
                 override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=
                     request.isForMainFrame && !MarqueeLink.sameOrigin(address,request.url.toString())
+                override fun doUpdateVisitedHistory(view:WebView,url:String,isReload:Boolean){
+                    if(active && MarqueeLink.sameOrigin(address,url))player(android.net.Uri.parse(url).fragment?.startsWith("/play/")==true)
+                }
                 override fun onPageCommitVisible(view:WebView,url:String){if((active || preparing) && !failed && MarqueeLink.sameOrigin(address,url)){
                     ui.removeCallbacks(timeout);status.visibility=View.GONE
                     if(clearHistoryOnCommit){view.clearHistory();clearHistoryOnCommit=false}
@@ -101,7 +115,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
             v.webChromeClient=object:WebChromeClient() {
                 override fun onShowCustomView(view:View,callback:CustomViewCallback) {
                     if(!active || fullView!=null){callback.onCustomViewHidden();return}
-                    fullView=view;fullCallback=callback;v.visibility=View.GONE
+                    fullView=view;fullCallback=callback;v.visibility=View.GONE;player(true)
                     addView(view,LayoutParams(-1,-1));keepScreenOn=true
                 }
                 override fun onHideCustomView(){hideFullscreen()}
@@ -120,7 +134,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
         if(action !in setOf("prepare","confirm")){request.fail("Unknown player request.");return}
         if(preparing){request.fail("Another player request is still being prepared.");return}
         preparing=true;val epoch=++voiceEpoch
-        val deadline=android.os.SystemClock.elapsedRealtime()+if(action=="prepare")9500L else 3000L
+        val deadline=android.os.SystemClock.elapsedRealtime()+if(action=="prepare")14500L else 3000L
         if(action=="prepare") {
             retained=true;web?.onResume()
             if(web==null || !MarqueeLink.sameOrigin(address,web?.url ?: ""))this.request()
@@ -155,6 +169,10 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
         }
         poll()
     }
+    fun voiceEnded(){
+        if(active && MarqueeLink.sameOrigin(address,web?.url ?: ""))
+            web?.evaluateJavascript("window.GhostMarquee?.release()",null)
+    }
     private fun hideFullscreen(){
         fullView?.let {removeView(it)};fullView=null
         val callback=fullCallback;fullCallback=null;callback?.onCustomViewHidden()
@@ -163,6 +181,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit):FrameLay
     fun back():Boolean {
         if(fullView!=null){hideFullscreen();return true}
         val view=web
+        if(active && playerOpen && view!=null){view.evaluateJavascript("window.__player?.stop()",null);player(false);return true}
         if(active && view!=null && view.canGoBack()){view.goBack();return true}
         return false
     }

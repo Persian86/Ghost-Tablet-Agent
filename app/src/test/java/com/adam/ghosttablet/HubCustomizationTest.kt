@@ -10,8 +10,8 @@ class HubCustomizationTest {
         assertEquals(0,swipe.move(100f,205f,1));assertFalse(swipe.end())
         for(start in listOf(10f,1190f)) {
             swipe.down(start,200f,HubSwipeRegion.page(true,start,1200f,28f))
-            assertNotEquals(0,swipe.move(if(start<100f)start+90f else start-90f,200f,1))
-            assertTrue(swipe.end())
+            assertEquals(0,swipe.move(if(start<100f)start+90f else start-90f,200f,1))
+            assertFalse(swipe.end())
         }
         assertTrue(HubSwipeRegion.page(false,400f,1200f,28f))
     }

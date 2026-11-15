@@ -200,6 +200,7 @@ class GhostService : Service() {
             safeForeground()
             Bus.post(Bus.Event.Wake(true))
         } else {
+            if(w.isStopping){scope.launch {delay(600);if(!stopping)syncWake(fromForeground=false)};return}
             wakeBlocked = !fromForeground
             safeForeground()
             Bus.post(Bus.Event.Wake(false))

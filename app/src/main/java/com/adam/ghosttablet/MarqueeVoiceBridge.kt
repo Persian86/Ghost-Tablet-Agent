@@ -33,7 +33,7 @@ internal object MarqueeVoiceBridge {
         val target=host ?: return failure("Open Ghost on this tablet and sign into its Marquee page first.")
         val request=Request(args,owner,target)
         ui.post {if(request.valid())target(request) else request.fail("This voice request has ended.")}
-        try {request.latch.await(if(args.optString("action")=="prepare")11 else 4,TimeUnit.SECONDS)}
+        try {request.latch.await(if(args.optString("action")=="prepare")16 else 4,TimeUnit.SECONDS)}
         catch(_:InterruptedException){Thread.currentThread().interrupt()}
         if(request.latch.count>0){request.fail("Marquee isn't ready. Open its page, sign in, and try again.");cancel(listOf(token))}
         return request.result.toString()
