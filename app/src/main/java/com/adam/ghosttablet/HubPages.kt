@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -95,9 +96,17 @@ internal class HubPages(
             columnCount=7;setPadding(dp(5),dp(5),dp(5),dp(5))
             background=FrostedUi.glass(context,24)
         }
+        fun navigationParams()=GridLayout.LayoutParams().apply {
+            width=0;height=dp(88);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f)
+            setMargins(dp(2),dp(2),dp(2),dp(2))
+        }
         nav.addOnLayoutChangeListener { _,left,_,right,_,_,_,_,_->
             val count=if(right-left<dp(900))4 else 7
-            if(nav.columnCount!=count)nav.columnCount=count
+            if(nav.columnCount!=count){
+                val children=(0 until nav.childCount).map {nav.getChildAt(it)}
+                nav.removeAllViews();nav.columnCount=count
+                children.forEach {nav.addView(it,navigationParams())}
+            }
         }
         HubNavigation.Page.values().forEach { page ->
             val button=label(page.title,14f)
@@ -110,10 +119,10 @@ internal class HubPages(
             }
             navigationIcon(button,icon)
             buttons[page]=button
-            nav.addView(button,GridLayout.LayoutParams().apply {width=0;height=dp(88);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(2),dp(2),dp(2),dp(2))})
+            nav.addView(button,navigationParams())
         }
         nav.addView(label("Settings",14f).also { decorate(it) { hideNavigation();interacted();settings() };navigationIcon(it,R.drawable.ic_settings) },
-            GridLayout.LayoutParams().apply {width=0;height=dp(88);columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);setMargins(dp(2),dp(2),dp(2),dp(2))})
+            navigationParams())
         addView(column,LayoutParams(-1,-1))
         // This is the same GhostFace from the status bar. Never detach it on page switches.
         addView(ghost,LayoutParams(1,1))
