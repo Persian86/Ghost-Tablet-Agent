@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         Bus.listen(busListener)
         if (::orb.isInitialized) {
             refreshLink()
-            setVoiceState(if (LiveSession.current != null) "listening" else "idle")
+            setVoiceState(LiveSession.current?.presentationState ?: "idle")
         }
         // The screen is open, so this is when Android lets Ghost pick up the mic for "Hey Ghost".
         if (Prefs.isPaired(this)) GhostService.syncWake(this)
@@ -283,7 +283,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             addLine("Ghost: $reply", ACCENT, links = true)
-            setVoiceState(if (LiveSession.current != null) "listening" else "idle")
+            setVoiceState(LiveSession.current?.presentationState ?: "idle")
             if (!Prefs.isPaired(this@MainActivity)) showPairing()
         }
     }

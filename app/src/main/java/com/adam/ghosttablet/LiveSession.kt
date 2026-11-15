@@ -563,6 +563,11 @@ class LiveSession(
         turnFlow.next(pending,toolGate.pending())?.let {postSession(Bus.Event.Voice(it))}
     }
 
+    /** A returning screen must not infer "listening" merely because a session exists. */
+    val presentationState:String
+        @Synchronized get()=if(ended || current!==this)"idle" else turnFlow.state(
+            audioEpoch.pending() || mouth?.hasPendingAudio()==true,toolGate.pending())
+
     private fun postSession(event:Bus.Event)=Bus.postIf(event){!ended && current===this}
 
     @Synchronized

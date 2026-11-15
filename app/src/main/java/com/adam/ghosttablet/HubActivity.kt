@@ -228,7 +228,7 @@ class HubActivity : AppCompatActivity() {
         orb.attentionEnabled=CompanionPrefs.attention(this)
         applyAmbientEffects()
         Bus.listen(busListener)
-        setVoice(if(LiveSession.current!=null) "listening" else "idle")
+        setVoice(LiveSession.current?.presentationState ?: "idle")
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
         GhostService.syncWake(this)
@@ -530,7 +530,7 @@ class HubActivity : AppCompatActivity() {
         root.setOnClickListener { awakeUntil = System.currentTimeMillis() + 60_000 }
 
         setContentView(root)
-        setVoice(if (LiveSession.current != null) "listening" else "idle")
+        setVoice(LiveSession.current?.presentationState ?: "idle")
         refreshLink()
     }
 

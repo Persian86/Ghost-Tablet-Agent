@@ -11,8 +11,10 @@ internal class VoiceTurnFlow {
     @Synchronized fun completed(){processing=false}
     @Synchronized fun interrupted(){processing=false}
     @Synchronized fun stop(){stopped=true;ready=false;processing=false}
+    @Synchronized fun state(playbackPending:Boolean,toolsPending:Boolean=false):String =
+        when {stopped->"idle";!ready->"connecting";playbackPending->"speaking";processing || toolsPending->"thinking";else->"listening"}
     @Synchronized fun next(playbackPending:Boolean,toolsPending:Boolean=false):String? {
-        val state=when {stopped->"idle";!ready->"connecting";playbackPending->"speaking";processing || toolsPending->"thinking";else->"listening"}
+        val state=state(playbackPending,toolsPending)
         if(last==state)return null
         last=state;return state
     }

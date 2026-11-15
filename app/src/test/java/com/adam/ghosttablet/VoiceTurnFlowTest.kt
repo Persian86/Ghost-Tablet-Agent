@@ -31,6 +31,11 @@ class VoiceTurnFlowTest {
         val flow=VoiceTurnFlow();flow.processing();assertNull(flow.next(false))
         flow.ready();assertEquals("thinking",flow.next(false))
     }
+    @Test fun returningScreensReadStateWithoutConsumingAnUpdate() {
+        val flow=VoiceTurnFlow();assertEquals("connecting",flow.state(false))
+        flow.ready();assertEquals("speaking",flow.state(true));assertEquals("speaking",flow.next(true))
+        assertEquals("listening",flow.state(false));assertEquals("listening",flow.next(false))
+    }
     @Test fun outstandingActionsKeepThinkingEvenIfATurnBoundaryArrivesEarly() {
         val flow=VoiceTurnFlow();val gate=VoiceToolGate();flow.ready();gate.register("a");gate.claim("a")
         flow.completed();assertEquals("thinking",flow.next(false,gate.pending()))
