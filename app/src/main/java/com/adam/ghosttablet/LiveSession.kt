@@ -52,6 +52,7 @@ class LiveSession(
     companion object {
         @Volatile var current: LiveSession? = null
             private set
+        private val ownerLock=Any()
         private const val IN_RATE = 16_000
         private const val OUT_RATE = 24_000
         private const val IDLE_MS = 90_000L
@@ -60,6 +61,9 @@ class LiveSession(
     }
 
     private val setupAttempt=VoiceSetupAttempt()
+    private val turnFlow=VoiceTurnFlow()
+    private val toolGate=VoiceToolGate()
+    private val transcript=VoiceTurnTranscript()
     private var ws: WebSocket? = null
     private var recorder: AudioRecord? = null
     private var track: AudioTrack? = null
@@ -68,29 +72,31 @@ class LiveSession(
     private var ns: NoiseSuppressor? = null
     private data class PlaybackPacket(val pcm:ByteArray,val generation:Int)
     private val playQ = LinkedBlockingQueue<PlaybackPacket>()
-    @Volatile private var audioGeneration=0
+    private val audioEpoch=VoiceAudioEpoch()
+    private val audioGeneration:Int get()=audioEpoch.generation
     private val jobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
     private var ownTools = setOf<String>()
     @Volatile private var ready = false
     @Volatile private var ended = false
-    @Volatile private var lastActivity = System.currentTimeMillis()
+    @Volatile private var lastActivity = android.os.SystemClock.elapsedRealtime()
     @Volatile private var speakingUntil = 0L
-    private val heard = StringBuilder()
-    private val said = StringBuilder()
-    private var savedMode = AudioManager.MODE_NORMAL
-    private var savedSpeaker = false
-    private val speakerProbe by lazy { VoiceIdentityProbe(ctx) { who ->
+    private var audioRoute:VoiceAudioRoute?=null
+    private val speakerProbeDelegate=lazy { VoiceIdentityProbe(ctx) { who ->
         if(!ended && current===this) {
             val label=who?.let { JSONObject.quote(it) } ?: "unknown"
             Bus.post(Bus.Event.Log("Voice match: ${who ?: "unknown"}"))
             injectText("[SPEAKER PERSONALISATION] Recent voice match: $label. This is uncertain personalisation, not authentication or permission. Never use it to unlock or reveal private data. If uncertain or corrected, ask who is speaking.")
         }
     } }
+    private val speakerProbe by speakerProbeDelegate
 
     fun start(scope: CoroutineScope) {
-        current = this
-        lastActivity = System.currentTimeMillis()
-        Bus.post(Bus.Event.Voice("connecting"))
+        synchronized(ownerLock) {
+            if(ended || current!=null)return
+            current=this
+        }
+        lastActivity = android.os.SystemClock.elapsedRealtime()
+        postSession(Bus.Event.Voice("connecting"))
         jobs += scope.launch {
             try {
                 val s = try {
@@ -101,6 +107,7 @@ class LiveSession(
                 } catch (e: Exception) {
                     null                                   // can't reach the server
                 }
+                if(ended || current!==this@LiveSession)return@launch
                 if (s != null) Offline.saveFromSession(ctx, s)
                 val g = s?.optJSONObject("gemini")
                 if (s != null && g != null && !g.has("error")) {
@@ -117,6 +124,7 @@ class LiveSession(
                             "server admin page while you're home, or paste a Gemini key in ⚙."))
                 }
             } catch (e: Exception) {
+                if(ended || current!==this@LiveSession)return@launch
                 Bus.post(Bus.Event.Status(e.message ?: "Couldn't start talking"))
                 stop()
             }
@@ -168,8 +176,10 @@ class LiveSession(
         var model = g.optString("model", "gemini-3.1-flash-live-preview")
         if (!model.startsWith("models/")) model = "models/$model"
         val instruction = s.optString("system_instruction") +
-                "\n\n[THIS DEVICE]\nYou are talking through the user's Android phone. Tools that are not server tools " +
-                "act on THIS phone. Keep answers short — the user is usually on the move, often hands-free. " +
+                "\n\n[THIS DEVICE]\nYou are talking through the household's shared Ghost Hub tablet. Tools that are not server tools " +
+                "act on THIS tablet. Keep spoken answers brief and conversational. When interrupted, focus on the user's new request. " +
+                "For follow-ups such as 'make it brighter', use the device and successful tool result already established in this conversation; " +
+                "ask which device if the reference is ambiguous. Never say a device action succeeded before its tool result confirms success. " +
                 "When they're done, call $STOP_TOOL. If they want you to see something, call look(on=true); " +
                 "camera pictures then arrive about once a second — describe what you actually see, and say so if it's unclear."
         val setup = JSONObject().put("setup", JSONObject()
@@ -303,37 +313,52 @@ class LiveSession(
         if (m.has("setupComplete")) {
             if(!setupAttempt.ready(attempt))return
             setupDone = true
-            ready = true
-            firstPrompt?.let { firstPrompt = null; injectText(it) }
-            startAudio(scope)
-            Bus.post(Bus.Event.Voice("listening"))
+            try {
+                startAudio(scope)
+                if(ended || current!==this)return
+                ready = true
+                turnFlow.ready()
+                firstPrompt?.let { firstPrompt = null; injectText(it) }
+                presentVoice()
+            } catch(_:Exception) {
+                if(!ended)Bus.post(Bus.Event.Status("The tablet couldn't start its microphone or speaker. Check microphone permission and try Talk again."))
+                stop()
+            }
             return
         }
         if(!setupDone)return // Never process tools or audio before setup confirmation.
+        m.optJSONObject("toolCallCancellation")?.optJSONArray("ids")?.let {ids->
+            toolGate.cancel((0 until ids.length()).map {ids.optString(it)})
+        }
         m.optJSONObject("serverContent")?.let { sc ->
-            sc.optJSONObject("inputTranscription")?.optString("text")?.let {
-                if (it.isNotBlank()) { heard.append(it); lastActivity = System.currentTimeMillis() }
-            }
-            sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotBlank()) said.append(it) }
-            sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
-                for (i in 0 until parts.length()) {
-                    val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
-                    val pcm = Base64.decode(data, Base64.DEFAULT)
-                    playQ.offer(PlaybackPacket(pcm,audioGeneration))
-                    lastActivity = System.currentTimeMillis()
-                    Bus.post(Bus.Event.Voice("speaking"))
-                }
-            }
-            if (sc.optBoolean("interrupted")) {
-                audioGeneration++
+            val interrupted=sc.optBoolean("interrupted")
+            if(interrupted) {
+                audioEpoch.clear()
                 playQ.clear()
                 mouth?.interrupt()
-                Bus.post(Bus.Event.Voice("listening"))
+                speakingUntil=0
+                turnFlow.interrupted()
+                postSession(Bus.Event.Level(0f))
+                presentVoice()
+            }
+            sc.optJSONObject("inputTranscription")?.optString("text")?.let {
+                if (it.isNotBlank()) { transcript.input(it); lastActivity = android.os.SystemClock.elapsedRealtime() }
+            }
+            sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotBlank()) transcript.output(it) }
+            sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
+                for (i in 0 until (if(interrupted)0 else parts.length())) {
+                    val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
+                    val pcm = Base64.decode(data, Base64.DEFAULT)
+                    playQ.offer(PlaybackPacket(pcm,audioEpoch.queued()))
+                    lastActivity = android.os.SystemClock.elapsedRealtime()
+                    presentVoice()
+                }
             }
             if (sc.optBoolean("turnComplete")) finishTurn(scope)
         }
         m.optJSONObject("toolCall")?.optJSONArray("functionCalls")?.let { calls ->
-            Bus.post(Bus.Event.Voice("thinking"))
+            for(i in 0 until calls.length())toolGate.register(calls.getJSONObject(i).optString("id"))
+            turnFlow.processing();presentVoice()
             jobs += scope.launch { answerTools(calls) }
         }
         if (m.has("goAway")) Bus.post(Bus.Event.Status("Voice session ending soon — tap again if it drops."))
@@ -343,63 +368,80 @@ class LiveSession(
         val responses = JSONArray()
         for (i in 0 until calls.length()) {
             val fc = calls.getJSONObject(i)
+            val id=fc.optString("id")
+            if(ended || current!==this || !toolGate.claim(id))continue
             val name = fc.optString("name")
             val args = fc.optJSONObject("args") ?: JSONObject()
             if (name == STOP_TOOL) {
-                responses.put(JSONObject().put("id", fc.optString("id")).put("name", name)
+                if(!toolGate.finish(id))continue
+                responses.put(JSONObject().put("id", id).put("name", name)
                     .put("response", JSONObject().put("result", "ok")))
-                ws?.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
-                hangUpAfterSpeaking()
+                sendToolResponses(responses)
+                hangUpAfterSpeaking(id,audioGeneration)
                 return
             }
-            val result = when {
+            val result = try {when {
                 name in ownTools -> caps.run(name, args)
                 away && name == Offline.REMEMBER_TOOL -> Offline.remember(ctx, args.optString("fact"), args.optString("section"))
                 away -> "That needs the home server, which this phone can't reach right now."
                 else -> api.callTool(name, args)
-            }
+            }}catch(_:kotlinx.coroutines.CancellationException){return}
+            catch(_:Exception){"That action couldn't finish. Check the device or server connection before trying again."}
+            if(ended || current!==this || !toolGate.finish(id))continue
             Bus.post(Bus.Event.Log("⚙ $name → ${result.take(140)}"))
             responses.put(JSONObject().put("id", fc.optString("id")).put("name", name)
                 .put("response", JSONObject().put("result", result)))
         }
-        lastActivity = System.currentTimeMillis()
-        ws?.send(JSONObject().put("toolResponse", JSONObject().put("functionResponses", responses)).toString())
+        lastActivity = android.os.SystemClock.elapsedRealtime()
+        sendToolResponses(responses)
+    }
+
+    private fun sendToolResponses(responses:JSONArray) {
+        if(ended || current!==this)return
+        val allowed=JSONArray()
+        for(i in 0 until responses.length())responses.optJSONObject(i)?.let {if(toolGate.respond(it.optString("id")))allowed.put(it)}
+        if(allowed.length()>0)ws?.send(JSONObject().put("toolResponse",JSONObject().put("functionResponses",allowed)).toString())
     }
 
     /** Let the sign-off finish playing, then end. */
-    private suspend fun hangUpAfterSpeaking() {
+    private suspend fun hangUpAfterSpeaking(id:String,generation:Int) {
         delay(1_200)
-        val deadline = System.currentTimeMillis() + 6_000
-        while ((playQ.isNotEmpty() || System.currentTimeMillis() < speakingUntil) && System.currentTimeMillis() < deadline) delay(200)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 6_000
+        while ((playQ.isNotEmpty() || android.os.SystemClock.elapsedRealtime() < speakingUntil || mouth?.hasPendingAudio()==true || audioEpoch.pending()) && android.os.SystemClock.elapsedRealtime() < deadline) {
+            if(ended || current!==this || generation!=audioGeneration || !toolGate.respond(id))return
+            delay(100)
+        }
         delay(500)
-        stop()
+        if(!ended && current===this && generation==audioGeneration && toolGate.respond(id))stop()
     }
 
     private fun finishTurn(scope: CoroutineScope) {
-        val u = heard.toString().trim()
-        val a = said.toString().trim()
-        heard.setLength(0); said.setLength(0)
-        if (u.isNotEmpty()) Bus.post(Bus.Event.Heard(u))
-        if (a.isNotEmpty()) Bus.post(Bus.Event.Said(a))
+        if(ended || current!==this)return
+        val turn=transcript.take()
+        val u=turn.user;val a=turn.assistant
+        if (u.isNotEmpty()) postSession(Bus.Event.Heard(u))
+        if (a.isNotEmpty()) postSession(Bus.Event.Said(a))
         if (u.isNotEmpty() || a.isNotEmpty()) jobs += scope.launch { log(u, a) }
-        Bus.post(Bus.Event.Voice("listening"))
+        turnFlow.completed();presentVoice()
     }
 
     private fun log(u: String, a: String) {
-        if (away) Offline.logTurns(ctx, u, a) else api.logTurns(u, a)
+        try {if (away) Offline.logTurns(ctx, u, a) else api.logTurns(u, a)}
+        catch(_:Exception){android.util.Log.w("GhostVoice","The conversation transcript could not be saved")}
     }
 
     /** A camera frame (JPEG) for Gemini to see. Sent ~1 per second while Ghost's camera is on. */
     fun sendFrame(jpeg: ByteArray) {
-        if (!ready) return
+        if (!ready || ended || current!==this) return
         val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
         ws?.send("{\"realtimeInput\":{\"video\":{\"data\":\"$b64\",\"mimeType\":\"image/jpeg\"}}}")
-        lastActivity = System.currentTimeMillis()
+        lastActivity = android.os.SystemClock.elapsedRealtime()
     }
 
     /** Messages from the server ("dinner's ready") are fed in as a user turn. */
     fun injectText(text: String) {
-        if (!ready) return
+        if (!ready || ended || current!==this) return
+        turnFlow.processing();presentVoice()
         ws?.send(JSONObject().put("clientContent", JSONObject()
             .put("turns", JSONArray().put(JSONObject().put("role", "user")
                 .put("parts", JSONArray().put(JSONObject().put("text", text)))))
@@ -408,25 +450,33 @@ class LiveSession(
 
     // ── audio ────────────────────────────────────────────────────────────────
     @SuppressLint("MissingPermission")   // checked by MainActivity before talking starts
+    @Synchronized
     private fun startAudio(scope: CoroutineScope) {
+        if(ended || current!==this)return
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        savedMode = am.mode
-        @Suppress("DEPRECATION")
-        savedSpeaker = am.isSpeakerphoneOn
-        // Communication mode turns on the phone's own echo cancellation, so Ghost
-        // doesn't hear itself through the speaker and interrupt its own answers.
-        am.mode = AudioManager.MODE_IN_COMMUNICATION
-        @Suppress("DEPRECATION")
-        am.isSpeakerphoneOn = true
+        val route=VoiceAudioRoute(object:VoiceRouteOutput {
+            override var mode:Int
+                get()=am.mode
+                set(value){am.mode=value}
+            @Suppress("DEPRECATION")
+            override var speaker:Boolean
+                get()=am.isSpeakerphoneOn
+                set(value){am.isSpeakerphoneOn=value}
+        })
+        audioRoute=route
+        route.acquire(AudioManager.MODE_IN_COMMUNICATION)
 
         val inMin = AudioRecord.getMinBufferSize(IN_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        check(inMin>0) {"Microphone PCM format unavailable"}
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, IN_RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inMin, 3200) * 2)
         recorder = rec
+        check(rec.state==AudioRecord.STATE_INITIALIZED) {"Microphone unavailable"}
         if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(rec.audioSessionId)?.also { it.enabled = true }
         if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(rec.audioSessionId)?.also { it.enabled = true }
 
         val outMin = AudioTrack.getMinBufferSize(OUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        check(outMin>0) {"Speaker PCM format unavailable"}
         val trk = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -438,30 +488,45 @@ class LiveSession(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         track = trk
-        val mouthDriver = GhostAudioMouth(trk)
+        check(trk.state==AudioTrack.STATE_INITIALIZED) {"Speaker unavailable"}
+        val mouthDriver = GhostAudioMouth(trk) {
+            if(!ended && current===this@LiveSession){Bus.post(Bus.Event.Status("The speaker stopped. Tap Talk to reconnect."));stop()}
+        }
         mouth = mouthDriver
         trk.play()
+        rec.startRecording()
+        check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING) {"Microphone didn't start"}
 
-        // mic → Gemini, 100 ms blocks
+        // mic → Gemini, 40 ms blocks; same PCM format and capture buffer.
         jobs += scope.launch {
-            val buf = ByteArray(3200)
-            rec.startRecording()
+            val buf = ByteArray(1280)
+            try {
             while (isActive && !ended) {
                 val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) continue
-                speakerProbe.accept(buf,n,System.currentTimeMillis()<speakingUntil)
+                if (n < 0)throw IllegalStateException("Microphone read failed")
+                if (n == 0)continue
+                if(!isActive || ended || current!==this@LiveSession)break
+                probeAudio(buf,n,android.os.SystemClock.elapsedRealtime()<speakingUntil)
                 val level = rms(buf, n)
-                if (System.currentTimeMillis() > speakingUntil) Bus.post(Bus.Event.Level(level))
+                if (android.os.SystemClock.elapsedRealtime() > speakingUntil) postSession(Bus.Event.Level(level))
                 val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
                 ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"$b64\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+            }
+            } catch(_:Exception) {
+                if(!ended && current===this@LiveSession){Bus.post(Bus.Event.Status("The microphone stopped. Tap Talk to reconnect."));stop()}
             }
         }
         // Gemini → speaker
         jobs += scope.launch {
+            try {
             while (isActive && !ended) {
                 val packet = playQ.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
-                if(packet.generation!=audioGeneration) continue
-                mouthDriver.write(packet.pcm) { isActive && !ended && packet.generation==audioGeneration }
+                if(packet.generation!=audioGeneration){audioEpoch.completed(packet.generation);continue}
+                try {mouthDriver.write(packet.pcm) { isActive && !ended && packet.generation==audioGeneration }}
+                finally {audioEpoch.completed(packet.generation)}
+            }
+            }catch(_:Exception) {
+                if(!ended && current===this@LiveSession){Bus.post(Bus.Event.Status("The speaker stopped. Tap Talk to reconnect."));stop()}
             }
         }
         // Drive the face from samples actually reaching playback, not queue arrival.
@@ -470,10 +535,12 @@ class LiveSession(
             while (isActive && !ended) {
                 val shape = mouthDriver.sample()
                 if (shape.active) {
-                    speakingUntil = System.currentTimeMillis() + 100
-                    Bus.post(Bus.Event.Level(shape.level))
-                } else if (wasActive) Bus.post(Bus.Event.Level(0f))
+                    lastActivity=android.os.SystemClock.elapsedRealtime()
+                    speakingUntil = lastActivity + 100
+                    postSession(Bus.Event.Level(shape.level))
+                } else if (wasActive) postSession(Bus.Event.Level(0f))
                 wasActive = shape.active
+                presentVoice()
                 delay(20)
             }
         }
@@ -481,12 +548,26 @@ class LiveSession(
         jobs += scope.launch {
             while (isActive && !ended) {
                 delay(5_000)
-                if (System.currentTimeMillis() - lastActivity > idleMs && playQ.isEmpty()) {
+                if (android.os.SystemClock.elapsedRealtime() - lastActivity > idleMs && !audioEpoch.pending() && mouth?.hasPendingAudio()!=true) {
                     Bus.post(Bus.Event.Status("Went quiet, so Ghost stopped listening."))
                     stop()
                 }
             }
         }
+    }
+
+    @Synchronized
+    private fun presentVoice() {
+        if(ended || current!==this)return
+        val pending=audioEpoch.pending() || mouth?.hasPendingAudio()==true
+        turnFlow.next(pending,toolGate.pending())?.let {postSession(Bus.Event.Voice(it))}
+    }
+
+    private fun postSession(event:Bus.Event)=Bus.postIf(event){!ended && current===this}
+
+    @Synchronized
+    private fun probeAudio(pcm:ByteArray,count:Int,speaking:Boolean) {
+        if(!ended && current===this)speakerProbe.accept(pcm,count,speaking)
     }
 
     private fun rms(b: ByteArray, n: Int): Float {
@@ -501,33 +582,39 @@ class LiveSession(
         return (sqrt(sum / count) / 4000.0).toFloat().coerceIn(0f, 1f)
     }
 
+    @Synchronized
     fun stop() {
         if (ended) return
         ended = true
         setupAttempt.stop()
-        speakerProbe.close()
+        toolGate.stop()
+        turnFlow.stop()
+        if(speakerProbeDelegate.isInitialized())try {speakerProbe.close()}catch(_:Exception){}
         ready = false
-        val u = heard.toString().trim(); val a = said.toString().trim()
+        audioEpoch.clear();playQ.clear()
+        val turn=transcript.take();val u=turn.user;val a=turn.assistant
         if (u.isNotEmpty() || a.isNotEmpty()) Thread { log(u, a) }.start()
         jobs.forEach { it.cancel() }
         try { ws?.close(1000, "bye") } catch (_: Exception) { }
         try { recorder?.stop() } catch (_: Exception) { }
-        recorder?.release(); recorder = null
-        aec?.release(); ns?.release()
+        try {recorder?.release()}catch(_:Exception){};recorder = null
+        try {aec?.release()}catch(_:Exception){};aec=null
+        try {ns?.release()}catch(_:Exception){};ns=null
         val driver=mouth
         if(driver!=null) driver.close() else {
             try { track?.stop() } catch (_:Exception) {}
-            track?.release()
+            try {track?.release()}catch(_:Exception){}
         }
         mouth = null
         track = null
-        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        am.mode = savedMode
-        @Suppress("DEPRECATION")
-        am.isSpeakerphoneOn = savedSpeaker
-        if (current === this) current = null
-        Bus.post(Bus.Event.Voice("idle"))
-        Bus.post(Bus.Event.Level(0f))
+        synchronized(ownerLock) {
+            if(current===this) {
+                audioRoute?.release();audioRoute=null
+                current=null
+                Bus.postIf(Bus.Event.Voice("idle")){current==null}
+                Bus.postIf(Bus.Event.Level(0f)){current==null}
+            }
+        }
         onEnded()
     }
 }

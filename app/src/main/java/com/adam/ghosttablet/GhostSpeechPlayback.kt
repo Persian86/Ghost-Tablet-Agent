@@ -42,6 +42,10 @@ internal class GhostSpeechPlayback(private val output:SpeechAudioOutput,private 
         GhostSpeech.publish(this,shape)
         shape
     }
+    fun hasPendingAudio():Boolean=synchronized(lock) {
+        if(closed)return@synchronized false
+        try {head.advance(output.playbackHead)<submitted} catch(_:IllegalStateException){false}
+    }
     fun interrupt()=synchronized(lock) {
         if(closed) return@synchronized
         generation++; output.pause(); output.flush()

@@ -31,4 +31,6 @@ object Bus {
     fun listen(l: (Event) -> Unit) { listeners.add(l) }
     fun unlisten(l: (Event) -> Unit) { listeners.remove(l) }
     fun post(e: Event) { main.post { listeners.forEach { it(e) } } }
+    /** Recheck session ownership when an asynchronous UI event is actually delivered. */
+    fun postIf(e:Event,allowed:()->Boolean) {main.post {if(allowed())listeners.forEach {it(e)}}}
 }
