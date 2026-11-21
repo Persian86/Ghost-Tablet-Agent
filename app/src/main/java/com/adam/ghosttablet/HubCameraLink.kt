@@ -14,4 +14,13 @@ internal object HubCameraLink {
         fun port(u:URI)=if(u.port>=0)u.port else if(u.scheme.equals("https",true))443 else 80
         a.scheme.equals(b.scheme,true) && a.host.equals(b.host,true) && port(a)==port(b) && b.rawUserInfo==null
     }catch(_:Exception){false}
+    /** Paths the full-screen viewer may open: a camera view or a family-location map. */
+    fun viewerPath(path:String)=Regex("^/(cam|track)/[A-Za-z0-9_-]+$").matches(path)
+    fun isMap(path:String)=path.startsWith("/track/")
+    /** The live map's "Open in Google Maps" / "Directions" buttons open the Maps app; nothing else leaves the viewer. */
+    fun isGoogleMaps(url:String):Boolean = try {
+        val u=URI(url)
+        u.scheme.equals("https",true) && u.rawUserInfo==null && (u.host.equals("www.google.com",true) ||
+            u.host.equals("google.com",true) || u.host.equals("maps.google.com",true)) && (u.rawPath?:"").startsWith("/maps")
+    }catch(_:Exception){false}
 }

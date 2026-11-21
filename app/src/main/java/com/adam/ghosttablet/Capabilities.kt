@@ -94,7 +94,7 @@ class Capabilities(private val ctx: Context) {
         val d = Decls(a)
         skills.forEach { it.declare(d) }
         if (!forModel) add("open_camera_view", "Show a live security camera view from Ghost Server full screen " +
-                "(the server sends a /cam/… link; used by the show_camera tool).",
+                "(the server sends a /cam/… link, or /track/… for a family member's live map; used by the show_camera tool).",
             obj("path" to s("Server path /cam/<token>"), "title" to s("Title")), listOf("path"))
         if (!forModel) add("marquee_player", "Prepare or confirm this tablet's signed-in Marquee player for an active voice request.",
             obj("action" to s("prepare | confirm | cancel"), "voice_call_id" to s("Owning voice request"), "request_id" to s("Marquee receipt")), listOf("action", "voice_call_id"))
@@ -108,7 +108,7 @@ class Capabilities(private val ctx: Context) {
             "marquee_player" -> MarqueeVoiceBridge.call(args)
             "open_camera_view" -> {
                 val path = args.optString("path")
-                if (!path.startsWith("/cam/")) "failed: not a camera link"
+                if (!path.startsWith("/cam/") && !path.startsWith("/track/")) "failed: not a camera or map link"
                 else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras")),
                     "Live: " + args.optString("title", "Cameras"))
                     .let { if (it == "done") "showing it on screen" else it }

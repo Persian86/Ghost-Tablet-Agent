@@ -18,4 +18,17 @@ class HubCameraLinkTest {
         assertFalse(HubCameraLink.sameOrigin("https://ghost.test","https://other.test/cam/view"))
         assertFalse(HubCameraLink.sameOrigin("https://ghost.test","https://user:pass@ghost.test/cam/view"))
     }
+    @Test fun viewerOpensCameraAndFamilyMapLinksOnly() {
+        assertTrue(HubCameraLink.viewerPath("/cam/abc") && HubCameraLink.viewerPath("/track/Ab_9-x"))
+        for(path in listOf("/track/../admin","/track/a?b=c","/tracks/a","/track/","/admin"))
+            assertFalse(path,HubCameraLink.viewerPath(path))
+        assertNull(HubCameraLink.resolve("https://ghost.test","/track/abc"))   // the embedded camera grid stays cameras-only
+        assertTrue(HubCameraLink.isMap("/track/abc"));assertFalse(HubCameraLink.isMap("/cam/abc"))
+    }
+    @Test fun onlyGoogleMapsLinksLeaveTheViewer() {
+        assertTrue(HubCameraLink.isGoogleMaps("https://www.google.com/maps/dir/?api=1&destination=-37.7,144.8"))
+        for(url in listOf("http://www.google.com/maps/x","https://www.google.com/search?q=x","https://evil.test/maps/x",
+                "https://www.google.com.evil.test/maps","https://user@www.google.com/maps"))
+            assertFalse(url,HubCameraLink.isGoogleMaps(url))
+    }
 }
