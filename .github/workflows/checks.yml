@@ -52,9 +52,11 @@ jobs:
         with:
           name: ghost-development-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 7          # keep GitHub's artifact storage from filling up
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: unit-test-results
           path: app/build/reports/tests/
+          retention-days: 3
 
