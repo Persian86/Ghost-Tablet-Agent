@@ -463,7 +463,7 @@ class HubActivity : AppCompatActivity() {
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
-            },homeGhost=homeGhostDock,utilities={showUtilities()},editWidgets={
+            },homeGhost=homeGhostDock,utilities={showUtilities()},people={showPeople()},fires={showFires()},editWidgets={
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
@@ -776,6 +776,119 @@ class HubActivity : AppCompatActivity() {
             news.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(if(featured)8 else 0)})
             if(i>0)news.addView(View(this).apply {setBackgroundColor(0x33c9bcff)},LinearLayout.LayoutParams(-1,dp(1)))
             NewsImages.load(this,item.optString("image"),picture)
+        }
+    }
+
+    /** 📍 Swipe-down panel → where everyone is; tap a person for their live map. */
+    private fun showPeople() {
+        val content=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
+        content.addView(tv("Finding everyone…",16f,Ui.DIM))
+        val dialog=android.app.AlertDialog.Builder(this).setTitle("Family locations")
+            .setView(android.widget.ScrollView(this).apply {addView(content)}).setPositiveButton("Close",null).show()
+        lifecycleScope.launch {
+            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).people())} catch(e:Exception){Result.failure(e)}}
+            if(!dialog.isShowing)return@launch
+            content.removeAllViews()
+            val people=r.getOrNull()?.optJSONArray("people")
+            if(people==null){content.addView(tv(r.exceptionOrNull()?.message ?: "Can't reach Ghost Server.",16f,Ui.DIM));return@launch}
+            if(people.length()==0){content.addView(tv("Nobody is set up yet. In Home Assistant add each person (Settings → People) and attach the Home Assistant app on their phone.",15f,Ui.DIM));return@launch}
+            for(k in 0 until people.length()) {
+                val p=people.getJSONObject(k)
+                val home=p.optBoolean("at_home");val hasSpot=!p.isNull("lat")
+                val row=LinearLayout(this@HubActivity).apply {
+                    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+                    background=Ui.card(this@HubActivity,18);setPadding(dp(16),dp(14),dp(16),dp(14))
+                    contentDescription=p.optString("text")
+                }
+                row.addView(FrameLayout(this@HubActivity).apply {
+                    background=Ui.round(if(home)0x406FDDB0 else 0x402F7DF6,dp(26).toFloat())
+                    addView(tv(p.optString("name").take(1).uppercase(),20f,Ui.TEXT,true).apply {gravity=Gravity.CENTER},FrameLayout.LayoutParams(-1,-1))
+                },LinearLayout.LayoutParams(dp(52),dp(52)))
+                val words=LinearLayout(this@HubActivity).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(14),0,0,0)}
+                words.addView(tv(p.optString("name"),19f,Ui.TEXT,true))
+                val where=when {
+                    home->"At home"
+                    !p.isNull("zone") && p.optString("zone").isNotBlank()->"At ${p.optString("zone")}"
+                    p.optString("place").isNotBlank()->p.optString("place")
+                    hasSpot->"Out"
+                    else->"Not sharing a location"
+                }
+                words.addView(tv(where,15f,Ui.TEXT2))
+                val bits=mutableListOf<String>()
+                if(p.optBoolean("moving") && !p.isNull("kmh"))bits+="${p.optInt("kmh")} km/h"
+                if(!home && !p.isNull("km"))bits+="${"%.1f".format(p.optDouble("km"))} km away"
+                if(!home && p.optInt("eta_min")>0)bits+="~${p.optInt("eta_min")} min home"
+                if(p.optString("ago").isNotBlank())bits+=p.optString("ago")
+                if(bits.isNotEmpty())words.addView(tv(bits.joinToString(" · "),13f,Ui.DIM))
+                row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+                if(hasSpot) {
+                    row.addView(tv("Live map ›",15f,Ui.ACCENT_SOFT,true))
+                    row.isClickable=true;row.isFocusable=true
+                    row.setOnClickListener {dialog.dismiss();openPersonMap(p.optString("entity"),p.optString("name"))}
+                }
+                content.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(10)})
+            }
+            content.addView(tv("Tap someone to follow them live. Maps close after an hour, or once they're home.",13f,Ui.DIM))
+        }
+    }
+
+    private fun openPersonMap(entity:String,name:String) {
+        lifecycleScope.launch {
+            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).trackPerson(entity))} catch(e:Exception){Result.failure(e)}}
+            val v=r.getOrNull()
+            if(v!=null && v.has("path"))startActivity(CameraFeedActivity.intent(this@HubActivity,v.getString("path"),v.optString("title",name)))
+            else android.widget.Toast.makeText(this@HubActivity,r.exceptionOrNull()?.message ?: "Couldn't open $name's map.",android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 🔥 Swipe-down panel → VicEmergency warnings and fires near home. */
+    private fun showFires() {
+        val content=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
+        content.addView(tv("Checking VicEmergency…",16f,Ui.DIM))
+        val dialog=android.app.AlertDialog.Builder(this).setTitle("Bushfires & warnings")
+            .setView(android.widget.ScrollView(this).apply {addView(content)}).setPositiveButton("Close",null).show()
+        lifecycleScope.launch {
+            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).fires())} catch(e:Exception){Result.failure(e)}}
+            if(!dialog.isShowing)return@launch
+            content.removeAllViews()
+            val d=r.getOrNull()
+            if(d==null){content.addView(tv(r.exceptionOrNull()?.message ?: "Can't reach Ghost Server.",16f,Ui.DIM));return@launch}
+            val km=d.optDouble("radius_km",20.0).toInt()
+            val items=d.optJSONArray("items") ?: org.json.JSONArray()
+            content.addView(tv(when {
+                !d.optBoolean("home_known")->"Ghost doesn't know where home is — set the household city on the server admin page."
+                items.length()==0->"All clear — no fires or emergency warnings within $km km of home."
+                else->"${items.length()} within $km km of home, most serious first."
+            },17f,Ui.TEXT).apply {setPadding(0,0,0,dp(12))})
+            for(k in 0 until items.length()) {
+                val i=items.getJSONObject(k);val level=i.optInt("level")
+                val colour=when {
+                    i.optBoolean("covers_home") || level>=3->Color.parseColor("#E5484D")
+                    level==2->Color.parseColor("#F08C2E")
+                    level==1->Color.parseColor("#F2C94C")
+                    i.optBoolean("planned")->Ui.DIM
+                    else->Ui.ACCENT_SOFT
+                }
+                val card=LinearLayout(this@HubActivity).apply {
+                    orientation=LinearLayout.VERTICAL;background=Ui.card(this@HubActivity,18);setPadding(dp(16),dp(12),dp(16),dp(12))
+                    contentDescription=i.optString("text")
+                }
+                val tag=when {
+                    i.optString("kind")=="warning"->i.optString("level_name").ifBlank {"Warning"}
+                    i.optBoolean("planned")->"Planned burn"
+                    else->"Incident"
+                }
+                card.addView(tv(tag.uppercase(),13f,colour,true))
+                card.addView(tv("${i.optString("what")} — ${i.optString("where")}",18f,Ui.TEXT,true))
+                val line=mutableListOf(if(i.optBoolean("covers_home"))"Your area is inside the warning area"
+                    else "${"%.0f".format(i.optDouble("km"))} km ${i.optString("dir")} of home")
+                if(i.optString("status").isNotBlank() && !i.optString("status").equals("unknown",true))line+=i.optString("status")
+                if(i.optString("size").isNotBlank())line+=i.optString("size").trimEnd('.')
+                card.addView(tv(line.joinToString(" · "),14f,Ui.TEXT2))
+                content.addView(card,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(10)})
+            }
+            content.addView(tv((if(d.optBoolean("alerts_on"))"Alerts are on: Ghost tells the house about Watch and Act or Emergency Warnings within $km km and fires within ${d.optInt("alert_km",10)} km. "
+                else "Automatic alerts are off. ")+"In an emergency, follow the official warning and call 000.",13f,Ui.DIM))
         }
     }
 

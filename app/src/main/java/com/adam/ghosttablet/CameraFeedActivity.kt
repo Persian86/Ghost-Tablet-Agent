@@ -27,6 +27,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  * camera passwords or Home Assistant token ever reach this device.
  * Tap a camera in the grid to see just that one; ✕ or Back closes it.
  * Closes itself after 10 minutes so a forgotten feed doesn't stream all night.
+ * Also shows Ghost Server's live family-location map (/track/<token>) for up to an hour.
  */
 class CameraFeedActivity : AppCompatActivity() {
     private lateinit var web: WebView
@@ -48,6 +49,14 @@ class CameraFeedActivity : AppCompatActivity() {
             settings.mediaPlaybackRequiresUserGesture = false
             setBackgroundColor(Color.BLACK)
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
+                    val url = request.url.toString()
+                    if (HubCameraLink.sameOrigin(Prefs.server(this@CameraFeedActivity), url)) return false
+                    if (HubCameraLink.isGoogleMaps(url)) try {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                    } catch (_: Exception) {}
+                    return true
+                }
                 // Ghost Server's own HTTPS certificate: accept it only if it's the pinned one (Tls.kt)
                 override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler,
                                                 error: android.net.http.SslError) {
@@ -76,10 +85,12 @@ class CameraFeedActivity : AppCompatActivity() {
 
     private fun load(i: Intent) {
         val path = i.getStringExtra(EXTRA_PATH) ?: return finish()
+        if (!HubCameraLink.viewerPath(path)) return finish()
         title = i.getStringExtra(EXTRA_TITLE) ?: "Cameras"
         web.loadUrl(Prefs.server(this).trimEnd('/') + path)
         ui.removeCallbacksAndMessages(null)
-        ui.postDelayed({ finish() }, 10 * 60_000L)
+        // camera feeds close after 10 minutes; a family-location map stays for its hour
+        ui.postDelayed({ finish() }, if (HubCameraLink.isMap(path)) 60 * 60_000L else 10 * 60_000L)
     }
 
     override fun onDestroy() {
