@@ -108,9 +108,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleIntent(i: Intent?) {
         if ((i?.action == Intent.ACTION_ASSIST || i?.action == Shortcuts.ACTION_TALK) && Prefs.isPaired(this)) startTalking()
-        if (i?.action == Shortcuts.ACTION_LOOK && Prefs.isPaired(this)) window.decorView.post { setCamera(true, false) }
+        if (i?.action == Shortcuts.ACTION_LOOK && Prefs.isPaired(this)) window.decorView.post { setCamera(true, true) }
         if (i?.getBooleanExtra("camera", false) == true && Prefs.isPaired(this)) {
-            window.decorView.post { setCamera(true, i.getBooleanExtra("front", false)) }
+            window.decorView.post { setCamera(true, true) }      // the hub only uses its front camera
         }
     }
 
@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         })
         top.addView(TextView(this).apply {
             text = "  👁"; textSize = 20f; setTextColor(DIM); setPadding(dp(10), dp(4), dp(4), dp(4))
-            setOnClickListener { toggleCamera(front = false) }
+            setOnClickListener { toggleCamera(front = true) }
         })
         top.addView(TextView(this).apply {
             text = "  ⚙"; textSize = 22f; setTextColor(DIM); setPadding(dp(10), dp(4), dp(4), dp(4))
@@ -209,12 +209,18 @@ class MainActivity : AppCompatActivity() {
 
         orb = GhostFace(this).apply { setOnClickListener { toggleTalk() } }
         // Ghost's camera sits in the same spot as the orb and replaces it while it's on.
+        // Front camera only (the hub faces the room). Show the whole picture, letterboxed, never cropped or
+        // stretched: on a wide tablet a cropped strip cut off the face of whoever Ghost is talking to.
         val preview = androidx.camera.view.PreviewView(this).apply {
             visibility = View.GONE
-            setOnClickListener { toggleCamera(front = camera?.front == false) }    // tap = switch camera
+            scaleType = androidx.camera.view.PreviewView.ScaleType.FIT_CENTER
+            setBackgroundColor(android.graphics.Color.BLACK)
+            contentDescription = "Ghost's view through the front camera. Tap to turn it off."
+            setOnClickListener { setCamera(false, true) }
         }
         camera = CameraPane(this, preview)
         val stage = android.widget.FrameLayout(this)
+        cameraStage = stage
         stage.addView(orb, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stage.addView(preview, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230)))
@@ -630,6 +636,12 @@ class MainActivity : AppCompatActivity() {
 
     // ── section 4: camera & send to PC ───────────────────────────────────────
     private var camera: CameraPane? = null
+    private var cameraStage: android.widget.FrameLayout? = null
+    /** Orb strip normally; most of the screen while the camera is on, so the person in front is fully visible. */
+    private fun sizeStage(cameraOn: Boolean) {
+        cameraStage?.layoutParams = if (cameraOn) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2.2f)
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230))
+    }
     private var cameraFrontPending = false
     private var cameraVisionPending = false
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -653,6 +665,7 @@ class MainActivity : AppCompatActivity() {
             c.stop()
             c.view.visibility = View.GONE
             orb.visibility = View.VISIBLE
+            sizeStage(false)
             return
         }
         if (!granted(Manifest.permission.CAMERA)) {
@@ -664,7 +677,8 @@ class MainActivity : AppCompatActivity() {
         c.stop()
         c.view.visibility = View.VISIBLE
         orb.visibility = View.INVISIBLE
-        c.start(front) { err -> toast(err); setCamera(false, front) }
+        sizeStage(true)
+        c.start(true) { err -> toast(err); setCamera(false, true) }
         val live = LiveSession.current
         if (live == null) startTalking()
         else live.injectText("[CAMERA ON — the user is now showing you something through the phone's " +

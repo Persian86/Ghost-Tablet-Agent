@@ -19,11 +19,11 @@ import org.json.JSONObject
 class Vision(private val ctx: Context) : PhoneSkill {
 
     override fun declare(d: Decls) {
-        d.add("look", "Turn on Ghost's camera so you can SEE what the user is pointing the phone at (a label, a plant, " +
-                "an error message, a part…). Use it when they say 'look at this', 'what is this', 'can you see…'. " +
-                "Frames start arriving a second later. Turn it off when done.",
-            "on" to Decls.b("true = camera on, false = off"),
-            "camera" to e("Which camera", "back", "front"), required = listOf("on"))
+        d.add("look", "Turn on this tablet's FRONT camera so you can SEE who you're talking to and what they hold up " +
+                "to the screen (a label, a plant, a drawing…). Use it for 'can you see me', 'look at this', 'who's here'. " +
+                "Frames start arriving a second later. Turn it off when done. (The tablet is wall-mounted, so its back " +
+                "camera is never used.)",
+            "on" to Decls.b("true = camera on, false = off"), required = listOf("on"))
         d.add("send_to_device", "Send this phone's latest photo or screenshot to another Ghost device (e.g. the office PC), " +
                 "which saves it in Downloads\\Ghost and opens it.",
             "device" to s("Which device, e.g. 'office PC', 'desktop'"),
@@ -31,7 +31,7 @@ class Vision(private val ctx: Context) : PhoneSkill {
     }
 
     override fun run(name: String, args: JSONObject): String? = when (name) {
-        "look" -> look(args.optBoolean("on", true), args.optString("camera", "back") == "front")
+        "look" -> look(args.optBoolean("on", true), true)     // front camera only: the hub faces the room
         "send_to_device" -> send(args.optString("device"), args.optString("what", "last_photo"))
         else -> null
     }
