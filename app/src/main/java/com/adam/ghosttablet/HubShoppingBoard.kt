@@ -134,6 +134,7 @@ internal class HubPantry(
         data.optJSONArray("often")?.let { a -> if (a.length() > 0) m[OFTEN] = (0 until a.length()).map { a.getJSONObject(it) } }
         val cats = data.optJSONArray("categories") ?: JSONArray()
         for (i in 0 until cats.length()) cats.getJSONObject(i).let { c ->
+            if (c.optString("icon").isNotBlank()) icons[c.optString("name")] = c.optString("icon")
             val its = c.optJSONArray("items") ?: JSONArray()
             m[c.optString("name")] = (0 until its.length()).map { its.getJSONObject(it) }
         }
@@ -226,12 +227,16 @@ internal class HubPantry(
 
     companion object {
         const val OFTEN = "Often bought"
-        val ORDER = listOf("Fruit", "Vegetables", "Bakery", "Dairy & eggs", "Meat & seafood", "Pantry", "Frozen",
-            "Drinks", "Snacks", "Household", "Personal care", "Kids & pets", "My items", "Other")
-        fun aisleEmoji(name: String) = when (name) {
-            OFTEN -> "⭐"; "Fruit" -> "🍎"; "Vegetables" -> "🥕"; "Dairy & eggs" -> "🥛"; "Meat & seafood" -> "🥩"
-            "Bakery" -> "🍞"; "Pantry" -> "🥫"; "Frozen" -> "🧊"; "Drinks" -> "🧃"; "Snacks" -> "🍪"
-            "Household" -> "🧻"; "Personal care" -> "🧴"; "Kids & pets" -> "🐾"; else -> "🛒"
+        val ORDER = listOf("Fruit", "Vegetables", "Bakery", "Dairy & eggs", "Cheese", "Meat", "Seafood", "Deli", "Breakfast",
+            "Pasta, rice & grains", "Tins & jars", "Sauces & condiments", "Baking", "Oils, herbs & spices", "International",
+            "Snacks", "Sweets", "Frozen", "Drinks", "Coffee & tea", "Alcohol", "Cleaning", "Laundry", "Paper & wraps",
+            "Personal care", "Health", "Baby & kids", "Pets", "Household", "My items", "Other")
+        /** Icons the server sends with the pantry (aisle → emoji), so new aisles get the right picture. */
+        val icons = mutableMapOf<String, String>()
+        fun aisleEmoji(name: String) = icons[name] ?: when (name) {
+            OFTEN -> "⭐"; "Fruit" -> "🍎"; "Vegetables" -> "🥕"; "Dairy & eggs" -> "🥛"; "Meat" -> "🥩"; "Seafood" -> "🐟"
+            "Bakery" -> "🍞"; "Frozen" -> "🧊"; "Drinks" -> "🥤"; "Snacks" -> "🍿"; "Cleaning" -> "🧽"
+            "Personal care" -> "🧴"; "Pets" -> "🐾"; "Household" -> "🏠"; else -> "🛒"
         }
     }
 }

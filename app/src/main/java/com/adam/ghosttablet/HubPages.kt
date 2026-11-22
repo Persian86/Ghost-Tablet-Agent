@@ -18,6 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Tablet page shell. One avatar stays attached while its viewport changes size. */
+/** How faint the corner ⌂ ☰ buttons are until touched. */
+private const val QUIET_ALPHA=.32f
+
 internal class HubPages(
     context:Context, private val navigation:HubNavigation,
     dashboard:View, private val bar:LinearLayout, private val ghost:GhostFace,
@@ -26,7 +29,7 @@ internal class HubPages(
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
     private val people:()->Unit={},private val fires:()->Unit={},
-    private val notesPage:View?=null,private val shoppingPage:View?=null,
+    private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -37,6 +40,8 @@ internal class HubPages(
     private val health=HubHealthPanel(context,retryConnection,settings)
     private val host=FrameLayout(context)
     private val dock=FrameLayout(context)
+    private val quietNav=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;alpha=QUIET_ALPHA;setPadding(dp(3),dp(3),dp(3),dp(3))
+        background=Ui.round(0x33000000,dp(25).toFloat())}
     private val viewport=FrameLayout(context)
     private val response=HubResponseCard(context) {ghost.attendTo(0f,0f);requestLayout()}
     private val conversationStage=ConversationStage(context,viewport,response) {side->
@@ -53,7 +58,7 @@ internal class HubPages(
     private val floorPlan=HubFloorPlan(context,settings)
     private val liveCameras=HubLiveCameras(context,allCameras)
     private val marquee=HubMarquee(context,openMarquee) {full->
-        movieFullscreen=full;indicators.visibility=View.GONE
+        movieFullscreen=full;indicators.visibility=View.GONE;quietNav.visibility=if(full || navigation.page==HubNavigation.Page.HOME)View.GONE else View.VISIBLE
         health.playback=full
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
@@ -133,7 +138,7 @@ internal class HubPages(
         pages[HubNavigation.Page.CAMERAS]=liveCameras
         pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.ROOMS]=floorPlan
-        pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
+        pages[HubNavigation.Page.CALENDAR]=calendarPage ?: scroll(calendarRows)
         pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
         pages[HubNavigation.Page.SHOPPING]=shoppingPage ?: scroll(LinearLayout(context))
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
@@ -201,6 +206,11 @@ internal class HubPages(
             hideNavigation();interacted();(context as? android.app.Activity)?.let {activity->GhostHome.controls(activity)}
         }},LinearLayout.LayoutParams(-1,dp(56)))
         drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
+        // A small, quiet way out of every page (Home Assistant and Marquee take the swipes): ⌂ goes Home,
+        // ☰ opens all the pages. Faint until touched, so it doesn't draw the eye.
+        quietNav.addView(quietButton("⌂","Go to Home") {select(HubNavigation.Page.HOME)},LinearLayout.LayoutParams(dp(44),dp(44)))
+        quietNav.addView(quietButton("☰","Show all pages") {showNavigation()},LinearLayout.LayoutParams(dp(44),dp(44)).apply {leftMargin=dp(2)})
+        addView(quietNav,LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply {setMargins(dp(6),dp(6),0,0)})
         addView(drawer,LayoutParams(-1,-1))
         updateCameras(emptyList(),null)
         drawRooms();drawCalendar();renderPage()
@@ -222,6 +232,15 @@ internal class HubPages(
         return false
     }
 
+    private fun quietButton(text:String,description:String,click:()->Unit)=Ui.text(context,text,20f,Ui.TEXT).apply {
+        gravity=Gravity.CENTER;isClickable=true;isFocusable=true;contentDescription=description
+        setOnTouchListener {_,e->
+            when(e.actionMasked){android.view.MotionEvent.ACTION_DOWN->quietNav.animate().alpha(1f).setDuration(80).start()
+                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->quietNav.animate().alpha(QUIET_ALPHA).setStartDelay(1200).setDuration(400).start()}
+            false
+        }
+        setOnClickListener {interacted();click()}
+    }
     private fun navigationIcon(view:TextView,res:Int) {
         val icon=context.getDrawable(res)?.mutate() ?: return
         icon.setTint(Ui.TEXT2);icon.setBounds(0,0,dp(23),dp(23))
@@ -262,6 +281,9 @@ internal class HubPages(
         liveCameras.setActive(cameraPage)
         marquee.setActive(mediaPage,navigation.talking && navigation.page==HubNavigation.Page.GHOST)
         ghost.visibility=View.VISIBLE
+        quietNav.visibility=if(navigation.page==HubNavigation.Page.HOME || movieFullscreen)View.GONE else View.VISIBLE
+        quietNav.bringToFront();if(navigationOpen)drawer.bringToFront()
+        if(navigation.page==HubNavigation.Page.CALENDAR)calendarPage?.refresh()
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
             view.setTextColor(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT)
