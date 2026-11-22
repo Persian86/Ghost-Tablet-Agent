@@ -1073,7 +1073,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Lists -> drawLists()
             is Bus.Event.Notes -> drawNotes()
             is Bus.Event.Camera -> if (e.on) startActivity(Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", e.front))
+                .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", true))
             is Bus.Event.Status -> { lastSaid.text = e.text;hubPages.said(e.text); if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }
             is Bus.Event.Log -> {}
         }
