@@ -275,6 +275,9 @@ class ServerApi(private val ctx: Context) {
     fun handwriting(png: ByteArray, mode: String): JSONObject = post("/api/v1/handwriting", JSONObject()
         .put("png", android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP)).put("mode", mode), SLOW)
     fun pantry(): JSONObject = get("/api/v1/pantry")
+    /** The family calendar: days from [start] (YYYY-MM-DD), each with coloured events per person. */
+    fun calendar(start: String, days: Int): JSONObject = exec(auth(Request.Builder()
+        .url("$base/api/v1/calendar?start=$start&days=$days")).get().build(), SLOW)
     fun addPantryItem(name: String, category: String): JSONObject =
         post("/api/v1/pantry", JSONObject().put("name", name).put("category", category))
     fun noteDone(id: Int): JSONObject = post("/api/v1/notes/$id", JSONObject())

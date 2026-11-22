@@ -473,7 +473,12 @@ class HubActivity : AppCompatActivity() {
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
             },homeGhost=homeGhostDock,utilities={showUtilities()},people={showPeople()},fires={showFires()},
-            notesPage=notesBoard,shoppingPage=shoppingBoard,editWidgets={
+            notesPage=notesBoard,shoppingPage=shoppingBoard,calendarPage=HubCalendar(this) {start,days,done->
+                lifecycleScope.launch {
+                    val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).calendar(start.toString(),days))} catch(e:Exception){Result.failure(e)}}
+                    done(r.getOrNull(),r.exceptionOrNull()?.message)
+                }
+            },editWidgets={
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)

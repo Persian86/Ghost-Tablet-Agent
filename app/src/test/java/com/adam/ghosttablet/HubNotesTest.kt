@@ -30,6 +30,7 @@ class HubNotesTest {
     }
     @Test fun pantryAislesHaveAnOrderAndPictures() {
         assertTrue(HubPantry.ORDER.indexOf("Fruit") < HubPantry.ORDER.indexOf("Household"))
+        assertEquals("⭐", HubPantry.aisleEmoji(HubPantry.OFTEN))
         assertEquals("🍎", HubPantry.aisleEmoji("Fruit")); assertEquals("🛒", HubPantry.aisleEmoji("Something new"))
     }
 }
