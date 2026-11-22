@@ -120,6 +120,9 @@ class HubActivity : AppCompatActivity() {
     private lateinit var greetLbl: TextView
     private lateinit var timerRow: LinearLayout
     private lateinit var notesBox: LinearLayout
+    private lateinit var notesBoard: HubNotesBoard
+    private lateinit var shoppingBoard: HubShoppingBoard
+    private val inkCache = android.util.LruCache<String, android.graphics.Bitmap>(24)
     private lateinit var listBox: LinearLayout
     private lateinit var ringCard: LinearLayout
     private lateinit var ringText: TextView
@@ -186,7 +189,7 @@ class HubActivity : AppCompatActivity() {
                 if(hubPages.hideNavigation())return
                 if(hubPages.marqueeBack())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
-                else android.widget.Toast.makeText(this@HubActivity,"Use the page indicators to switch pages. Android Home still leaves Ghost.",android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(this@HubActivity,"Swipe left or right to switch pages, or swipe down from the top for every page.",android.widget.Toast.LENGTH_SHORT).show()
             }
         })
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
@@ -409,6 +412,12 @@ class HubActivity : AppCompatActivity() {
         val todayCard=householdCard("Today",R.drawable.ic_calendar,agenda)
         val notesCard=householdCard("Notes",R.drawable.ic_note,notesBox){askNote()}
         val shoppingCard=householdCard("Shopping",R.drawable.ic_cart,listBox){askListItem()}
+        // The Home cards are previews: tapping one opens its full page.
+        notesCard.isClickable=true;notesCard.setOnClickListener {hubPages.select(HubNavigation.Page.NOTES)}
+        shoppingCard.isClickable=true;shoppingCard.setOnClickListener {hubPages.select(HubNavigation.Page.SHOPPING)}
+        notesBoard=HubNotesBoard(this,add={noteComposer(it)},done={id->noteDone(id)},loadInk={name,show->loadInk(name,show)})
+        shoppingBoard=HubShoppingBoard(this,add={shoppingComposer(it)},pantry={openPantry()},
+            tick={id->listItem(id,done=true)},remove={id->listItem(id,done=false,delete=true)})
         timerRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
 
         val newsPanel=panel()
@@ -463,7 +472,8 @@ class HubActivity : AppCompatActivity() {
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
-            },homeGhost=homeGhostDock,utilities={showUtilities()},people={showPeople()},fires={showFires()},editWidgets={
+            },homeGhost=homeGhostDock,utilities={showUtilities()},people={showPeople()},fires={showFires()},
+            notesPage=notesBoard,shoppingPage=shoppingBoard,editWidgets={
                 HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
@@ -1190,6 +1200,7 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun drawLists() {
+        if (::shoppingBoard.isInitialized) shoppingBoard.render(House.lists.optJSONArray("shopping") ?: JSONArray())
         if (!::listBox.isInitialized) return
         listBox.removeAllViews()
         val shop = House.lists.optJSONArray("shopping") ?: JSONArray()
@@ -1232,18 +1243,70 @@ class HubActivity : AppCompatActivity() {
         }
     }
 
-    private fun askListItem() {
-        val input = android.widget.EditText(this).apply { hint = "Milk, bread, eggs"; setSingleLine() }
-        android.app.AlertDialog.Builder(this).setTitle("Add to the shopping list").setView(input)
-            .setPositiveButton("Add") { _, _ ->
-                val text = input.text.toString().trim()
-                if (text.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
-                    try { ServerApi(this@HubActivity).addToList("shopping", text) } catch (_: Exception) { }
-                }
-            }.setNegativeButton("Cancel", null).show()
+    private fun askListItem() = shoppingComposer(HubComposer.Mode.TYPE)
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    private fun interacted() {
+        lastActivity = android.os.SystemClock.elapsedRealtime(); awakeUntil = System.currentTimeMillis() + 60_000
+        stopPhotos()
+    }
+
+    // ── shopping: type, say, write (pen/finger), pantry ─────────────────────
+    private fun shoppingComposer(mode: HubComposer.Mode) {
+        interacted()
+        HubComposer(this, "Add to the shopping list", forNote = false, names = emptyList(), start = mode) { r ->
+            if (r.ink != null) readShoppingHandwriting(r.ink) else addShopping(HubNotes.items(r.text))
+        }.show()
+    }
+
+    private fun addShopping(items: List<String>) {
+        if (items.isEmpty()) return
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try { ServerApi(this@HubActivity).addToList("shopping", items.joinToString("\n")); null } catch (e: Exception) { e.message }
+            }
+            toast(ok ?: "Added ${items.size} to the shopping list")
+        }
+    }
+
+    /** Ghost reads the handwriting; the person confirms which lines to add. */
+    private fun readShoppingHandwriting(png: ByteArray) {
+        toast("Reading your writing…")
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                try { Result.success(ServerApi(this@HubActivity).handwriting(png, "list")) } catch (e: Exception) { Result.failure(e) }
+            }
+            val items = r.getOrNull()?.optJSONArray("items")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            if (items.isEmpty()) { toast(r.exceptionOrNull()?.message ?: "Couldn't read that — try writing a bit bigger, or type it."); return@launch }
+            val keep = BooleanArray(items.size) { true }
+            android.app.AlertDialog.Builder(this@HubActivity).setTitle("Add these?")
+                .setMultiChoiceItems(items.toTypedArray(), keep) { _, i, on -> keep[i] = on }
+                .setPositiveButton("Add") { _, _ -> addShopping(items.filterIndexed { i, _ -> keep[i] }) }
+                .setNeutralButton("Write again") { _, _ -> shoppingComposer(HubComposer.Mode.WRITE) }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun openPantry() {
+        interacted()
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { try { Result.success(ServerApi(this@HubActivity).pantry()) } catch (e: Exception) { Result.failure(e) } }
+            val data = r.getOrNull() ?: run { toast(r.exceptionOrNull()?.message ?: "Couldn't open the pantry."); return@launch }
+            val shop = House.lists.optJSONArray("shopping") ?: JSONArray()
+            val onList = (0 until shop.length()).map { shop.getJSONObject(it) }.filter { it.optInt("done") == 0 }
+                .map { it.optString("text").lowercase() }.toSet()
+            HubPantry(this@HubActivity, data, onList, addItems = { addShopping(it) }, addCustom = { name, cat ->
+                lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).addPantryItem(name, cat) } catch (_: Exception) { } }
+            }).show()
+        }
+    }
+
+    private fun listItem(id: Int, done: Boolean, delete: Boolean = false) {
+        lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).listItem(id, done, delete) } catch (_: Exception) { } }
     }
 
     private fun drawNotes() {
+        if (::notesBoard.isInitialized) notesBoard.render(House.notes, person)
         if (!::notesBox.isInitialized) return
         notesBox.removeAllViews()
         val who = person?.lowercase()?.substringBefore(' ')
@@ -1276,18 +1339,39 @@ class HubActivity : AppCompatActivity() {
         if (shown.size > 4) notesBox.addView(tv("+ ${shown.size - 4} more — ask Ghost to read them", 13f, Ui.DIM).apply { setPadding(0, dp(6), 0, 0) })
     }
 
-    private fun askNote() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val to = android.widget.EditText(this).apply { hint = "For (a name, or leave empty for everyone)"; setSingleLine() }
-        val text = android.widget.EditText(this).apply { hint = "The note" }
-        box.addView(to); box.addView(text)
-        android.app.AlertDialog.Builder(this).setTitle("Leave a note").setView(box)
-            .setPositiveButton("Leave it") { _, _ ->
-                val t = text.text.toString().trim()
-                if (t.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
-                    try { ServerApi(this@HubActivity).addNote(t, to.text.toString().trim(), person ?: "") } catch (_: Exception) { }
+    private fun askNote() = noteComposer(HubComposer.Mode.TYPE)
+
+    // ── notes: type, say, write (pen/finger) ────────────────────────────────
+    private fun noteComposer(mode: HubComposer.Mode) {
+        interacted()
+        // "For" choices: whoever is in front of the tablet and everyone who has left or received notes.
+        val names = (listOfNotNull(person?.substringBefore(' ')) + (0 until House.notes.length()).flatMap {
+            House.notes.getJSONObject(it).let { n -> listOf(n.optString("from_name"), n.optString("to_name")) }
+        }).map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.take(6)
+        HubComposer(this, "Leave a note", forNote = true, names = names, start = mode) { r ->
+            lifecycleScope.launch {
+                val err = withContext(Dispatchers.IO) {
+                    try { ServerApi(this@HubActivity).addNote(r.text, r.to, person ?: "", r.ink, r.color); null } catch (e: Exception) { e.message }
                 }
-            }.setNegativeButton("Cancel", null).show()
+                toast(err ?: "Note left${if (r.to.isBlank()) " for everyone" else " for ${r.to}"}")
+            }
+        }.show()
+    }
+
+    private fun noteDone(id: Int) {
+        lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).noteDone(id) } catch (_: Exception) { } }
+    }
+
+    /** A handwritten note's drawing, cached so the board doesn't fetch it again on every redraw. */
+    private fun loadInk(name: String, show: (android.graphics.Bitmap?) -> Unit) {
+        inkCache.get(name)?.let { show(it); return }
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                try { ServerApi(this@HubActivity).noteInk(name).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } } catch (_: Exception) { null }
+            }
+            if (bmp != null) inkCache.put(name, bmp)
+            show(bmp)
+        }
     }
 
     // ── presence & Visual ID ─────────────────────────────────────────────────

@@ -26,6 +26,7 @@ internal class HubPages(
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
     private val people:()->Unit={},private val fires:()->Unit={},
+    private val notesPage:View?=null,private val shoppingPage:View?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -52,7 +53,7 @@ internal class HubPages(
     private val floorPlan=HubFloorPlan(context,settings)
     private val liveCameras=HubLiveCameras(context,allCameras)
     private val marquee=HubMarquee(context,openMarquee) {full->
-        movieFullscreen=full;indicators.visibility=if(full)View.GONE else View.VISIBLE
+        movieFullscreen=full;indicators.visibility=View.GONE
         health.playback=full
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
@@ -91,7 +92,9 @@ internal class HubPages(
         val column=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
         column.addView(health,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(6)})
         column.addView(host,LinearLayout.LayoutParams(-1,0,1f))
-        column.addView(indicators,LinearLayout.LayoutParams(-1,-2))
+        // No page strip along the bottom: Ghost is the tablet's main screen, so pages change by swiping
+        // left/right or from the swipe-down panel. (The strip stays built for accessibility tests only.)
+        indicators.visibility=View.GONE
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
@@ -131,6 +134,8 @@ internal class HubPages(
         pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.ROOMS]=floorPlan
         pages[HubNavigation.Page.CALENDAR]=scroll(calendarRows)
+        pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
+        pages[HubNavigation.Page.SHOPPING]=shoppingPage ?: scroll(LinearLayout(context))
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
         val nav=GridLayout(context).apply {
             columnCount=7;setPadding(dp(5),dp(5),dp(5),dp(5))
@@ -156,6 +161,8 @@ internal class HubPages(
                 HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
                 HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
                 HubNavigation.Page.MARQUEE->R.drawable.ic_play
+                HubNavigation.Page.NOTES->R.drawable.ic_note
+                HubNavigation.Page.SHOPPING->R.drawable.ic_cart
             }
             navigationIcon(button,icon)
             buttons[page]=button
