@@ -215,12 +215,12 @@ internal class HubComposer(
 
 /** Shared look for notes: sticky-note colours and a handwritten-style font. */
 internal object HubNotes {
+    // Plain ARGB values (not Color.parseColor) so this works in JVM unit tests too.
     val COLOURS = linkedMapOf(
-        "yellow" to Color.parseColor("#FFF1A8"), "pink" to Color.parseColor("#FFD1DC"),
-        "blue" to Color.parseColor("#CDE7FF"), "green" to Color.parseColor("#D4F5C9"),
-        "orange" to Color.parseColor("#FFD9B0"), "purple" to Color.parseColor("#E6D6FF"))
-    val INK = Color.parseColor("#1B1B2F")
-    val HAND: Typeface = Typeface.create("casual", Typeface.NORMAL)
+        "yellow" to 0xFFFFF1A8.toInt(), "pink" to 0xFFFFD1DC.toInt(), "blue" to 0xFFCDE7FF.toInt(),
+        "green" to 0xFFD4F5C9.toInt(), "orange" to 0xFFFFD9B0.toInt(), "purple" to 0xFFE6D6FF.toInt())
+    val INK = 0xFF1B1B2F.toInt()
+    val HAND: Typeface by lazy { Typeface.create("casual", Typeface.NORMAL) }
     /** A note's colour: the one it was saved with, or a steady pick from its id. */
     fun colour(name: String?, id: Int): Int = COLOURS[name ?: ""] ?: COLOURS.values.elementAt(Math.floorMod(id, COLOURS.size))
     /** A slight, steady tilt so the board looks like notes stuck on a fridge (degrees). */

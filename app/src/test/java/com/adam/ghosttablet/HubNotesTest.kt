@@ -6,8 +6,7 @@ import org.junit.Test
 class HubNotesTest {
     @Test fun spokenOrTypedShoppingTextBecomesItems() {
         assertEquals(listOf("milk", "eggs", "bread"), HubNotes.items("milk, eggs and bread"))
-        assertEquals(listOf("Milk", "- not a dash item".removePrefix("- "), "Bread"),
-            HubNotes.items("Milk\n- not a dash item\n• Bread\nmilk"))
+        assertEquals(listOf("Milk", "Tea bags", "Bread"), HubNotes.items("Milk\n- Tea bags\n• Bread\nmilk"))
         assertTrue(HubNotes.items("  ,  \n ").isEmpty())
     }
     @Test fun notesKeepTheirColourAndASteadyTilt() {
