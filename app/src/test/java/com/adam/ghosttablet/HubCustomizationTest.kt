@@ -71,9 +71,10 @@ class HubCustomizationTest {
     }
     @Test fun exactRequestedSwipeCycleAndReverseArePreserved() {
         val n=HubNavigation()
-        val cycle=listOf(HubNavigation.Page.ROOMS,HubNavigation.Page.GHOST,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE,HubNavigation.Page.CALENDAR,HubNavigation.Page.HOME)
+        val cycle=listOf(HubNavigation.Page.ROOMS,HubNavigation.Page.GHOST,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE,HubNavigation.Page.CALENDAR,
+            HubNavigation.Page.NOTES,HubNavigation.Page.SHOPPING,HubNavigation.Page.HOME)
         for(page in cycle){n.swipe(-1);assertEquals(page,n.page)}
-        for(page in listOf(HubNavigation.Page.CALENDAR,HubNavigation.Page.MARQUEE,HubNavigation.Page.CAMERAS,HubNavigation.Page.GHOST,HubNavigation.Page.ROOMS,HubNavigation.Page.HOME)) {
+        for(page in listOf(HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR,HubNavigation.Page.MARQUEE,HubNavigation.Page.CAMERAS,HubNavigation.Page.GHOST,HubNavigation.Page.ROOMS,HubNavigation.Page.HOME)) {
             n.swipe(1);assertEquals(page,n.page)
         }
     }

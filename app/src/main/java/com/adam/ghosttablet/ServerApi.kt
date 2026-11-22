@@ -263,8 +263,20 @@ class ServerApi(private val ctx: Context) {
 
     fun notes(who: String = ""): JSONObject =
         get("/api/v1/notes?who=" + java.net.URLEncoder.encode(who, "UTF-8"))
-    fun addNote(text: String, to: String, from: String): JSONObject =
-        post("/api/v1/notes", JSONObject().put("text", text).put("to", to).put("from", from))
+    fun addNote(text: String, to: String, from: String, ink: ByteArray? = null, color: String = ""): JSONObject =
+        post("/api/v1/notes", JSONObject().put("text", text).put("to", to).put("from", from).put("color", color).apply {
+            if (ink != null) put("ink", android.util.Base64.encodeToString(ink, android.util.Base64.NO_WRAP))
+        }, SLOW)
+    /** A handwritten note's drawing (PNG bytes). */
+    fun noteInk(name: String): ByteArray =
+        HTTP.newCall(auth(Request.Builder().url("$base/api/v1/notes/ink/" + java.net.URLEncoder.encode(name, "UTF-8"))).get().build())
+            .execute().use { r -> if (!r.isSuccessful) throw GhostServerException("Ghost Server error ${r.code}"); r.body!!.bytes() }
+    /** Read handwriting; mode "list" also returns one item per line. */
+    fun handwriting(png: ByteArray, mode: String): JSONObject = post("/api/v1/handwriting", JSONObject()
+        .put("png", android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP)).put("mode", mode), SLOW)
+    fun pantry(): JSONObject = get("/api/v1/pantry")
+    fun addPantryItem(name: String, category: String): JSONObject =
+        post("/api/v1/pantry", JSONObject().put("name", name).put("category", category))
     fun noteDone(id: Int): JSONObject = post("/api/v1/notes/$id", JSONObject())
 
     // ── Visual ID ───────────────────────────────────────────────────────────

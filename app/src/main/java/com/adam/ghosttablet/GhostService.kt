@@ -160,7 +160,7 @@ class GhostService : Service() {
      */
     @Synchronized
     private fun syncWake(fromForeground: Boolean) {
-        if(VoiceIdSettings.enrolling) { wake?.stop(); return }
+        if(VoiceIdSettings.enrolling || HubDictation.active) { wake?.stop(); return }   // the mic is busy elsewhere
         val want = Prefs.wakeWord(this) && Prefs.isPaired(this) && LiveSession.current == null &&
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!want) {
