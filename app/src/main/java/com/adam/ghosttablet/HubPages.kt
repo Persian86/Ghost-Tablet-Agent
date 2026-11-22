@@ -384,15 +384,15 @@ internal class HubPages(
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
         super.onSizeChanged(w,h,oldw,oldh);updateCaptions()
+        // Android's back gesture also lives on the side edges. Claim a band in the middle of each edge
+        // (Android allows up to 200dp per edge) so a page swipe there isn't taken as "back".
+        if(android.os.Build.VERSION.SDK_INT>=29 && w>0 && h>0) {
+            val band=dp(EDGE_BAND);val tall=dp(200).coerceAtMost(h);val top=(h-tall)/2
+            systemGestureExclusionRects=listOf(Rect(0,top,band,top+tall),Rect(w-band,top,w,top+tall))
+        }
     }
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
         super.onLayout(changed,left,top,right,bottom)
-        // Android's back gesture also lives on the side edges. Claim a band in the middle of each edge
-        // (Android allows up to 200dp per edge) so a page swipe there isn't taken as "back".
-        if(android.os.Build.VERSION.SDK_INT>=29 && width>0 && height>0) {
-            val band=dp(EDGE_BAND);val tall=dp(200).coerceAtMost(height);val top=(height-tall)/2
-            systemGestureExclusionRects=listOf(Rect(0,top,band,top+tall),Rect(width-band,top,width,top+tall))
-        }
         val target=when(navigation.page) {
             HubNavigation.Page.GHOST->viewport
             HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
