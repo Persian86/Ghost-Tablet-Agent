@@ -16,9 +16,13 @@ internal class HubNavigation {
     fun home(hasSession:Boolean) {voiceReturn=null;page=if(hasSession)Page.GHOST else Page.HOME}
     fun swipe(direction:Int) {
         if(direction==0)return
-        val pages=Page.values();val offset=if(direction<0)1 else -1
-        page=pages[(page.ordinal+offset+pages.size)%pages.size]
+        page=neighbour(direction)
         voiceReturn=null
+    }
+    /** The page a swipe in [direction] would land on (negative = forward), without moving. */
+    fun neighbour(direction:Int):Page {
+        val pages=Page.values();val offset=if(direction<0)1 else -1
+        return pages[(page.ordinal+offset+pages.size)%pages.size]
     }
     fun idle(elapsed:Long,timeoutSeconds:Int,mediaPlaying:Boolean=false):Boolean {
         if(talking || (page==Page.MARQUEE && mediaPlaying) || page==Page.HOME || timeoutSeconds<=0 || elapsed<timeoutSeconds*1000L)return false

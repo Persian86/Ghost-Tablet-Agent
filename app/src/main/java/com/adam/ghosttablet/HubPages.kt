@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -18,8 +19,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Tablet page shell. One avatar stays attached while its viewport changes size. */
-/** How faint the corner ⌂ ☰ buttons are until touched. */
-private const val QUIET_ALPHA=.32f
+/** The icon shown for a page in the page list, the edge hints and the peek card. */
+internal fun hubPageIcon(page:HubNavigation.Page)=when(page) {
+    HubNavigation.Page.HOME->R.drawable.ic_house;HubNavigation.Page.GHOST->R.drawable.ic_ghost_line
+    HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
+    HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
+    HubNavigation.Page.MARQUEE->R.drawable.ic_play
+    HubNavigation.Page.NOTES->R.drawable.ic_note
+    HubNavigation.Page.SHOPPING->R.drawable.ic_cart
+}
+/** How faint the edge hints and page dots sit while nobody is navigating. */
+private const val HINT_ALPHA=.55f
+private const val DOTS_ALPHA=.5f
 
 internal class HubPages(
     context:Context, private val navigation:HubNavigation,
@@ -40,8 +51,28 @@ internal class HubPages(
     private val health=HubHealthPanel(context,retryConnection,settings)
     private val host=FrameLayout(context)
     private val dock=FrameLayout(context)
-    private val quietNav=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL;alpha=QUIET_ALPHA;setPadding(dp(3),dp(3),dp(3),dp(3))
-        background=Ui.round(0x33000000,dp(25).toFloat())}
+    // Navigation option F: edge swipes with a peek card, faint edge hints, page dots, a top grab handle.
+    private val peekIcon=ImageView(context)
+    private val peekTitle=Ui.text(context,"",24f,Ui.TEXT).apply {gravity=Gravity.CENTER}
+    private val peek=LinearLayout(context).apply {
+        orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;visibility=View.GONE
+        background=FrostedUi.glass(context,28);elevation=dp(12).toFloat()
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val leftHint=edgeHint();private val rightHint=edgeHint()
+    private val dots=LinearLayout(context).apply {
+        orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;alpha=DOTS_ALPHA
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+    private val pageName=Ui.text(context,"",15f,Ui.TEXT2).apply {
+        gravity=Gravity.CENTER;alpha=0f;setPadding(dp(16),dp(6),dp(16),dp(6))
+        background=Ui.round(0x99000000.toInt(),dp(16).toFloat())
+    }
+    private val grab=FrameLayout(context).apply {
+        isClickable=true;isFocusable=true;contentDescription="Show all pages. You can also swipe down from the top."
+        addView(View(context).apply {background=Ui.round(0x66A39DBB,dp(3).toFloat())},LayoutParams(dp(64),dp(6),Gravity.CENTER))
+    }
+    private var shownPage:HubNavigation.Page?=null
     private val viewport=FrameLayout(context)
     private val response=HubResponseCard(context) {ghost.attendTo(0f,0f);requestLayout()}
     private val conversationStage=ConversationStage(context,viewport,response) {side->
@@ -58,7 +89,7 @@ internal class HubPages(
     private val floorPlan=HubFloorPlan(context,settings)
     private val liveCameras=HubLiveCameras(context,allCameras)
     private val marquee=HubMarquee(context,openMarquee) {full->
-        movieFullscreen=full;indicators.visibility=View.GONE;quietNav.visibility=if(full || navigation.page==HubNavigation.Page.HOME)View.GONE else View.VISIBLE
+        movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
         health.playback=full
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
@@ -161,15 +192,7 @@ internal class HubPages(
         HubNavigation.Page.values().forEach { page ->
             val button=label(page.title,14f)
             decorate(button) { select(page) }
-            val icon=when(page) {
-                HubNavigation.Page.HOME->R.drawable.ic_house;HubNavigation.Page.GHOST->R.drawable.ic_ghost_line
-                HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
-                HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
-                HubNavigation.Page.MARQUEE->R.drawable.ic_play
-                HubNavigation.Page.NOTES->R.drawable.ic_note
-                HubNavigation.Page.SHOPPING->R.drawable.ic_cart
-            }
-            navigationIcon(button,icon)
+            navigationIcon(button,hubPageIcon(page))
             buttons[page]=button
             nav.addView(button,navigationParams())
         }
@@ -206,11 +229,18 @@ internal class HubPages(
             hideNavigation();interacted();(context as? android.app.Activity)?.let {activity->GhostHome.controls(activity)}
         }},LinearLayout.LayoutParams(-1,dp(56)))
         drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
-        // A small, quiet way out of every page (Home Assistant and Marquee take the swipes): ⌂ goes Home,
-        // ☰ opens all the pages. Faint until touched, so it doesn't draw the eye.
-        quietNav.addView(quietButton("⌂","Go to Home") {select(HubNavigation.Page.HOME)},LinearLayout.LayoutParams(dp(44),dp(44)))
-        quietNav.addView(quietButton("☰","Show all pages") {showNavigation()},LinearLayout.LayoutParams(dp(44),dp(44)).apply {leftMargin=dp(2)})
-        addView(quietNav,LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply {setMargins(dp(6),dp(6),0,0)})
+        // Option F: no buttons. Swipe in from either edge (works on every page), the next page peeks in
+        // with its name; small dots show where you are; pull down from the top (or tap the handle) for all.
+        HubNavigation.Page.values().forEach {_->dots.addView(View(context),LinearLayout.LayoutParams(dp(8),dp(8)).apply {setMargins(dp(4),0,dp(4),0)})}
+        addView(leftHint,LayoutParams(dp(84),-2,Gravity.START or Gravity.CENTER_VERTICAL))
+        addView(rightHint,LayoutParams(dp(84),-2,Gravity.END or Gravity.CENTER_VERTICAL))
+        addView(dots,LayoutParams(-2,dp(12),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(10)})
+        addView(pageName,LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(30)})
+        grab.setOnClickListener {interacted();showNavigation()}
+        addView(grab,LayoutParams(dp(120),dp(28),Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        peek.addView(peekIcon,LinearLayout.LayoutParams(dp(56),dp(56)).apply {bottomMargin=dp(14)})
+        peek.addView(peekTitle,LinearLayout.LayoutParams(-1,-2))
+        addView(peek,LayoutParams(dp(PEEK_WIDTH),-1).apply {setMargins(0,dp(24),0,dp(24))})
         addView(drawer,LayoutParams(-1,-1))
         updateCameras(emptyList(),null)
         drawRooms();drawCalendar();renderPage()
@@ -232,14 +262,71 @@ internal class HubPages(
         return false
     }
 
-    private fun quietButton(text:String,description:String,click:()->Unit)=Ui.text(context,text,20f,Ui.TEXT).apply {
-        gravity=Gravity.CENTER;isClickable=true;isFocusable=true;contentDescription=description
-        setOnTouchListener {_,e->
-            when(e.actionMasked){android.view.MotionEvent.ACTION_DOWN->quietNav.animate().alpha(1f).setDuration(80).start()
-                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->quietNav.animate().alpha(QUIET_ALPHA).setStartDelay(1200).setDuration(400).start()}
-            false
+    private fun edgeHint()=Ui.text(context,"",13f,Ui.TEXT2).apply {
+        gravity=Gravity.CENTER;alpha=0f;compoundDrawablePadding=dp(6)
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private fun iconOf(page:HubNavigation.Page,size:Int,tint:Int)=context.getDrawable(hubPageIcon(page))?.mutate()?.apply {
+        setTint(tint);setBounds(0,0,dp(size),dp(size))
+    }
+
+    /** Follow an edge drag: the page in [direction] slides in from that side by [distance] px. */
+    fun peek(direction:Int,distance:Float) {
+        if(navigationOpen || movieFullscreen)return
+        val next=navigation.neighbour(direction)
+        val width=dp(PEEK_WIDTH).toFloat()
+        if(peek.visibility!=View.VISIBLE || peekTitle.text!=next.title) {
+            peekTitle.text=next.title
+            peekIcon.setImageDrawable(context.getDrawable(hubPageIcon(next))?.mutate()?.apply {setTint(Ui.ACCENT_SOFT)})
+            (peek.layoutParams as LayoutParams).gravity=if(direction<0)Gravity.END else Gravity.START
+            peek.animate().cancel();peek.alpha=1f;peek.visibility=View.VISIBLE;peek.bringToFront();peek.requestLayout()
+            leftHint.animate().alpha(0f).setDuration(120).start();rightHint.animate().alpha(0f).setDuration(120).start()
         }
-        setOnClickListener {interacted();click()}
+        val shown=distance.coerceIn(0f,width)
+        peek.translationX=if(direction<0)width-shown else shown-width
+    }
+
+    /** The finger lifted: change page if [commit], otherwise slide the peek back out. */
+    fun endPeek(direction:Int,commit:Boolean) {
+        if(peek.visibility!=View.VISIBLE){if(commit)swipePage(direction);return}
+        val width=dp(PEEK_WIDTH).toFloat()
+        if(commit) {
+            peek.animate().translationX(0f).setDuration(110).withEndAction {
+                swipePage(direction)
+                peek.animate().alpha(0f).setDuration(220).withEndAction {peek.visibility=View.GONE;peek.alpha=1f}.start()
+            }.start()
+        } else {
+            peek.animate().translationX(if(direction<0)width else -width).setDuration(180).withEndAction {peek.visibility=View.GONE}.start()
+        }
+    }
+
+    /** Dots, hints and handle follow the page; hidden while a film plays full screen. */
+    private fun edgeChrome() {
+        val hidden=movieFullscreen
+        dots.visibility=if(hidden)View.GONE else View.VISIBLE
+        grab.visibility=if(hidden)View.GONE else View.VISIBLE
+        if(hidden){leftHint.alpha=0f;rightHint.alpha=0f;pageName.alpha=0f;return}
+        val current=navigation.page
+        HubNavigation.Page.values().forEachIndexed {i,page->
+            val dot=dots.getChildAt(i) ?: return@forEachIndexed
+            val on=page==current
+            dot.background=Ui.round(if(on)Ui.ACCENT_SOFT else 0xFF4A4460.toInt(),dp(4).toFloat())
+            (dot.layoutParams as LinearLayout.LayoutParams).width=dp(if(on)22 else 8)
+        }
+        dots.requestLayout()
+        val back=navigation.neighbour(1);val forward=navigation.neighbour(-1)
+        leftHint.text="‹ ${back.title}";leftHint.setCompoundDrawables(null,iconOf(back,26,Ui.TEXT2),null,null)
+        rightHint.text="${forward.title} ›";rightHint.setCompoundDrawables(null,iconOf(forward,26,Ui.TEXT2),null,null)
+        if(shownPage!=current) {
+            shownPage=current
+            // Briefly say where you are and what's either side, then get out of the way.
+            pageName.text=current.title
+            listOf(pageName to 1f,leftHint to HINT_ALPHA,rightHint to HINT_ALPHA).forEach {(v,a)->
+                v.animate().cancel();v.alpha=a
+                v.animate().alpha(0f).setStartDelay(2200).setDuration(600).start()
+            }
+            announceForAccessibility(current.title)
+        }
     }
     private fun navigationIcon(view:TextView,res:Int) {
         val icon=context.getDrawable(res)?.mutate() ?: return
@@ -281,8 +368,10 @@ internal class HubPages(
         liveCameras.setActive(cameraPage)
         marquee.setActive(mediaPage,navigation.talking && navigation.page==HubNavigation.Page.GHOST)
         ghost.visibility=View.VISIBLE
-        quietNav.visibility=if(navigation.page==HubNavigation.Page.HOME || movieFullscreen)View.GONE else View.VISIBLE
-        quietNav.bringToFront();if(navigationOpen)drawer.bringToFront()
+        edgeChrome()
+        listOf(leftHint,rightHint,dots,pageName,grab).forEach {it.bringToFront()}
+        if(peek.visibility==View.VISIBLE)peek.bringToFront()
+        if(navigationOpen)drawer.bringToFront()
         if(navigation.page==HubNavigation.Page.CALENDAR)calendarPage?.refresh()
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
@@ -298,6 +387,12 @@ internal class HubPages(
     }
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
         super.onLayout(changed,left,top,right,bottom)
+        // Android's back gesture also lives on the side edges. Claim a band in the middle of each edge
+        // (Android allows up to 200dp per edge) so a page swipe there isn't taken as "back".
+        if(android.os.Build.VERSION.SDK_INT>=29 && width>0 && height>0) {
+            val band=dp(EDGE_BAND);val tall=dp(200).coerceAtMost(height);val top=(height-tall)/2
+            systemGestureExclusionRects=listOf(Rect(0,top,band,top+tall),Rect(width-band,top,width,top+tall))
+        }
         val target=when(navigation.page) {
             HubNavigation.Page.GHOST->viewport
             HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
@@ -447,3 +542,7 @@ internal class HubPages(
             }.setNegativeButton("Cancel",null).show()
     }
 }
+
+/** Width of the card that slides in from an edge, and of the edge band that starts a page swipe. */
+internal const val PEEK_WIDTH=300
+internal const val EDGE_BAND=36

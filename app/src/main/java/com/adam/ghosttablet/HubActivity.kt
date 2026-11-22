@@ -98,6 +98,8 @@ class HubActivity : AppCompatActivity() {
     private var updateHomeGhostSize:(()->Unit)?=null
     private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
     private val pageSwipe by lazy {HubSwipeGesture(dp(72).toFloat(),true)}
+    private val edgeDrag by lazy {HubEdgeDrag(dp(16).toFloat(),resources.displayMetrics.density*.9f)}
+    private var edgeDirection=0
     private lateinit var main: LinearLayout
     private lateinit var clock: TextView
     private lateinit var date: TextView
@@ -189,7 +191,7 @@ class HubActivity : AppCompatActivity() {
                 if(hubPages.hideNavigation())return
                 if(hubPages.marqueeBack())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
-                else android.widget.Toast.makeText(this@HubActivity,"Swipe left or right to switch pages, or swipe down from the top for every page.",android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(this@HubActivity,"Swipe in from the left or right edge to change page, or swipe down from the top for every page.",android.widget.Toast.LENGTH_SHORT).show()
             }
         })
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
@@ -257,7 +259,8 @@ class HubActivity : AppCompatActivity() {
         MarqueeVoiceBridge.detach()
         AppState.inForeground = false
         pullNavigation.end();pageSwipe.end()
-        if(::hubPages.isInitialized){hubPages.hideNavigation();hubPages.pauseEmbeddedPages()}
+        val peeking=edgeDrag.dragging;edgeDrag.end(0f)
+        if(::hubPages.isInitialized){if(peeking)hubPages.endPeek(edgeDirection,false);hubPages.hideNavigation();hubPages.pauseEmbeddedPages()}
         Bus.unlisten(busListener)
         try { unregisterReceiver(battery) } catch (_: Exception) { }
         ui.removeCallbacks(tick); ui.removeCallbacks(refresh)
@@ -292,9 +295,21 @@ class HubActivity : AppCompatActivity() {
                     val edge=dp(28).toFloat()
                     pullNavigation.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.navigation(interactive,ev.y,edge,dp(112).toFloat()))
                     val rail=hubPages.pageNavigationTouch(ev.rawX,ev.rawY)
-                    pageSwipe.down(ev.rawX,ev.rawY,allowed && !hubPages.mediaFullscreen && (rail || HubSwipeRegion.page(interactive,ev.x,window.decorView.width.toFloat(),edge)))
+                    // Option F: the side edges change page on every page, even ones that keep their own drags.
+                    val side=if(allowed && !hubPages.mediaFullscreen)HubEdge.side(ev.x,window.decorView.width.toFloat(),dp(EDGE_BAND).toFloat()) else 0
+                    edgeDrag.down(ev.rawX,ev.rawY,side,ev.eventTime);edgeDirection=HubEdge.direction(side)
+                    pageSwipe.down(ev.rawX,ev.rawY,side==0 && allowed && !hubPages.mediaFullscreen && (rail || HubSwipeRegion.page(interactive,ev.x,window.decorView.width.toFloat(),edge)))
                 }
                 android.view.MotionEvent.ACTION_MOVE->{
+                    val wasDragging=edgeDrag.dragging
+                    if(edgeDrag.move(ev.rawX,ev.rawY,ev.pointerCount,ev.eventTime)) {
+                        if(!wasDragging) {
+                            val cancel=android.view.MotionEvent.obtain(ev);cancel.action=android.view.MotionEvent.ACTION_CANCEL
+                            super.dispatchTouchEvent(cancel);cancel.recycle()
+                            pullNavigation.end();pageSwipe.end()
+                        }
+                        hubPages.peek(edgeDirection,edgeDrag.distance);return true
+                    }
                     val pull=pullNavigation.move(ev.rawX,ev.rawY,ev.pointerCount)
                     val direction=if(pullNavigation.consuming)0 else pageSwipe.move(ev.rawX,ev.rawY,ev.pointerCount)
                     if(pull!=0 || direction!=0) {
@@ -305,9 +320,15 @@ class HubActivity : AppCompatActivity() {
                     if(pullNavigation.consuming || pageSwipe.consuming)return true
                 }
                 android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{
+                    if(edgeDrag.dragging) {
+                        val go=edgeDrag.end(window.decorView.width.toFloat()) && ev.actionMasked==android.view.MotionEvent.ACTION_UP
+                        pullNavigation.end();pageSwipe.end();hubPages.endPeek(edgeDirection,go);return true
+                    }
+                    edgeDrag.end(0f)
                     val used=pullNavigation.end();val swiped=pageSwipe.end();if(used || swiped)return true
                 }
                 android.view.MotionEvent.ACTION_POINTER_DOWN->{
+                    if(edgeDrag.dragging)return true
                     if(pullNavigation.consuming || pageSwipe.consuming)return true
                     pullNavigation.end();pageSwipe.end()
                 }
