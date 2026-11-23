@@ -25,24 +25,24 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Ghost's look (the design approved on the canvas, Nov 2026): dark ground, lavender
- * accent, amber only for camera alerts. Sora/Inter in the mockups → the system's
+ * Ghost's look (approved on the canvas, 24 Nov 2026): pure black ground, amber accent,
+ * deeper orange for camera alerts. Sora/Inter in the mockups → the system's
  * light/regular sans here, so no font files ship with the app.
  */
 object Ui {
-    val BG = Color.parseColor("#0B0A12")
-    val SURFACE = Color.parseColor("#16141F")
-    val SURFACE2 = Color.parseColor("#1F1C2C")
-    val LINE = Color.parseColor("#2A2639")
-    val TEXT = Color.parseColor("#EEEAFB")
-    val TEXT2 = Color.parseColor("#DCD6F2")
-    val DIM = Color.parseColor("#A39DBB")
-    val FAINT = Color.parseColor("#8F89A8")
-    val ACCENT = Color.parseColor("#B8A6FF")
-    val ACCENT_SOFT = Color.parseColor("#C9BCFF")
-    val ON_BG = Color.parseColor("#2A2150")
+    val BG = Color.parseColor("#000000")
+    val SURFACE = Color.parseColor("#0E0E11")
+    val SURFACE2 = Color.parseColor("#17171C")
+    val LINE = Color.parseColor("#1F1F25")
+    val TEXT = Color.parseColor("#F2F2F5")
+    val TEXT2 = Color.parseColor("#C8C8D0")
+    val DIM = Color.parseColor("#A8A8B3")
+    val FAINT = Color.parseColor("#8E8E99")
+    val ACCENT = Color.parseColor("#FFB347")
+    val ACCENT_SOFT = Color.parseColor("#FFC77A")
+    val ON_BG = Color.parseColor("#2B1E0C")
     val OK = Color.parseColor("#6FDDB0")
-    val AMBER = Color.parseColor("#FFB86B")
+    val AMBER = Color.parseColor("#FF9457")
     val SUN = Color.parseColor("#FFD46B")
     val END = Color.parseColor("#FF8F7A")
     val RAIN = Color.parseColor("#9CC8FF")

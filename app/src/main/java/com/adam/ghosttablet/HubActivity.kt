@@ -94,7 +94,14 @@ class HubActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private val hubNavigation=HubNavigation()
     private lateinit var hubPages:HubPages
-    private lateinit var widgetGrid:HubWidgetGrid
+    private lateinit var homeStatus:TextView
+    private lateinit var homeSaid:TextView
+    private lateinit var skyBox:FrameLayout
+    private lateinit var weatherDetails:LinearLayout
+    private lateinit var fireBox:LinearLayout
+    private lateinit var doorbell:HubLiveCameras
+    private lateinit var doorLabel:TextView
+    private var doorbellName:String?=null
     private var updateHomeGhostSize:(()->Unit)?=null
     private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
     private val pageSwipe by lazy {HubSwipeGesture(dp(72).toFloat(),true)}
@@ -242,7 +249,6 @@ class HubActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED)
         GhostService.syncWake(this)
         refreshLink()
-        if(::widgetGrid.isInitialized)widgetGrid.update(HubWidgetSettings.widgets(this))
         updateHomeGhostSize?.invoke()
         lastActivity = android.os.SystemClock.elapsedRealtime()
         tick.run()
@@ -387,39 +393,75 @@ class HubActivity : AppCompatActivity() {
         },LinearLayout.LayoutParams(dp(64),dp(40)))
         main.addView(masthead,LinearLayout.LayoutParams(-1,-2))
 
-        // Approved Frosted Glass layout: weather left, household cards middle, news right.
-        val left=panel()
-        val clockRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
+        // Home (approved on the canvas, 24 Nov 2026): Ghost fills the left panel, one full weather
+        // panel in the middle (live sky on top, details and fire warnings below), news over the live
+        // front doorbell on the right. Notes, Shopping and Today live on their own pages (swipe or voice).
+        val left=panel().apply {gravity=Gravity.CENTER_HORIZONTAL}
+        val ghostRoom=FrameLayout(this)
         val homeGhostDock=FrameLayout(this).apply { contentDescription="Ghost — tap to talk" }
-        clockRow.addView(homeGhostDock,LinearLayout.LayoutParams(dp(124),dp(140)))
-        val clockWords=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL }
-        clock=Ui.text(this,"",54f,Ui.TEXT,Ui.MEDIUM).apply {letterSpacing=-.04f;maxLines=1;setAutoSizeTextTypeUniformWithConfiguration(24,54,2,android.util.TypedValue.COMPLEX_UNIT_SP)}
-        date=Ui.text(this,"",14f,Ui.TEXT2).apply {setPadding(0,dp(6),0,dp(8));maxLines=2;ellipsize=TextUtils.TruncateAt.END}
-        cityText=Ui.text(this,"",14f,Ui.TEXT2).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END}
-        greetLbl=Ui.text(this,"",17f,Ui.ACCENT_SOFT,Ui.LIGHT).apply {setPadding(0,dp(5),0,0);visibility=View.GONE;maxLines=2}
-        clockWords.addView(clock);clockWords.addView(date);clockWords.addView(cityText);clockWords.addView(greetLbl)
-        clockRow.addView(clockWords,LinearLayout.LayoutParams(0,-2,1f));left.addView(clockRow)
-        updateHomeGhostSize={
-            val available=(left.width-left.paddingLeft-left.paddingRight).takeIf {it>0}
-            val preferred=dp((HubWidgetSettings.ghostDp(this)*1.45f).toInt())
-            val heightLimit=if(left.height>0)((left.height-dp(230)).coerceAtLeast(dp(90))/1.13f).toInt() else preferred
-            val width=minOf(preferred,heightLimit,if(available==null)preferred else (available*.76f).toInt().coerceAtLeast(dp(80)))
-            val height=(width*1.13f).toInt()
-            if(homeGhostDock.layoutParams.width!=width || homeGhostDock.layoutParams.height!=height)
-                homeGhostDock.layoutParams=LinearLayout.LayoutParams(width,height)
+        ghostRoom.addView(homeGhostDock,FrameLayout.LayoutParams(dp(220),dp(248),Gravity.CENTER))
+        left.addView(ghostRoom,LinearLayout.LayoutParams(-1,0,1f))
+        homeStatus=Ui.text(this,"",16f,Ui.ACCENT,Ui.REGULAR).apply {gravity=Gravity.CENTER;maxLines=2;setPadding(0,dp(6),0,dp(4))}
+        left.addView(homeStatus,LinearLayout.LayoutParams(-1,-2))
+        greetLbl=Ui.text(this,"",17f,Ui.ACCENT_SOFT,Ui.LIGHT).apply {gravity=Gravity.CENTER;setPadding(0,dp(2),0,dp(4));visibility=View.GONE;maxLines=2}
+        left.addView(greetLbl,LinearLayout.LayoutParams(-1,-2))
+        homeSaid=Ui.text(this,"",16f,Ui.TEXT).apply {
+            maxLines=4;ellipsize=TextUtils.TruncateAt.END;setLineSpacing(0f,1.1f);visibility=View.GONE
+            background=Ui.round(Ui.SURFACE2,dp(18).toFloat());setPadding(dp(14),dp(12),dp(14),dp(12))
         }
-        left.addOnLayoutChangeListener {_,_,_,_,_,_,_,_,_->updateHomeGhostSize?.invoke()}
-        updateHomeGhostSize?.invoke()
+        left.addView(homeSaid,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(8)})
+        left.addView(Ui.text(this,"Tap to talk",17f,Ui.BG,Ui.MEDIUM).apply {
+            gravity=Gravity.CENTER;isClickable=true;isFocusable=true;contentDescription="Tap to talk to Ghost"
+            background=Ui.round(Ui.ACCENT,dp(28).toFloat());setOnClickListener {toggleTalk()}
+        },LinearLayout.LayoutParams(-1,dp(56)).apply {topMargin=dp(12)})
+        // Ghost as big as the panel allows (it keeps the companion's 1 : 1.13 shape).
+        updateHomeGhostSize={
+            val w=ghostRoom.width;val h=ghostRoom.height
+            if(w>0 && h>0) {
+                val width=minOf((w*.94f).toInt(),(h/1.13f).toInt()).coerceAtLeast(dp(80));val height=(width*1.13f).toInt()
+                val lp=homeGhostDock.layoutParams as FrameLayout.LayoutParams
+                if(lp.width!=width || lp.height!=height)homeGhostDock.layoutParams=FrameLayout.LayoutParams(width,height,Gravity.CENTER)
+            }
+        }
+        ghostRoom.addOnLayoutChangeListener {_,_,_,_,_,_,_,_,_->ghostRoom.post {updateHomeGhostSize?.invoke()}}
+
+        val weatherPanel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;FrostedUi.card(this,24);clipToOutline=true
+        }
+        skyBox=FrameLayout(this).apply {background=skyGradient(true)}
         sky=FrostedWeatherSky(this).apply {contentDescription="Animated weather"}
-        left.addView(sky,LinearLayout.LayoutParams(-1,0,1f))
-        val nowRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(4),0,dp(10))}
-        tempText=Ui.text(this,"—",54f,Ui.TEXT,Ui.LIGHT)
-        descText=Ui.text(this,"",17f,Ui.TEXT2).apply {setPadding(dp(14),0,0,0);maxLines=2}
-        nowRow.addView(tempText);nowRow.addView(descText,LinearLayout.LayoutParams(0,-2,1f));left.addView(nowRow)
-        weatherReport=Ui.text(this,"",12f,Ui.TEXT2).apply {visibility=View.GONE;setPadding(0,0,0,dp(5))}
-        left.addView(weatherReport)
+        skyBox.addView(sky,FrameLayout.LayoutParams(-1,-1))
+        val clockWords=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(14),dp(20),0) }
+        clock=Ui.text(this,"",54f,Color.WHITE,Ui.MEDIUM).apply {letterSpacing=-.04f;maxLines=1;setShadowLayer(dp(8).toFloat(),0f,0f,0x66000000)
+            setAutoSizeTextTypeUniformWithConfiguration(24,54,2,android.util.TypedValue.COMPLEX_UNIT_SP)}
+        date=Ui.text(this,"",15f,Color.WHITE).apply {setPadding(0,dp(4),0,0);maxLines=1;ellipsize=TextUtils.TruncateAt.END;setShadowLayer(dp(6).toFloat(),0f,0f,0x66000000)}
+        cityText=Ui.text(this,"",14f,0xE6FFFFFF.toInt()).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END;setShadowLayer(dp(6).toFloat(),0f,0f,0x66000000)}
+        clockWords.addView(clock);clockWords.addView(date);clockWords.addView(cityText)
+        skyBox.addView(clockWords,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START))
+        // fade the sky into the panel so the details below read as one card
+        skyBox.addView(View(this).apply {background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0x000E0E11,0xEB0E0E11.toInt()))},FrameLayout.LayoutParams(-1,dp(80),Gravity.BOTTOM))
+        val nowRow=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.BOTTOM;setPadding(dp(20),0,dp(20),dp(12))}
+        tempText=Ui.text(this,"—",60f,Color.WHITE,Ui.LIGHT).apply {setShadowLayer(dp(8).toFloat(),0f,0f,0x66000000)}
+        descText=Ui.text(this,"",18f,Color.WHITE).apply {setPadding(dp(14),0,0,dp(12));maxLines=2;setShadowLayer(dp(6).toFloat(),0f,0f,0x66000000)}
+        nowRow.addView(tempText);nowRow.addView(descText,LinearLayout.LayoutParams(0,-2,1f))
+        skyBox.addView(nowRow,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        weatherPanel.addView(skyBox,LinearLayout.LayoutParams(-1,0,1.15f))
+        val weatherBody=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(10),dp(16),dp(14))}
+        weatherDetails=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL}
+        weatherBody.addView(weatherDetails,LinearLayout.LayoutParams(-1,-2))
         forecast=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL}
-        left.addView(forecast)
+        weatherBody.addView(forecast,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(10)})
+        weatherReport=Ui.text(this,"",12f,Ui.DIM).apply {visibility=View.GONE;setPadding(0,dp(6),0,0)}
+        weatherBody.addView(weatherReport)
+        fireBox=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;isClickable=true;isFocusable=true
+            contentDescription="Fire danger and emergency warnings. Tap for details.";setOnClickListener {showFires()}
+        }
+        weatherBody.addView(View(this),LinearLayout.LayoutParams(-1,0,1f))
+        weatherBody.addView(fireBox,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(8)})
+        weatherPanel.addView(weatherBody,LinearLayout.LayoutParams(-1,0,1f))
+        renderFire(null)
 
         fun householdCard(title:String,icon:Int,content:LinearLayout,add:(()->Unit)?=null):LinearLayout {
             val card=panel()
@@ -451,9 +493,32 @@ class HubActivity : AppCompatActivity() {
         news=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         news.addView(tv("Loading headlines…",16f,Ui.TEXT2))
         newsPanel.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(news)},LinearLayout.LayoutParams(-1,0,1f))
-        widgetGrid=HubWidgetGrid(this,mapOf("weather" to left,"today" to todayCard,"notes" to notesCard,"shopping" to shoppingCard,"news" to newsPanel))
-        widgetGrid.update(HubWidgetSettings.widgets(this))
-        val dashboard:View=widgetGrid
+
+        // Live front doorbell: streams only while Home is showing (paused under night/photos/other pages).
+        val doorPanel=FrameLayout(this).apply {FrostedUi.card(this,24);clipToOutline=true}
+        doorbell=HubLiveCameras(this,opening="Opening the front door camera…",renew=true) {loadDoorbell()}.apply {follow=true}
+        doorPanel.addView(doorbell,FrameLayout.LayoutParams(-1,-1))
+        doorLabel=Ui.text(this,"Front door",13f,Color.WHITE).apply {
+            background=Ui.round(0x99000000.toInt(),dp(12).toFloat());setPadding(dp(10),dp(5),dp(10),dp(5))
+        }
+        val chips=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;setPadding(dp(12),dp(12),dp(12),0)}
+        chips.addView(doorLabel)
+        chips.addView(Ui.text(this,"LIVE",12f,Color.WHITE,Ui.MEDIUM).apply {
+            background=Ui.round(0xFFE04A4A.toInt(),dp(12).toFloat());setPadding(dp(10),dp(5),dp(10),dp(5))
+        },LinearLayout.LayoutParams(-2,-2).apply {leftMargin=dp(8)})
+        doorPanel.addView(chips,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START))
+        doorPanel.addView(Ui.iconButton(this,R.drawable.ic_camera,"Open the front door camera full screen",50,0x99000000.toInt(),Color.WHITE) {
+            doorbellName?.let {openCamera(it)} ?: openCameras()
+        },FrameLayout.LayoutParams(dp(50),dp(50),Gravity.BOTTOM or Gravity.END).apply {setMargins(0,0,dp(12),dp(12))})
+        val rightColumn=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        rightColumn.addView(newsPanel,LinearLayout.LayoutParams(-1,0,1f).apply {bottomMargin=dp(10)})
+        rightColumn.addView(doorPanel,LinearLayout.LayoutParams(-1,0,1f))
+
+        val home=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;setPadding(dp(5),dp(5),dp(5),dp(5))}
+        home.addView(left,LinearLayout.LayoutParams(0,-1,.26f).apply {rightMargin=dp(10)})
+        home.addView(weatherPanel,LinearLayout.LayoutParams(0,-1,.44f).apply {rightMargin=dp(10)})
+        home.addView(rightColumn,LinearLayout.LayoutParams(0,-1,.30f))
+        val dashboard:View=home
 
         // bottom bar: ghost, what to say / last reply, link, cameras, settings
         val bar = LinearLayout(this).apply {
@@ -500,7 +565,7 @@ class HubActivity : AppCompatActivity() {
                     done(r.getOrNull(),r.exceptionOrNull()?.message)
                 }
             },editWidgets={
-                HubWidgetEditor.show(this) {widgetGrid.update(HubWidgetSettings.widgets(this));updateHomeGhostSize?.invoke()}
+                HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
                 if(!dashboardRefreshing){ui.removeCallbacks(refresh);refresh.run()}
@@ -573,7 +638,7 @@ class HubActivity : AppCompatActivity() {
         root.addView(photoLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // night: just a dim clock; a touch wakes the hub for a minute
-        night = Ui.text(this, "", 120f, Color.parseColor("#3A3550"), Ui.THIN).apply {
+        night = Ui.text(this, "", 120f, Color.parseColor("#8A5E3E"), Ui.THIN).apply {
             gravity = Gravity.CENTER
             setBackgroundColor(Color.BLACK)
             visibility = View.GONE
@@ -716,27 +781,29 @@ class HubActivity : AppCompatActivity() {
                 weatherReport.text=(if(saved)"Last weather report · " else "Weather report · ")+
                     SimpleDateFormat(if(age>6*60*60_000L)"EEE h:mm a" else "h:mm a",Locale.getDefault()).format(Date((reported*1000).toLong()))
             }
+            skyBox.background=skyGradient(w.optBoolean("is_day", true))
+            renderWeatherDetails(w)
             forecast.removeAllViews()
             val days = w.optJSONArray("days") ?: JSONArray()
-            for (i in 0 until minOf(3, days.length())) {
+            for (i in 0 until minOf(7, days.length())) {
                 val x = days.getJSONObject(i)
                 val label = if (i == 0) "Today" else try {
                     SimpleDateFormat("EEE", Locale.getDefault()).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(x.optString("date"))!!)
                 } catch (_: Exception) { "" }
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                    background = FrostedUi.glass(this@HubActivity,14)
-                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    setPadding(dp(2), dp(4), dp(2), dp(4))
+                    contentDescription = "$label: ${x.optString("desc")}, ${x.optInt("min")} to ${x.optInt("max")} degrees"
                 }
                 fun line(t: String, size: Float, c: Int = Ui.TEXT) = tv(t, size, c).apply { maxLines = 1; gravity = Gravity.CENTER }
-                cell.addView(line(label, 13f, Color.parseColor("#CFC9E6")))
-                cell.addView(Ui.icon(this, Ui.weatherIcon(x.optInt("code")), 24).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(4); bottomMargin = dp(2) } })
-                cell.addView(line("${x.optInt("min")}–${x.optInt("max")}°", 13f))
-                val rain = if (x.isNull("rain") || x.optInt("rain") < 30) " " else "💧${x.optInt("rain")}%"
-                cell.addView(line(rain, 11f, Ui.RAIN))
-                forecast.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(6) })
+                cell.addView(line(label, 12f, if (i == 0) Ui.ACCENT else Ui.DIM))
+                cell.addView(Ui.icon(this, Ui.weatherIcon(x.optInt("code")), 22).apply { (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(3); bottomMargin = dp(2) } })
+                cell.addView(line("${x.optInt("max")}°", 15f))
+                cell.addView(line("${x.optInt("min")}°", 12f, Ui.DIM))
+                forecast.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
         }
+        if (d.has("fire")) renderFire(d.optJSONObject("fire"))
         agenda.removeAllViews()
         val cal = d.optJSONObject("calendar") ?: JSONObject()
         if (!cal.optBoolean("connected")) agenda.addView(tv("Add a calendar link on the server admin page.", 15f, Ui.DIM).apply { setPadding(0, dp(10), 0, 0) })
@@ -786,7 +853,7 @@ class HubActivity : AppCompatActivity() {
                 imageTintList=android.content.res.ColorStateList.valueOf(Ui.ACCENT_SOFT)
                 importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            row.addView(picture,LinearLayout.LayoutParams(dp(if(featured)156 else 84),dp(if(featured)156 else 60)).apply {rightMargin=dp(12)})
+            row.addView(picture,LinearLayout.LayoutParams(dp(if(featured)96 else 64),dp(if(featured)96 else 48)).apply {rightMargin=dp(12)})
             val words=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
             val source=item.optString("source").ifBlank {item.optString("provider","News")}
             val published=try {java.time.format.DateTimeFormatter.ofPattern("EEE HH:mm",Locale.getDefault())
@@ -810,7 +877,7 @@ class HubActivity : AppCompatActivity() {
                 }}
             }
             news.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(if(featured)8 else 0)})
-            if(i>0)news.addView(View(this).apply {setBackgroundColor(0x33c9bcff)},LinearLayout.LayoutParams(-1,dp(1)))
+            if(i>0)news.addView(View(this).apply {setBackgroundColor(Ui.LINE)},LinearLayout.LayoutParams(-1,dp(1)))
             NewsImages.load(this,item.optString("image"),picture)
         }
     }
@@ -874,6 +941,64 @@ class HubActivity : AppCompatActivity() {
             val v=r.getOrNull()
             if(v!=null && v.has("path"))startActivity(CameraFeedActivity.intent(this@HubActivity,v.getString("path"),v.optString("title",name)))
             else android.widget.Toast.makeText(this@HubActivity,r.exceptionOrNull()?.message ?: "Couldn't open $name's map.",android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Daylight blue or a night sky behind the weather animation. */
+    private fun skyGradient(day:Boolean)=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        if(day) intArrayOf(0xFF2C6CB8.toInt(),0xFF5D9AD8.toInt(),0xFF93C1EC.toInt()) else intArrayOf(0xFF05070F.toInt(),0xFF0D1530.toInt(),0xFF1B2444.toInt()))
+
+    /** Feels like · rain · wind · humidity · UV · sunset, each only when the server sent it. */
+    private fun renderWeatherDetails(w:JSONObject) {
+        weatherDetails.removeAllViews()
+        val today=w.optJSONArray("days")?.optJSONObject(0)
+        HubWeather.details(w,today).forEachIndexed {i,item->
+            val tile=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(8),dp(8),dp(8))
+                background=Ui.round(if(item.warn)0x29F29B38 else Ui.SURFACE2,dp(14).toFloat())
+                contentDescription="${item.label} ${item.value}"
+            }
+            tile.addView(tv(item.label,12f,if(item.warn)0xFFFFC98A.toInt() else Ui.DIM).apply {maxLines=1})
+            tile.addView(tv(item.value,17f,if(item.warn)0xFFFFE0BD.toInt() else Ui.TEXT).apply {maxLines=1;setPadding(0,dp(3),0,0)})
+            weatherDetails.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply {if(i>0)leftMargin=dp(8)})
+        }
+        weatherDetails.visibility=if(weatherDetails.childCount==0)View.GONE else View.VISIBLE
+    }
+
+    /** Today's CFA fire danger rating / total fire ban and VicEmergency warnings near home. */
+    private fun renderFire(f:JSONObject?) {
+        if(!::fireBox.isInitialized)return
+        fireBox.removeAllViews()
+        for(line in HubWeather.fireLines(HubWeather.fireStatus(f))) {
+            val row=LinearLayout(this).apply {
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(12),dp(9),dp(12),dp(9))
+                background=Ui.round(line.fill,dp(14).toFloat(),line.edge,if(line.edge!=0)dp(1) else 0)
+            }
+            row.addView(Ui.icon(this,if(line.shield)R.drawable.ic_check else R.drawable.ic_alert,20,line.text))
+            val words=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(10),0,0,0)}
+            words.addView(tv(line.title,15f,line.text,bold=true).apply {maxLines=2;ellipsize=TextUtils.TruncateAt.END})
+            if(line.detail.isNotBlank())words.addView(tv(line.detail,13f,line.text).apply {maxLines=2;ellipsize=TextUtils.TruncateAt.END;alpha=.85f})
+            row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+            fireBox.addView(row,LinearLayout.LayoutParams(-1,-2).apply {if(fireBox.childCount>0)topMargin=dp(6)})
+        }
+    }
+
+    /** Home's live doorbell: the camera that looks like the front door, opened as a short-lived link. */
+    private fun loadDoorbell() {
+        lifecycleScope.launch {
+            val result=withContext(Dispatchers.IO) {
+                try {
+                    val api=ServerApi(this@HubActivity)
+                    val cams=api.cameraStatus().optJSONArray("cameras") ?: JSONArray()
+                    val name=HubWeather.doorbell((0 until cams.length()).map {cams.getJSONObject(it).optString("name")})
+                    if(name==null)Result.failure(IllegalStateException("No cameras are set up yet."))
+                    else Result.success(name to api.cameraView(name).getString("path"))
+                } catch(e:Exception){Result.failure(e)}
+            }
+            val ok=result.getOrNull()
+            if(ok==null){doorbell.error(result.exceptionOrNull()?.message ?: "Can't reach the front door camera.");return@launch}
+            doorbellName=ok.first;doorLabel.text=ok.first
+            doorbell.show(ok.second)
         }
     }
 
@@ -1064,7 +1189,14 @@ class HubActivity : AppCompatActivity() {
             else -> if (wakeListening) (if (Prefs.bareGhost(this)) "Say “Ghost” — or tap me" else "Say “Hey Ghost” — or tap me")
                     else "Tap to talk"
         }
+        if(::homeStatus.isInitialized)homeStatus.text=status.text
         if (s != "idle") { awakeUntil = System.currentTimeMillis() + 60_000; applyNight() }
+    }
+
+    /** What Ghost last said, in a bubble under Ghost on Home. */
+    private fun homeSays(text:String) {
+        if(!::homeSaid.isInitialized)return
+        homeSaid.text=text.trim();homeSaid.visibility=if(text.isBlank())View.GONE else View.VISIBLE
     }
 
     private fun applyAmbientEffects() {
@@ -1100,7 +1232,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
             is Bus.Event.Level -> orb.level = e.value
             is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE;hubPages.heard(e.text) }
-            is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text) }
+            is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text);homeSays(e.text) }
             is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
             is Bus.Event.Quiet -> refreshQuiet()
             is Bus.Event.Timers -> {drawTimers();hubPages.timersChanged()}
@@ -1515,8 +1647,10 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun syncWeatherVisibility() {
-        if(::sky.isInitialized)sky.covered=(::night.isInitialized && night.visibility==View.VISIBLE) ||
+        val covered=(::night.isInitialized && night.visibility==View.VISIBLE) ||
             (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
+        if(::sky.isInitialized)sky.covered=covered
+        if(::doorbell.isInitialized)doorbell.covered=covered
     }
 
     private fun stopPhotos() {

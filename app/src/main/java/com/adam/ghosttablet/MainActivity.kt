@@ -52,7 +52,7 @@ class MainActivity : AppCompatActivity() {
 
     private val BG = Color.parseColor("#07060D")
     private val PANEL = Color.parseColor("#14111F")
-    private val ACCENT = Color.parseColor("#B8A6FF")
+    private val ACCENT = Ui.ACCENT
     private val TEXT = Color.parseColor("#E6E0FF")
     private val DIM = Color.parseColor("#8A82A8")
 
