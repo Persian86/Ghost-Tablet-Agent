@@ -80,7 +80,7 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
     fun show(path:String) {
         if(!active)return
         val base=ServerApi(context).base
-        val url=HubCameraLink.resolve(base,path) ?: return error("The live camera link was invalid. Tap Retry to try again.")
+        val url=HubCameraLink.resolve(base,path,bare=onTapPicture!=null) ?: return error("The live camera link was invalid. Tap Retry to try again.")
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true
             v.settings.mediaPlaybackRequiresUserGesture=false
@@ -119,6 +119,16 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
         ui.removeCallbacks(loadTimeout);ui.postDelayed(loadTimeout,30_000L.coerceAtMost(remaining))
         ui.removeCallbacks(expire);ui.postDelayed(expire,remaining)
     }
+    /** Home's doorbell: the picture alone; a tap on it (not on Retry) opens the full camera view. */
+    var onTapPicture:(()->Unit)?=null
+    override fun onInterceptTouchEvent(ev:android.view.MotionEvent)=onTapPicture!=null && status.visibility!=View.VISIBLE
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev:android.view.MotionEvent):Boolean {
+        val tap=onTapPicture ?: return super.onTouchEvent(ev)
+        if(ev.actionMasked==android.view.MotionEvent.ACTION_UP)tap()
+        return true
+    }
+
     /** Home's doorbell: stream only while this view can actually be seen and nothing covers it. */
     var follow=false
     var covered=false

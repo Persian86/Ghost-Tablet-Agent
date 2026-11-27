@@ -100,7 +100,6 @@ class HubActivity : AppCompatActivity() {
     private lateinit var weatherDetails:LinearLayout
     private lateinit var fireBox:LinearLayout
     private lateinit var doorbell:HubLiveCameras
-    private lateinit var doorLabel:TextView
     private var doorbellName:String?=null
     private var updateHomeGhostSize:(()->Unit)?=null
     private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
@@ -498,26 +497,17 @@ class HubActivity : AppCompatActivity() {
         val doorPanel=FrameLayout(this).apply {FrostedUi.card(this,24);clipToOutline=true}
         doorbell=HubLiveCameras(this,opening="Opening the front door camera…",renew=true) {loadDoorbell()}.apply {follow=true}
         doorPanel.addView(doorbell,FrameLayout.LayoutParams(-1,-1))
-        doorLabel=Ui.text(this,"Front door",13f,Color.WHITE).apply {
-            background=Ui.round(0x99000000.toInt(),dp(12).toFloat());setPadding(dp(10),dp(5),dp(10),dp(5))
-        }
-        val chips=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;setPadding(dp(12),dp(12),dp(12),0)}
-        chips.addView(doorLabel)
-        chips.addView(Ui.text(this,"LIVE",12f,Color.WHITE,Ui.MEDIUM).apply {
-            background=Ui.round(0xFFE04A4A.toInt(),dp(12).toFloat());setPadding(dp(10),dp(5),dp(10),dp(5))
-        },LinearLayout.LayoutParams(-2,-2).apply {leftMargin=dp(8)})
-        doorPanel.addView(chips,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START))
-        doorPanel.addView(Ui.iconButton(this,R.drawable.ic_camera,"Open the front door camera full screen",50,0x99000000.toInt(),Color.WHITE) {
-            doorbellName?.let {openCamera(it)} ?: openCameras()
-        },FrameLayout.LayoutParams(dp(50),dp(50),Gravity.BOTTOM or Gravity.END).apply {setMargins(0,0,dp(12),dp(12))})
+        // Just the picture, edge to edge (the viewer's ?bare mode); tap it for the full camera view.
+        doorbell.onTapPicture={doorbellName?.let {openCamera(it)} ?: openCameras()}
+        doorbell.contentDescription="Front door camera, live. Tap to open it full screen."
         val rightColumn=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         rightColumn.addView(newsPanel,LinearLayout.LayoutParams(-1,0,1f).apply {bottomMargin=dp(10)})
         rightColumn.addView(doorPanel,LinearLayout.LayoutParams(-1,0,1f))
 
         val home=LinearLayout(this).apply {orientation=LinearLayout.HORIZONTAL;setPadding(dp(5),dp(5),dp(5),dp(5))}
-        home.addView(left,LinearLayout.LayoutParams(0,-1,.26f).apply {rightMargin=dp(10)})
-        home.addView(weatherPanel,LinearLayout.LayoutParams(0,-1,.44f).apply {rightMargin=dp(10)})
-        home.addView(rightColumn,LinearLayout.LayoutParams(0,-1,.30f))
+        home.addView(left,LinearLayout.LayoutParams(0,-1,.24f).apply {rightMargin=dp(10)})
+        home.addView(weatherPanel,LinearLayout.LayoutParams(0,-1,.34f).apply {rightMargin=dp(10)})
+        home.addView(rightColumn,LinearLayout.LayoutParams(0,-1,.42f))
         val dashboard:View=home
 
         // bottom bar: ghost, what to say / last reply, link, cameras, settings
@@ -997,7 +987,7 @@ class HubActivity : AppCompatActivity() {
             }
             val ok=result.getOrNull()
             if(ok==null){doorbell.error(result.exceptionOrNull()?.message ?: "Can't reach the front door camera.");return@launch}
-            doorbellName=ok.first;doorLabel.text=ok.first
+            doorbellName=ok.first
             doorbell.show(ok.second)
         }
     }
