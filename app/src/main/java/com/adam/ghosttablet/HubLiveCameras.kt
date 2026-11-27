@@ -16,8 +16,13 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 
-/** Keeps the authenticated all-camera viewer inside the swipeable hub. */
-internal class HubLiveCameras(context:Context,private val request:()->Unit):FrameLayout(context) {
+/**
+ * Keeps an authenticated camera viewer inside the swipeable hub: the all-camera grid on the
+ * Cameras page, or (with [renew]) Home's front-doorbell panel, which reopens its ten-minute
+ * link by itself and follows its own visibility so it only streams while Home is on screen.
+ */
+internal class HubLiveCameras(context:Context,private val opening:String="Opening all cameras live…",
+                              private val renew:Boolean=false,private val request:()->Unit):FrameLayout(context) {
     private var web:WebView?=null
     private var active=false
     private var pageFailed=false
@@ -25,7 +30,7 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
     private var scheduled=false
     private val ui=Handler(Looper.getMainLooper())
     private val recovery=CameraRecovery()
-    private val message=Ui.text(context,"Opening all cameras live…",18f,Ui.TEXT).apply {gravity=Gravity.CENTER}
+    private val message=Ui.text(context,opening,if(renew)15f else 18f,Ui.TEXT).apply {gravity=Gravity.CENTER}
     private val retry=Ui.text(context,"Retry",17f,Ui.ACCENT_SOFT).apply {
         gravity=Gravity.CENTER;minHeight=Ui.dp(context,52);isClickable=true;isFocusable=true
         setOnClickListener {recovery.begin(SystemClock.elapsedRealtime());reload()}
@@ -39,7 +44,10 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
         if(active && isAttachedToWindow)request()
     }
     private val expire=Runnable {
-        if(active){stopStream();error("Live view paused after ten minutes. Tap Retry to reopen.")}
+        if(active) {
+            if(renew){recovery.begin(SystemClock.elapsedRealtime());stopStream();reload()}
+            else {stopStream();error("Live view paused after ten minutes. Tap Retry to reopen.")}
+        }
     }
     private val retryFetch=Runnable {if(active && recovery.remaining(SystemClock.elapsedRealtime())>0)reload()}
     private val loadTimeout=Runnable {if(active && !pageFailed)connectionError("The camera view did not open in time.")}
@@ -57,7 +65,7 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
         // Defer until the parent has assigned its HubPages instance and attached.
         post(fetch)
     }
-    fun loading() {if(active){pageFailed=false;message.text="Opening all cameras live…";retry.visibility=View.GONE;status.visibility=View.VISIBLE;status.bringToFront()}}
+    fun loading() {if(active){pageFailed=false;message.text=opening;retry.visibility=View.GONE;status.visibility=View.VISIBLE;status.bringToFront()}}
     fun error(text:String) {if(active){ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);pageFailed=true;message.text=text;retry.visibility=View.VISIBLE;status.visibility=View.VISIBLE;status.bringToFront()}}
     private fun connectionError(text:String) {
         if(!active || pageFailed)return
@@ -103,10 +111,23 @@ internal class HubLiveCameras(context:Context,private val request:()->Unit):Fram
             web=v;addView(v,0,LayoutParams(-1,-1))
         }
         val remaining=recovery.remaining(SystemClock.elapsedRealtime())
-        if(remaining<=0)return error("Live view paused after ten minutes. Tap Retry to reopen.")
+        if(remaining<=0) {
+            if(!renew)return error("Live view paused after ten minutes. Tap Retry to reopen.")
+            recovery.begin(SystemClock.elapsedRealtime())
+        }
         loading();currentLink=url;view.onResume();view.loadUrl(url)
         ui.removeCallbacks(loadTimeout);ui.postDelayed(loadTimeout,30_000L.coerceAtMost(remaining))
         ui.removeCallbacks(expire);ui.postDelayed(expire,remaining)
+    }
+    /** Home's doorbell: stream only while this view can actually be seen and nothing covers it. */
+    var follow=false
+    var covered=false
+        set(value){field=value;if(follow)setActive(shownNow && !value)}
+    private var shownNow=false
+    override fun onVisibilityAggregated(isVisible:Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        shownNow=isVisible
+        if(follow)setActive(isVisible && !covered)
     }
     private fun stopStream(){currentLink="";web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
     override fun onDetachedFromWindow() {

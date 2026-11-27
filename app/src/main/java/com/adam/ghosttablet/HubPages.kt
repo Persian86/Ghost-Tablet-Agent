@@ -87,7 +87,7 @@ internal class HubPages(
     private val cameraRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val roomRows=LinearLayout(context).apply { orientation=LinearLayout.VERTICAL }
     private val floorPlan=HubFloorPlan(context,settings)
-    private val liveCameras=HubLiveCameras(context,allCameras)
+    private val liveCameras=HubLiveCameras(context,request=allCameras)
     private val marquee=HubMarquee(context,openMarquee) {full->
         movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
         health.playback=full
@@ -217,7 +217,7 @@ internal class HubPages(
         panel.addView(header);panel.addView(nav,LinearLayout.LayoutParams(-1,-2))
         val extra=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL}
         extra.addView(label("Music & timers",16f).also {decorate(it){hideNavigation();interacted();utilities()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
-        extra.addView(label("Edit Home widgets",16f).also {decorate(it){hideNavigation();interacted();editWidgets()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
+        extra.addView(label("Home screen settings",16f).also {decorate(it){hideNavigation();interacted();editWidgets()}},LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
         panel.addView(extra)
         val family=LinearLayout(context).apply {orientation=LinearLayout.HORIZONTAL}
         family.addView(label("📍 Family locations",16f).also {decorate(it){hideNavigation();interacted();people()};it.contentDescription="Family locations: where everyone is, live on a map"},
@@ -310,7 +310,7 @@ internal class HubPages(
         HubNavigation.Page.values().forEachIndexed {i,page->
             val dot=dots.getChildAt(i) ?: return@forEachIndexed
             val on=page==current
-            dot.background=Ui.round(if(on)Ui.ACCENT_SOFT else 0xFF4A4460.toInt(),dp(4).toFloat())
+            dot.background=Ui.round(if(on)Ui.ACCENT_SOFT else 0xFF33333B.toInt(),dp(4).toFloat())
             (dot.layoutParams as LinearLayout.LayoutParams).width=dp(if(on)22 else 8)
         }
         dots.requestLayout()

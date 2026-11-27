@@ -15,11 +15,11 @@ internal object FrostedUi {
         override fun draw(c: Canvas) {
             val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
             if (w <= 0 || h <= 0) return
-            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xff201a35.toInt(), 0xff101523.toInt(), 0xff161221.toInt()), null, Shader.TileMode.CLAMP)
+            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xff000000.toInt(), 0xff000000.toInt(), 0xff000000.toInt()), null, Shader.TileMode.CLAMP)
             c.drawRect(bounds, paint)
-            paint.shader = RadialGradient(w*.17f, h*.15f, w*.65f, intArrayOf(0x504f397a, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            paint.shader = RadialGradient(w*.17f, h*.15f, w*.65f, intArrayOf(0x00000000, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             c.drawRect(bounds, paint)
-            paint.shader = RadialGradient(w*.85f, h*.9f, w*.65f, intArrayOf(0x323c5a7f, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            paint.shader = RadialGradient(w*.85f, h*.9f, w*.65f, intArrayOf(0x00000000, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             c.drawRect(bounds, paint)
             paint.shader = null
         }
@@ -43,11 +43,11 @@ internal object FrostedUi {
             rect.set(b.left+.75f,b.top+.75f,b.right-.75f,b.bottom-.75f)
             val h=b.height().coerceAtLeast(1).toFloat()
             fill = LinearGradient(0f,b.top.toFloat(),b.width().toFloat(),b.top+h,
-                if(selected) intArrayOf(0xd16d579c.toInt(),0xd346396e.toInt(),0xe02e2c4b.toInt())
-                else intArrayOf(0xc34d4b67.toInt(),0xda292c40.toInt(),0xe2212539.toInt()),
+                if(selected) intArrayOf(0xff33240f.toInt(),0xff2b1e0c.toInt(),0xff22180a.toInt())
+                else intArrayOf(0xff111115.toInt(),0xff0e0e11.toInt(),0xff0c0c0f.toInt()),
                 floatArrayOf(0f,.48f,1f),Shader.TileMode.CLAMP)
             edge=LinearGradient(0f,b.top.toFloat(),b.width().toFloat(),b.top+h,
-                intArrayOf(0xa7e9dcff.toInt(),0x3c9fafd6,0x779e92c6),null,Shader.TileMode.CLAMP)
+                if(selected) intArrayOf(0xccffb347.toInt(),0x66ffb347,0x99ffb347.toInt()) else intArrayOf(0xff26262d.toInt(),0xff1f1f25.toInt(),0xff1f1f25.toInt()),null,Shader.TileMode.CLAMP)
         }
         override fun draw(c:Canvas) {
             paint.style=Paint.Style.FILL;paint.shader=fill
