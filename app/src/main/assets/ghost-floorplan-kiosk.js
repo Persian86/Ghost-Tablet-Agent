@@ -22,6 +22,7 @@
     'hui-root': ':host{display:block!important;--header-height:0px!important;--ha-header-height:0px!important}.header,.toolbar{display:none!important}#view{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;padding:0!important;margin:0!important;min-height:100dvh!important}',
     'hui-panel-view': ':host{display:block!important;min-height:100dvh!important;height:100dvh!important;padding:0!important}',
     'neonplan3d-card': ':host{display:block!important;width:100vw!important;min-height:100dvh!important;height:100dvh!important}ha-card{height:100%!important;border:0!important;border-radius:0!important;margin:0!important}.fp3d-card-body,fp3d-view3d{height:100dvh!important;min-height:0!important}.fp3d-card-full{display:none!important}',
+    'ghost-rooms-card': ':host{display:block!important;min-height:100dvh!important}ha-card{min-height:100dvh!important;border:0!important;border-radius:0!important;margin:0!important;box-sizing:border-box}',
     'floorplan3d-card': ':host{display:block!important;min-height:100dvh!important;height:100dvh!important}ha-card,iframe{height:100%!important;width:100%!important;border:0!important;border-radius:0!important;margin:0!important}'
   };
   function queue() {

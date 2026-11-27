@@ -16,6 +16,27 @@ import org.json.JSONObject
 internal object HubFloorPlanSettings {
     private fun prefs(c:Context)=c.getSharedPreferences("ghost_hub_floorplan",Context.MODE_PRIVATE)
     fun url(c:Context)=prefs(c).getString("url","").orEmpty()
+    /** The Ghost Rooms dashboard: set explicitly, or the same Home Assistant as the floor plan at /ghost-rooms/rooms. */
+    fun roomsUrl(c:Context)=prefs(c).getString("rooms_url","").orEmpty().ifBlank {roomsFrom(url(c))}
+    fun roomsSet(c:Context)=prefs(c).getString("rooms_url","").orEmpty().isNotBlank()
+    fun roomsFrom(floorPlan:String):String = try {
+        val u=java.net.URI(floorPlan.trim())
+        if(u.scheme !in listOf("http","https") || u.host.isNullOrBlank()) "" else "${u.scheme}://${u.host}${if(u.port>0)":${u.port}" else ""}$ROOMS_PATH"
+    }catch(_:Exception){""}
+    const val ROOMS_PATH="/ghost-rooms/rooms"
+    fun page(c:Context)=prefs(c).getString("page","rooms").orEmpty()
+    fun setPage(c:Context,value:String)=prefs(c).edit().putString("page",value).apply()
+    fun editRooms(c:Context) {
+        val box=EditText(c).apply {setText(prefs(c).getString("rooms_url","").orEmpty());hint=roomsUrl(c).ifBlank {"http://homeassistant.local:8123$ROOMS_PATH"};inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI;setSingleLine()}
+        val dialog=AlertDialog.Builder(c).setTitle("Home Assistant rooms").setMessage("Leave empty to use the Rooms dashboard on the same Home Assistant as your floor plan. Do not put passwords or tokens in this address.")
+            .setView(box).setPositiveButton("Save",null).setNeutralButton("Use default") {_,_->prefs(c).edit().remove("rooms_url").apply()}.setNegativeButton("Cancel",null).create()
+        dialog.setOnShowListener {dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value=box.text.toString().trim()
+            if(value.isEmpty()){prefs(c).edit().remove("rooms_url").apply();dialog.dismiss()}
+            else if(!valid(value))box.error="Enter a complete http:// or https:// dashboard address without credentials"
+            else {prefs(c).edit().putString("rooms_url",value).apply();dialog.dismiss()}
+        }};dialog.show()
+    }
     fun valid(value:String):Boolean = try {
         val u=Uri.parse(value)
         u.scheme in listOf("http","https") && !u.host.isNullOrBlank() && u.userInfo==null &&
@@ -33,11 +54,21 @@ internal object HubFloorPlanSettings {
     }
 }
 
-/** The user's actual HA dashboard; no invented floor plan or injected credentials. */
+/** The user's actual HA dashboards (Ghost Rooms first, floor plan on a tap); no injected credentials. */
 internal class HubFloorPlan(context:Context,private val settings:()->Unit):FrameLayout(context) {
     private var web:WebView?=null
     private var loaded=""
     private var active=false
+    private val showingRooms get()=HubFloorPlanSettings.page(context)!="floorplan" || !HubFloorPlanSettings.valid(HubFloorPlanSettings.url(context))
+    private fun target()=if(showingRooms)HubFloorPlanSettings.roomsUrl(context) else HubFloorPlanSettings.url(context)
+    /** Rooms ⇄ Floor plan, bottom-right, only when both dashboards exist. */
+    private val swap=android.widget.TextView(context).apply {
+        textSize=15f;setTextColor(Ui.ACCENT_SOFT);typeface=Ui.MEDIUM;gravity=Gravity.CENTER
+        setPadding(Ui.dp(context,18),0,Ui.dp(context,18),0);minHeight=Ui.dp(context,48)
+        background=Ui.round(android.graphics.Color.argb(215,14,14,17),Ui.dp(context,24).toFloat(),android.graphics.Color.parseColor("#3A2A14"),Ui.dp(context,1))
+        isClickable=true;isFocusable=true;elevation=Ui.dp(context,6).toFloat();visibility=View.GONE
+        setOnClickListener {HubFloorPlanSettings.setPage(context,if(showingRooms)"floorplan" else "rooms");setActive(true)}
+    }
     private val kioskScript by lazy {context.assets.open("ghost-floorplan-kiosk.js").bufferedReader().use {it.readText()}}
     // HA uses client-side navigation after login. That does not reliably trigger
     // onPageFinished, so keep a small, idempotent bootstrap active while visible.
@@ -54,18 +85,25 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     }
     private val empty=LinearLayout(context).apply {
         orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(Ui.dp(context,24),Ui.dp(context,24),Ui.dp(context,24),Ui.dp(context,24))
-        addView(Ui.text(context,"Home Assistant floor plan",26f,Ui.TEXT,Ui.MEDIUM))
-        addView(Ui.text(context,"Add your floor-plan dashboard address in Settings → Home Assistant. Then sign in here with your normal Home Assistant account.",17f,Ui.TEXT2).apply {gravity=Gravity.CENTER})
+        addView(Ui.text(context,"Home Assistant",26f,Ui.TEXT,Ui.MEDIUM))
+        addView(Ui.text(context,"Add your Home Assistant address in Settings → Home Assistant. Then sign in here with your normal Home Assistant account.",17f,Ui.TEXT2).apply {gravity=Gravity.CENTER})
         addView(Ui.text(context,"Open Settings",18f,Ui.ACCENT_SOFT).apply {minHeight=Ui.dp(context,56);gravity=Gravity.CENTER;isClickable=true;isFocusable=true;setOnClickListener {settings()}})
     }
-    init {addView(empty,LayoutParams(-1,-1))}
+    init {
+        addView(empty,LayoutParams(-1,-1))
+        addView(swap,LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT,Gravity.BOTTOM or Gravity.END).apply {setMargins(0,0,Ui.dp(context,96),Ui.dp(context,20))})
+    }
     fun setActive(value:Boolean) {
         val entering=value && !active
         active=value
         removeCallbacks(fullscreen)
         if(!value){web?.onPause();return}
-        val url=HubFloorPlanSettings.url(context)
-        if(!HubFloorPlanSettings.valid(url)){web?.visibility=View.GONE;empty.visibility=View.VISIBLE;return}
+        val url=target()
+        if(!HubFloorPlanSettings.valid(url)){web?.visibility=View.GONE;swap.visibility=View.GONE;empty.visibility=View.VISIBLE;return}
+        val both=HubFloorPlanSettings.valid(HubFloorPlanSettings.url(context)) && HubFloorPlanSettings.valid(HubFloorPlanSettings.roomsUrl(context))
+        swap.text=if(showingRooms)"Floor plan" else "Rooms"
+        swap.contentDescription=if(showingRooms)"Show the floor plan" else "Show rooms"
+        swap.visibility=if(both)View.VISIBLE else View.GONE
         empty.visibility=View.GONE
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true
@@ -80,7 +118,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
                     return target.scheme!=origin.scheme || target.host!=origin.host || target.port!=origin.port || target.userInfo!=null
                 }
             }
-            web=v;addView(v,LayoutParams(-1,-1))
+            web=v;addView(v,0,LayoutParams(-1,-1))
         }
         view.visibility=View.VISIBLE;view.onResume()
         val currentPath=Uri.parse(view.url.orEmpty()).path.orEmpty().trimEnd('/')
