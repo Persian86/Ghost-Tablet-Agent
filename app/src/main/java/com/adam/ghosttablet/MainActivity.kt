@@ -453,6 +453,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         page.section("Home Assistant") {
+            link(R.drawable.ic_layers,"Rooms dashboard address",{HubFloorPlanSettings.roomsUrl(ctx).let {if(it.isBlank())"Set the floor-plan address first" else if(HubFloorPlanSettings.roomsSet(ctx))it else "$it (automatic)"}}) {HubFloorPlanSettings.editRooms(ctx)}
             link(R.drawable.ic_layers,"Floor-plan dashboard address",{HubFloorPlanSettings.url(ctx).ifBlank {"Not configured"}}) {HubFloorPlanSettings.edit(ctx)}
         }
         page.section("Home widgets & layout") {
