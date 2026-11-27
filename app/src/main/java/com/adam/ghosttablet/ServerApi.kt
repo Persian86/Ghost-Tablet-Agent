@@ -209,6 +209,11 @@ class ServerApi(private val ctx: Context) {
     fun quiet(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/quiet")).get().build())
 
     /** Change Do Not Disturb: {"scope":"house","on":true} and/or settings — returns the new state. */
+    /** Household modes: Security Guard and Ghost Unplugged. */
+    fun modes(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/modes")).get().build())
+    fun setModes(body: JSONObject): JSONObject =
+        exec(auth(Request.Builder().url("$base/api/v1/modes")).post(body.toString().toRequestBody(json)).build())
+
     fun setQuiet(body: JSONObject): JSONObject =
         exec(auth(Request.Builder().url("$base/api/v1/quiet")).post(body.toString().toRequestBody(json)).build())
 
