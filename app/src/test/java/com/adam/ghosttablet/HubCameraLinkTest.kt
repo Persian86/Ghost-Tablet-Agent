@@ -6,6 +6,8 @@ import org.junit.Test
 class HubCameraLinkTest {
     @Test fun cameraLinksRetainTheConfiguredServerAndProxyPrefix() {
         assertEquals("https://ghost.test/ghost/cam/View_1-2",HubCameraLink.resolve("https://ghost.test/ghost/","/cam/View_1-2"))
+        assertEquals("https://ghost.test/cam/abc?bare=1",HubCameraLink.resolve("https://ghost.test","/cam/abc",bare=true))
+        assertNull(HubCameraLink.resolve("https://ghost.test","/cam/abc?bare=1",bare=true))
     }
     @Test fun redirectsAndArbitraryPathsCannotReceiveCameraLinks() {
         for(path in listOf("https://other.test/cam/secret","//other.test/cam/secret","/admin","/cam/../admin","/cam/%2e%2e","/cam/a?token=secret"))
