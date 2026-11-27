@@ -21,9 +21,9 @@ import android.widget.RemoteViews
  */
 object Shortcuts {
     fun openIntent(ctx: Context, camera: Boolean = false): Intent =
-        Intent(ctx, if (camera) MainActivity::class.java else HubActivity::class.java)
+        IntentGuard.stamp(ctx, Intent(ctx, if (camera) MainActivity::class.java else HubActivity::class.java)
             .setAction(if (camera) ACTION_LOOK else ACTION_TALK)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
     fun openPending(ctx: Context, camera: Boolean = false): PendingIntent =
         PendingIntent.getActivity(ctx, if (camera) 41 else 40, openIntent(ctx, camera),
