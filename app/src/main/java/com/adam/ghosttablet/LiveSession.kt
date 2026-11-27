@@ -614,10 +614,10 @@ class LiveSession(
         return (sqrt(sum / count) / 4000.0).toFloat().coerceIn(0f, 1f)
     }
 
-    @Synchronized
     // Ghost Unplugged: the server's own voice (Whisper → local model → Piper) instead of Gemini
     @Volatile private var unpluggedVoice: UnpluggedVoice? = null
 
+    @Synchronized
     fun stop() {
         if (ended) return
         ended = true

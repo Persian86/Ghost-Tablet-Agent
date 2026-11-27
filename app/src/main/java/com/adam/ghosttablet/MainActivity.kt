@@ -381,6 +381,7 @@ class MainActivity : AppCompatActivity() {
                    try { modeState = withContext(Dispatchers.IO) { ServerApi(this@MainActivity).modes() } } catch (_: Exception) { } }
             settingsPage?.refresh()
         }
+    }
     private var settingsBackAdded = false
     private val settingsBack = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { leaveSettings() }
@@ -469,13 +470,13 @@ class MainActivity : AppCompatActivity() {
         page.section("Modes", "Security Guard watches every camera and tells you about anyone who isn't family, following them " +
                 "from camera to camera. Unplugged keeps everything on the AI PC: no Claude, no Gemini.") {
             toggle(R.drawable.ic_camera, "Security Guard", "Watch the cameras for people who aren't family", { modeState.optBoolean("guard") }) { on ->
-                setMode(JSONObject().put("guard", on))
+                setMode(org.json.JSONObject().put("guard", on))
             }
             toggle(R.drawable.ic_house, "Guard when everyone leaves", "Turns on by itself when nobody's home", { modeState.optBoolean("guard_auto", true) }) { on ->
-                setMode(JSONObject().put("guard_auto", on))
+                setMode(org.json.JSONObject().put("guard_auto", on))
             }
             toggle(R.drawable.ic_cloud_off, "Ghost Unplugged", "Local AI only — thinking, hearing and speaking on the AI PC", { modeState.optBoolean("unplugged") }) { on ->
-                setMode(JSONObject().put("unplugged", on))
+                setMode(org.json.JSONObject().put("unplugged", on))
             }
         }
         lifecycleScope.launch {
