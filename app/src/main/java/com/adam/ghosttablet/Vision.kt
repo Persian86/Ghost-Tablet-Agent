@@ -38,14 +38,14 @@ class Vision(private val ctx: Context) : PhoneSkill {
 
     private fun look(on: Boolean, front: Boolean): String {
         if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED && on) {
-            return Capabilities(ctx).launchFor(Intent(ctx, MainActivity::class.java).putExtra("camera", true)
+            return Capabilities(ctx).launchFor(IntentGuard.stamp(ctx, Intent(ctx, MainActivity::class.java)).putExtra("camera", true)
                 .putExtra("front", front), "Allow Ghost's camera") +
                     " — the user needs to allow the camera on the Ghost screen first."
         }
         if (!on) { Bus.post(Bus.Event.Camera(false, front)); return "camera off" }
         if (AppState.inForeground) { Bus.post(Bus.Event.Camera(true, front)); return "camera on — frames arriving shortly" }
         // Android only lets the camera run with Ghost on screen.
-        val r = Capabilities(ctx).launchFor(Intent(ctx, MainActivity::class.java).putExtra("camera", true)
+        val r = Capabilities(ctx).launchFor(IntentGuard.stamp(ctx, Intent(ctx, MainActivity::class.java)).putExtra("camera", true)
             .putExtra("front", front), "Open Ghost's camera")
         return if (r == "done") "opening Ghost's camera — frames arriving shortly"
         else "$r. Ask the user to open Ghost (Android only allows the camera with Ghost on screen)."

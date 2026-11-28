@@ -107,9 +107,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIntent(i: Intent?) {
-        if ((i?.action == Intent.ACTION_ASSIST || i?.action == Shortcuts.ACTION_TALK) && Prefs.isPaired(this)) startTalking()
-        if (i?.action == Shortcuts.ACTION_LOOK && Prefs.isPaired(this)) window.decorView.post { setCamera(true, true) }
-        if (i?.getBooleanExtra("camera", false) == true && Prefs.isPaired(this)) {
+        // Talk / look / camera only for Ghost's own shortcuts (or Android's assistant button).
+        val own = IntentGuard.trusted(this, i)
+        if ((i?.action == Intent.ACTION_ASSIST || (i?.action == Shortcuts.ACTION_TALK && own)) && Prefs.isPaired(this)) startTalking()
+        if (i?.action == Shortcuts.ACTION_LOOK && own && Prefs.isPaired(this)) window.decorView.post { setCamera(true, true) }
+        if (i?.getBooleanExtra("camera", false) == true && own && Prefs.isPaired(this)) {
             window.decorView.post { setCamera(true, true) }      // the hub only uses its front camera
         }
     }
@@ -864,55 +866,4 @@ class MainActivity : AppCompatActivity() {
         setOnClickListener(onClick)
     }
 }
-
-/** The breathing ghost orb. Pulses with the mic / Ghost's voice. */
-class OrbView(ctx: Context) : View(ctx) {
-    var state = "idle"
-        set(v) { field = v; invalidate() }
-    var level = 0f
-        set(v) { field = field * 0.6f + v * 0.4f; invalidate() }
-
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val start = System.currentTimeMillis()
-
-    override fun onDraw(c: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val t = (System.currentTimeMillis() - start) / 1000f
-        val base = min(width, height) * 0.30f
-        val breathe = (kotlin.math.sin(t * 1.6f) * 0.03f + 1f)
-        val r = base * breathe * (1f + level * 0.35f)
-        val (inner, outer) = when (state) {
-            "listening" -> Color.parseColor("#D9CCFF") to Color.parseColor("#5B3FD9")
-            "speaking" -> Color.parseColor("#FFFFFF") to Color.parseColor("#8C6BFF")
-            "thinking", "connecting" -> Color.parseColor("#B8A6FF") to Color.parseColor("#2A1F55")
-            else -> Color.parseColor("#6E6390") to Color.parseColor("#1A1530")
-        }
-        // glow
-        paint.shader = RadialGradient(cx, cy, r * 1.9f, intArrayOf(Color.argb(90, Color.red(outer), Color.green(outer), Color.blue(outer)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r * 1.9f, paint)
-        // body
-        paint.shader = RadialGradient(cx - r * 0.25f, cy - r * 0.3f, r * 1.2f, inner, outer, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, paint)
-        // eyes
-        paint.shader = null
-        paint.color = Color.parseColor("#07060D")
-        val blink = if ((t % 5f) < 0.12f) 0.15f else 1f
-        c.drawOval(cx - r * 0.38f, cy - r * 0.18f * blink, cx - r * 0.16f, cy + r * 0.14f * blink, paint)
-        c.drawOval(cx + r * 0.16f, cy - r * 0.18f * blink, cx + r * 0.38f, cy + r * 0.14f * blink, paint)
-        // thinking ring
-        if (state == "thinking" || state == "connecting") {
-            ring.color = Color.parseColor("#B8A6FF"); ring.strokeWidth = r * 0.05f
-            val a = (t * 240f) % 360f
-            c.drawArc(cx - r * 1.25f, cy - r * 1.25f, cx + r * 1.25f, cy + r * 1.25f, a, 70f, false, ring)
-        }
-        postInvalidateDelayed(33)
-    }
-}
-
-
-
-
-
 

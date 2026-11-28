@@ -204,7 +204,7 @@ class HubActivity : AppCompatActivity() {
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
         if(intent?.getBooleanExtra("open_marquee",false)==true)hubPages.openMarqueePage()
-        if (intent?.action == Shortcuts.ACTION_TALK) ui.postDelayed({ toggleTalk() }, 500)
+        if (intent?.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent)) ui.postDelayed({ toggleTalk() }, 500)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -216,7 +216,7 @@ class HubActivity : AppCompatActivity() {
             hubPages.launcherHome(LiveSession.current!=null)
             awakeUntil=System.currentTimeMillis()+60_000;applyNight()
         }
-        if (intent.action == Shortcuts.ACTION_TALK && LiveSession.current == null) toggleTalk()
+        if (intent.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent) && LiveSession.current == null) toggleTalk()
         if(intent.getBooleanExtra("ghost_mode",false) && LiveSession.current!=null) {
             awakeUntil=System.currentTimeMillis()+60_000;stopPhotos()
             hubPages.select(HubNavigation.Page.GHOST);applyNight()
