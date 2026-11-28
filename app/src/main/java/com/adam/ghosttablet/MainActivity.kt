@@ -480,6 +480,12 @@ class MainActivity : AppCompatActivity() {
             toggle(R.drawable.ic_cloud_off, "Ghost Unplugged", "Local AI only — thinking, hearing and speaking on the AI PC", { modeState.optBoolean("unplugged") }) { on ->
                 setMode(org.json.JSONObject().put("unplugged", on))
             }
+            link(R.drawable.ic_cloud_off, "Who's answering", { modeState.optString("brain_summary").ifBlank { "Checking…" } }) {
+                lifecycleScope.launch {
+                    val m = withContext(Dispatchers.IO) { try { ServerApi(this@MainActivity).modes() } catch (_: Exception) { null } }
+                    if (m != null) { modeState = m; GhostModes.set(m); settingsPage?.refresh() }
+                }
+            }
             choice(R.drawable.ic_cloud_off, "Unplugged hat", GhostStyle.unpluggedHats, { GhostStyle.unpluggedHat(this@MainActivity) }) {
                 GhostStyle.setUnpluggedHat(this@MainActivity, it)
             }
