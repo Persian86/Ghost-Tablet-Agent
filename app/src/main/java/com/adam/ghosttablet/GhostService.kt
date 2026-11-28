@@ -449,6 +449,7 @@ class GhostService : Service() {
             "notes" -> House.onNotes(msg.optJSONArray("items") ?: org.json.JSONArray())
             "meals" -> House.onMeals(msg.optJSONArray("days") ?: org.json.JSONArray())
             "theme" -> Season.set(this, msg)
+            "modes" -> GhostModes.set(msg)
             "timer" -> timerEvent(msg)
         }
     }
