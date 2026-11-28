@@ -48,6 +48,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private val white=Color.rgb(248,246,242); private val black=Color.rgb(9,9,15)
     private val pink=Color.rgb(243,169,188); private val red=Color.rgb(214,53,78)
     private val dark=Color.rgb(36,27,53); private val green=Color.rgb(54,172,112)
+    private val navy=Color.rgb(22,34,74); private val gold=Color.rgb(230,184,80); private val charcoal=Color.rgb(58,58,66)
+    private val silver=Color.rgb(196,200,210); private val khaki=Color.rgb(168,150,104); private val khakiDark=Color.rgb(130,114,76)
+    private val yellow=Color.rgb(246,196,48); private val lamp=Color.rgb(255,244,190)
     private var time=0f; private var wave=0f
     private var presence=1f
 
@@ -91,7 +94,8 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         if(program==0) return
         val a=appearance; time=(SystemClock.elapsedRealtime()-epoch)/1000f
-        val tall=a.wisp || a.accessory in setOf("witch_hat","santa_hat","party_hat","bunny_ears","beanie")
+        val tall=a.wisp || a.accessory in setOf("witch_hat","santa_hat","party_hat","bunny_ears","beanie",
+            "guard_cap","plug_beanie","tinfoil_hat","bucket_hat","miner_helmet")
         val half=if(tall) 2.90f else 2.50f
         val hh=max(half,(if(tall)2.50f else 2.25f)/aspect); val hw=hh*aspect
         Matrix.orthoM(projection,0,-hw,hw,-hh-.20f,hh-.20f,1f,12f); Matrix.multiplyMM(vp,0,projection,0,camera,0)
@@ -178,13 +182,36 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private fun accessories(kind: String, accent: Int) {
         System.arraycopy(parent,0,accessoryParent,0,16)
         if(kind!="sunglasses" && kind!="bow_tie")Matrix.translateM(parent,0,0f,.39f,0f)
-        fun ball(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int)=part("sphere",x,y,z,sx,sy,sz,c)
+        fun ball(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int,gloss:Float=0f)=part("sphere",x,y,z,sx,sy,sz,c,gloss=gloss)
         when(kind) {
             "witch_hat" -> { ball(0f,1.13f,0f,.55f,.025f,.43f,dark); part("cone",0f,1.14f,0f,.34f,.62f,.32f,dark,10f); ball(0f,1.21f,.01f,.31f,.04f,.30f,accent) }
             "santa_hat" -> { part("cone",0f,1.13f,0f,.36f,.61f,.33f,red,16f); ball(0f,1.12f,0f,.41f,.055f,.36f,Color.WHITE); ball(-.17f,1.72f,0f,.09f,.09f,.09f,Color.WHITE) }
             "party_hat" -> { part("cone",0f,1.10f,0f,.29f,.65f,.29f,accent); ball(0f,1.76f,0f,.065f,.065f,.065f,pink) }
             "bunny_ears" -> for(s in listOf(-1,1)) { ball(s*.22f,1.40f,0f,.11f,.39f,.08f,Color.WHITE); ball(s*.22f,1.40f,.075f,.06f,.30f,.02f,pink) }
             "beanie" -> { ball(0f,1.12f,0f,.41f,.19f,.36f,accent); ball(0f,1.05f,0f,.42f,.04f,.37f,Color.WHITE); ball(0f,1.37f,0f,.085f,.085f,.085f,Color.WHITE) }
+            "guard_cap" -> {                                   // Security Guard: peaked cap, chequered band, badge
+                ball(0f,1.17f,-.03f,.45f,.15f,.41f,navy)
+                ball(0f,1.07f,0f,.415f,.06f,.375f,Color.WHITE)
+                for(i in -4..4) if(i%2==0) { val t=i*.28f; ball(sin(t)*.405f,1.07f,cos(t)*.37f,.05f,.055f,.02f,navy) }
+                ball(0f,1.03f,.34f,.31f,.022f,.17f,black)                               // visor
+                ball(0f,1.19f,.375f,.065f,.075f,.02f,gold); ball(0f,1.19f,.39f,.03f,.035f,.012f,Color.WHITE)  // badge
+            }
+            "plug_beanie" -> {                                 // Unplugged: a beanie with its power plug pulled out
+                ball(0f,1.12f,0f,.41f,.19f,.36f,charcoal); ball(0f,1.05f,0f,.42f,.045f,.37f,accent)
+                for(i in 0..7) { val k=i/7f; ball(.04f+k*.34f,1.30f+sin(k*PI.toFloat())*.16f,0f,.028f,.028f,.028f,black) }   // the cord
+                ball(.42f,1.27f,0f,.075f,.095f,.065f,Color.WHITE)                         // the plug
+                for(s in listOf(-1,1)) ball(.42f+s*.03f,1.17f,0f,.012f,.04f,.012f,gold)  // its pins, dangling free
+            }
+            "tinfoil_hat" -> {
+                part("cone",0f,1.12f,0f,.37f,.58f,.35f,silver,6f,gloss=1f)
+                for(i in 0..5) { val t=i*1.05f; ball(sin(t)*.22f,1.22f+i*.05f,cos(t)*.2f,.05f,.03f,.04f,silver) }   // crinkles
+                ball(0f,1.11f,0f,.42f,.03f,.39f,silver)
+            }
+            "bucket_hat" -> { ball(0f,1.16f,0f,.38f,.17f,.34f,khaki); ball(0f,1.06f,0f,.56f,.03f,.51f,khakiDark); ball(0f,1.09f,0f,.385f,.035f,.345f,green) }
+            "miner_helmet" -> {
+                ball(0f,1.13f,0f,.43f,.22f,.39f,yellow); ball(0f,1.04f,.02f,.49f,.025f,.46f,yellow)
+                ball(0f,1.16f,.36f,.10f,.10f,.06f,dark); ball(0f,1.16f,.40f,.075f,.075f,.03f,lamp,gloss=1f)
+            }
             "sunglasses" -> { for(s in listOf(-1,1)) ball(s*.305f,.83f,.67f,.25f,.20f,.03f,dark); ball(0f,.83f,.69f,.31f,.015f,.02f,dark) }
             "bow_tie" -> { ball(-.1f, .02f,.69f,.12f,.075f,.03f,accent); ball(.1f, .02f,.69f,.12f,.075f,.03f,accent); ball(0f, .02f,.72f,.05f,.05f,.035f,accent) }
             "heart" -> {

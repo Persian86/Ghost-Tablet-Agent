@@ -376,7 +376,7 @@ class MainActivity : AppCompatActivity() {
         settingsPage?.refresh()
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) { try { ServerApi(this@MainActivity).setModes(change) } catch (e: Exception) { e } }
-            if (r is org.json.JSONObject) modeState = r
+            if (r is org.json.JSONObject) { modeState = r; GhostModes.set(r) }
             else { toast("Couldn't change that — ${(r as Exception).message}")
                    try { modeState = withContext(Dispatchers.IO) { ServerApi(this@MainActivity).modes() } } catch (_: Exception) { } }
             settingsPage?.refresh()
@@ -468,7 +468,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         page.section("Modes", "Security Guard watches every camera and tells you about anyone who isn't family, following them " +
-                "from camera to camera. Unplugged keeps everything on the AI PC: no Claude, no Gemini.") {
+                "from camera to camera. Unplugged keeps everything on the AI PC: no Claude, no Gemini. On guard, Ghost wears a guard's cap.") {
             toggle(R.drawable.ic_camera, "Security Guard", "Watch the cameras for people who aren't family", { modeState.optBoolean("guard") }) { on ->
                 setMode(org.json.JSONObject().put("guard", on))
             }
@@ -478,10 +478,13 @@ class MainActivity : AppCompatActivity() {
             toggle(R.drawable.ic_cloud_off, "Ghost Unplugged", "Local AI only — thinking, hearing and speaking on the AI PC", { modeState.optBoolean("unplugged") }) { on ->
                 setMode(org.json.JSONObject().put("unplugged", on))
             }
+            choice(R.drawable.ic_cloud_off, "Unplugged hat", GhostStyle.unpluggedHats, { GhostStyle.unpluggedHat(this@MainActivity) }) {
+                GhostStyle.setUnpluggedHat(this@MainActivity, it)
+            }
         }
         lifecycleScope.launch {
             val m = withContext(Dispatchers.IO) { try { ServerApi(this@MainActivity).modes() } catch (_: Exception) { null } }
-            if (m != null) { modeState = m; settingsPage?.refresh() }
+            if (m != null) { modeState = m; GhostModes.set(m); settingsPage?.refresh() }
         }
         page.section("Home Assistant") {
             link(R.drawable.ic_layers,"Rooms dashboard address",{HubFloorPlanSettings.roomsUrl(ctx).let {if(it.isBlank())"Set the floor-plan address first" else if(HubFloorPlanSettings.roomsSet(ctx))it else "$it (automatic)"}}) {HubFloorPlanSettings.editRooms(ctx)}

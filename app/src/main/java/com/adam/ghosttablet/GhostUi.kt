@@ -158,7 +158,7 @@ class LegacyGhostFace(ctx: Context) : BudgetAnimationView(ctx) {
         val t = (System.currentTimeMillis() - t0) / 1000f
         val cx = width / 2f
         // seasonal hat / ears: make room above Ghost
-        val acc = if (dressUp) Season.accessory() else "none"
+        val acc = if (dressUp) GhostStyle.accessory(context, Season.accessory()) else "none"
         val tall = when (acc) { "witch_hat", "party_hat", "bunny_ears", "santa_hat" -> true; else -> false }
         val sz = min(width, height).toFloat()
         val cy = height / 2f + (if (tall) sz * (if (rings) 0.11f else 0.18f) else 0f)
