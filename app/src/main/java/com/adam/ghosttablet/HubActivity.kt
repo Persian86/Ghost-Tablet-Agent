@@ -101,6 +101,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var fireBox:LinearLayout
     private lateinit var doorbell:HubLiveCameras
     private var doorbellName:String?=null
+    private val doorbellRetry=Runnable {if(::doorbell.isInitialized)loadDoorbell()}
     private var updateHomeGhostSize:(()->Unit)?=null
     private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
     private val pageSwipe by lazy {HubSwipeGesture(dp(72).toFloat(),true)}
@@ -979,14 +980,21 @@ class HubActivity : AppCompatActivity() {
             val result=withContext(Dispatchers.IO) {
                 try {
                     val api=ServerApi(this@HubActivity)
-                    val cams=api.cameraStatus().optJSONArray("cameras") ?: JSONArray()
-                    val name=HubWeather.doorbell((0 until cams.length()).map {cams.getJSONObject(it).optString("name")})
+                    val status=api.cameraStatus()
+                    val cams=status.optJSONArray("cameras") ?: JSONArray()
+                    // The server names the front-door camera (admin setting or the doorbell); older servers don't.
+                    val name=status.optString("door").takeIf {it.isNotBlank()}
+                        ?: HubWeather.doorbell((0 until cams.length()).map {cams.getJSONObject(it).optString("name")})
                     if(name==null)Result.failure(IllegalStateException("No cameras are set up yet."))
                     else Result.success(name to api.cameraView(name).getString("path"))
                 } catch(e:Exception){Result.failure(e)}
             }
             val ok=result.getOrNull()
-            if(ok==null){doorbell.error(result.exceptionOrNull()?.message ?: "Can't reach the front door camera.");return@launch}
+            if(ok==null){
+                doorbell.error(result.exceptionOrNull()?.message ?: "Can't reach the front door camera.")
+                // Cameras can be missing for a minute (Home Assistant restarting): try again by itself.
+                ui.removeCallbacks(doorbellRetry);ui.postDelayed(doorbellRetry,60_000L);return@launch
+            }
             doorbellName=ok.first
             doorbell.show(ok.second)
         }

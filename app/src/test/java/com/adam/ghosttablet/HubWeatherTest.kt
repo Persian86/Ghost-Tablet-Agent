@@ -46,6 +46,7 @@ class HubWeatherTest {
         assertEquals("Front Doorbell",HubWeather.doorbell(listOf("Backyard","Driveway","Front Doorbell")))
         assertEquals("Front porch",HubWeather.doorbell(listOf("Garage","Front porch")))
         assertEquals("Garage",HubWeather.doorbell(listOf("","Garage")))
+        assertEquals("DOOR BELL Fluent",HubWeather.doorbell(listOf("METER Fluent","SIDE HOUSE Fluent","DOOR BELL Fluent")))
         assertNull(HubWeather.doorbell(emptyList()))
     }
 }

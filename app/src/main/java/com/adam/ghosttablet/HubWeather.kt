@@ -83,7 +83,9 @@ internal object HubWeather {
     fun doorbell(names:List<String>):String? {
         val clean=names.filter {it.isNotBlank()}
         val ranks=listOf("doorbell","front door","front","door","porch","entry")
-        for(word in ranks)clean.firstOrNull {it.lowercase().contains(word)}?.let {return it}
+        // "DOOR BELL", "door_bell" and "Doorbell" all count as the doorbell.
+        fun squash(n:String)=n.lowercase().replace(Regex("[^a-z]"),"")
+        for(word in ranks)clean.firstOrNull {it.lowercase().contains(word) || squash(it).contains(squash(word))}?.let {return it}
         return clean.firstOrNull()
     }
 }
