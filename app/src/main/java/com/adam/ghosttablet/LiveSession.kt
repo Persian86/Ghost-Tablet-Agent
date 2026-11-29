@@ -13,6 +13,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -85,6 +86,9 @@ class LiveSession(
     @Volatile private var lastActivity = android.os.SystemClock.elapsedRealtime()
     @Volatile private var speakingUntil = 0L
     private var audioRoute:VoiceAudioRoute?=null
+    // Listen from the wake word: speech before Gemini is ready is kept here and sent first.
+    private val early=EarlyAudio()
+    @Volatile private var earlyJob:Job?=null
     private val speakerProbeDelegate=lazy { VoiceIdentityProbe(ctx) { who ->
         if(!ended && current===this) {
             val label=who?.let { JSONObject.quote(it) } ?: "unknown"
@@ -101,6 +105,7 @@ class LiveSession(
         }
         lastActivity = android.os.SystemClock.elapsedRealtime()
         postSession(Bus.Event.Voice("connecting"))
+        beginEarlyListening(scope)
         jobs += scope.launch {
             try {
                 val s = try {
@@ -114,6 +119,7 @@ class LiveSession(
                 if(ended || current!==this@LiveSession)return@launch
                 if (s != null) Offline.saveFromSession(ctx, s)
                 if (s != null && s.optBoolean("unplugged")) {          // Ghost Unplugged: no Gemini at all
+                    releaseEarlyMic()                              // its own microphone takes over
                     val u = UnpluggedVoice(ctx, api.base, Prefs.key(ctx)) { stop() }
                     unpluggedVoice = u
                     u.start(scope)
@@ -476,10 +482,11 @@ class LiveSession(
     }
 
     // ── audio ────────────────────────────────────────────────────────────────
+    /** Call-mode audio route + the voice microphone (echo cancelling on), recording. */
     @SuppressLint("MissingPermission")   // checked by MainActivity before talking starts
     @Synchronized
-    private fun startAudio(scope: CoroutineScope) {
-        if(ended || current!==this)return
+    private fun openMic():AudioRecord {
+        recorder?.let { return it }
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val route=VoiceAudioRoute(object:VoiceRouteOutput {
             override var mode:Int
@@ -501,6 +508,42 @@ class LiveSession(
         check(rec.state==AudioRecord.STATE_INITIALIZED) {"Microphone unavailable"}
         if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(rec.audioSessionId)?.also { it.enabled = true }
         if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(rec.audioSessionId)?.also { it.enabled = true }
+        rec.startRecording()
+        check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING) {"Microphone didn't start"}
+        return rec
+    }
+
+    /** Start the microphone on the wake word and keep what's said until Gemini is ready. */
+    private fun beginEarlyListening(scope: CoroutineScope) {
+        if(ended || current!==this)return
+        val rec=try {openMic()} catch(_:Exception) {releaseEarlyMic();return}   // falls back to listening once ready
+        earlyJob=scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val buf=ByteArray(1280)
+            try {
+                while(isActive && !ended) {
+                    val n=rec.read(buf,0,buf.size)
+                    if(n<0)break
+                    if(n>0)early.add(buf.copyOf(n))
+                }
+            } catch(_:Exception) {}
+        }.also {jobs+=it}
+    }
+
+    /** Give the microphone back without having used it (Unplugged voice, or a failed start). */
+    private fun releaseEarlyMic() {
+        earlyJob?.cancel();earlyJob=null
+        early.drain()
+        try {recorder?.stop()}catch(_:Exception){}
+        try {recorder?.release()}catch(_:Exception){};recorder=null
+        try {aec?.release()}catch(_:Exception){};aec=null
+        try {ns?.release()}catch(_:Exception){};ns=null
+        try {audioRoute?.release()}catch(_:Exception){};audioRoute=null
+    }
+
+    @Synchronized
+    private fun startAudio(scope: CoroutineScope) {
+        if(ended || current!==this)return
+        val rec = openMic()            // already running if it started on the wake word
 
         val outMin = AudioTrack.getMinBufferSize(OUT_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(outMin>0) {"Speaker PCM format unavailable"}
@@ -521,13 +564,20 @@ class LiveSession(
         }
         mouth = mouthDriver
         trk.play()
-        rec.startRecording()
-        check(rec.recordingState==AudioRecord.RECORDSTATE_RECORDING) {"Microphone didn't start"}
 
         // mic → Gemini, 40 ms blocks; same PCM format and capture buffer.
         jobs += scope.launch {
             val buf = ByteArray(1280)
             try {
+            // What was said while connecting goes first, in order, then the live microphone.
+            earlyJob?.cancelAndJoin();earlyJob=null
+            val held=early.drain()
+            if(held.isNotEmpty())Bus.post(Bus.Event.Log("voice: sent ${held.sumOf {it.size}/32} ms said while connecting"))
+            for(block in held) {
+                if(!isActive || ended || current!==this@LiveSession)break
+                probeAudio(block,block.size,false)
+                ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"${Base64.encodeToString(block,Base64.NO_WRAP)}\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
+            }
             while (isActive && !ended) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n < 0)throw IllegalStateException("Microphone read failed")
