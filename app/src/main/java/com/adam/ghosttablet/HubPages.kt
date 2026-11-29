@@ -418,7 +418,7 @@ internal class HubPages(
         if(wasTalking && !navigation.talking && navigation.page==HubNavigation.Page.GHOST) { heard.text="";said.text="Say “Ghost” to talk." }
         if(started || (wasTalking && !navigation.talking))interacted()
         ghostTitle.text=when(state) {
-            "connecting"->"Connecting to Ghost…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
+            "connecting"->"Go ahead — Ghost is listening…";"listening"->"Ghost is listening";"thinking","processing"->"Ghost is thinking"
             "speaking"->"Ghost is speaking";else->"Ghost"
         }
         gestures.visibility=if(navigation.talking)View.GONE else View.VISIBLE
