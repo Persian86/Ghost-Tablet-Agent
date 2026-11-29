@@ -39,9 +39,9 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
         d.add("media", "Control music/podcasts/video playing on this phone (Spotify, YouTube Music, podcasts…).",
             "action" to e("What to do", "play", "pause", "next", "previous", "stop"), required = listOf("action"))
         d.add("whats_playing", "What's playing on this phone right now: song, artist, app, and whether it's paused.")
-        d.add("play_music", "Play a song, artist, album, playlist or podcast on this phone.",
-            "query" to s("What to play, e.g. 'Powderfinger', 'chill playlist', 'Triple J'"),
-            "app" to s("Optional app, e.g. Spotify, YouTube Music"), required = listOf("query"))
+        d.add("play_music", "Play music: a song, artist, album, playlist, radio or podcast. Plays on SPOTIFY unless the user names another app. Use this for any 'play some music / play X' request (not Marquee).",
+            "query" to s("What to play, e.g. 'Powderfinger', 'chill playlist', 'Triple J'; 'some music' if nothing specific"),
+            "app" to s("Only if the user names another app, e.g. YouTube Music. Empty = Spotify"), required = listOf("query"))
         d.add("do_not_disturb", "Turn Do Not Disturb on or off on this phone, optionally for a number of minutes.",
             "on" to Decls.b("true = on"), "minutes" to i("Optional: turn off again after this many minutes"),
             required = listOf("on"))
@@ -80,6 +80,8 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
         val all = controllers()
         return all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: all.firstOrNull()
     }
+
+    private fun installed(pkg: String) = try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
 
     private fun appName(pkg: String) = try {
         ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -127,7 +129,8 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
 
     private fun playMusic(query: String, app: String): String {
         if (query.isBlank()) return "What should I play?"
-        val wanted = app.lowercase().replace(" ", "")
+        // Spotify is the household's music app: it's the default unless another app is named.
+        val wanted = MusicApp.choose(app, installed = { pkg -> installed(pkg) })
         val extras = Bundle().apply { putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*") }
         // 1) an app that's already running — works with the phone in your pocket
         val c = controllers().firstOrNull { wanted.isEmpty() || appName(it.packageName).lowercase().replace(" ", "").contains(wanted) }
