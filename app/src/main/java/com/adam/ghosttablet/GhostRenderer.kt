@@ -23,7 +23,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     @Volatile var appearance = GhostAppearance()
     private data class GpuMesh(val buffer: java.nio.FloatBuffer, val indices: java.nio.ShortBuffer, val count: Int)
     private val meshes=HashMap<String,GpuMesh>()
-    private val motion=GhostMotion()
+    private var motion=GhostMotion()
     private val pendingAction=java.util.concurrent.atomic.AtomicReference<String?>(null)
     fun cancelQueuedSwoop(){pendingAction.set(null)}
     fun requestSwoop()=requestAction("swoop")
@@ -93,7 +93,17 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     override fun onDrawFrame(gl: GL10?) {
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         if(program==0) return
-        val a=appearance; time=(SystemClock.elapsedRealtime()-epoch)/1000f
+        val a=appearance
+        var elapsed=SystemClock.elapsedRealtime()-epoch
+        // Float seconds lose precision after many hours awake (a wall hub never restarts): motion
+        // steps instead of gliding and the cloth's normals turn crumpled. Restart the clock while
+        // Ghost rests, or after two days at the next quiet idle moment.
+        val resting=a.state in setOf("sleeping","asleep","muted")
+        if(motion.trick.isEmpty() && pendingAction.get()==null &&
+            ((resting && elapsed>REBASE_MS) || (a.state in setOf("idle","ready") && elapsed>FORCE_REBASE_MS))) {
+            epoch=SystemClock.elapsedRealtime();motion=GhostMotion();elapsed=0L
+        }
+        time=elapsed/1000f
         val tall=a.wisp || a.accessory in setOf("witch_hat","santa_hat","party_hat","bunny_ears","beanie",
             "guard_cap","plug_beanie","tinfoil_hat","bucket_hat","miner_helmet")
         val half=if(tall) 2.90f else 2.50f
@@ -120,7 +130,8 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform1f(u("uRest"),p.face.rest)
         val sheet=when(a.palette){"pink"->Color.rgb(255,210,230);"mint"->Color.rgb(201,246,229);"glow"->Color.rgb(187,255,225);else->white}
 
-        glUniform1f(u("uTime"),time); glUniform1f(u("uWave"),wave)
+        // The shader only uses uTime*1.5, so wrap it on a whole number of those cycles: same motion, full precision.
+        glUniform1f(u("uTime"),((elapsed/1000.0)%SHADER_PERIOD).toFloat()); glUniform1f(u("uWave"),wave)
         glUniform3f(u("uAccent"),Color.red(a.accent)/255f,Color.green(a.accent)/255f,Color.blue(a.accent)/255f)
         glEnable(GL_CULL_FACE);glCullFace(GL_BACK) // Avoid unsorted translucent reverse faces.
         part("cloth",0f,0f,0f,1f,1f,1f,sheet,cloth=true)
@@ -227,6 +238,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         System.arraycopy(accessoryParent,0,parent,0,16)
     }
     companion object {
+        private const val REBASE_MS=6*60*60*1000L
+        private const val FORCE_REBASE_MS=48*60*60*1000L
+        private val SHADER_PERIOD=24*2*PI/1.5
         private val VERTEX="""
             attribute vec3 aPosition; attribute vec3 aNormal;
             uniform mat4 uMvp; uniform mat4 uModel; uniform mat3 uNormal;
