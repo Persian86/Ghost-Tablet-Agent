@@ -51,6 +51,8 @@ class LiveSession(
     private val onEnded: () -> Unit,
 ) {
     companion object {
+        /** Dropped for the rest of the app's life if a model refuses the English hint. */
+        @Volatile var languageHint = true
         @Volatile var current: LiveSession? = null
             private set
         private val ownerLock=Any()
@@ -208,7 +210,8 @@ class LiveSession(
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls)).also {
                 if (away && useSearch) it.put(JSONObject().put("googleSearch", JSONObject()))   // stands in for the server's web tools
             })
-            .put("inputAudioTranscription", JSONObject())
+            // Hint the transcript toward English so short phrases aren't heard as another language.
+            .put("inputAudioTranscription", if (languageHint) JSONObject().put("languageCodes", JSONArray().put("en-AU").put("en-US")) else JSONObject())
             .put("outputAudioTranscription", JSONObject()))
 
         val attempt = setupAttempt.begin(android.os.SystemClock.elapsedRealtime())
@@ -294,6 +297,13 @@ class LiveSession(
     @Synchronized
     private fun dropped(why: String, s: JSONObject, g: JSONObject, scope: CoroutineScope) {
         if (ended) return
+        if (!setupDone && languageHint && ("language" in why.lowercase() || "transcription" in why.lowercase())) {
+            languageHint = false   // this model doesn't take the hint: reconnect with automatic language detection
+            setupAttempt.stop()
+            try { ws?.cancel() } catch (_: Exception) { }
+            connect(s, g, scope)
+            return
+        }
         val quota = "quota" in why.lowercase() || "exhausted" in why.lowercase()
         if (!setupDone && away && useSearch) {
             // Free Gemini keys get no Google Search allowance with the newer Live models; Gemini

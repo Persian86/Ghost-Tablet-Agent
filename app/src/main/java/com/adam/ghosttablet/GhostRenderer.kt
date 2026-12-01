@@ -192,7 +192,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private val accessoryParent=FloatArray(16)
     private fun accessories(kind: String, accent: Int) {
         System.arraycopy(parent,0,accessoryParent,0,16)
-        if(kind!="sunglasses" && kind!="bow_tie")Matrix.translateM(parent,0,0f,.39f,0f)
+        // Hats sit down on the crown of the head. At .39 the brims floated above it like
+        // a halo (seen on the bedroom hub); .28 rests them on the dome.
+        if(kind!="sunglasses" && kind!="bow_tie")Matrix.translateM(parent,0,0f,.28f,0f)
         fun ball(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,c:Int,gloss:Float=0f)=part("sphere",x,y,z,sx,sy,sz,c,gloss=gloss)
         when(kind) {
             "witch_hat" -> { ball(0f,1.13f,0f,.55f,.025f,.43f,dark); part("cone",0f,1.14f,0f,.34f,.62f,.32f,dark,10f); ball(0f,1.21f,.01f,.31f,.04f,.30f,accent) }
