@@ -88,12 +88,18 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
                     check(display!=EGL14.EGL_NO_DISPLAY)
                     val versions=IntArray(2)
                     check(EGL14.eglInitialize(display,versions,0,versions,1))
-                    val attributes=intArrayOf(EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT,
+                    // 4x multisampling smooths the sheet's outline and hem on big screens;
+                    // fall back to the plain config on GPUs that don't offer it.
+                    fun attributes(samples:Int,depth:Int=24)=intArrayOf(EGL14.EGL_RENDERABLE_TYPE,EGL14.EGL_OPENGL_ES2_BIT,
                         EGL14.EGL_SURFACE_TYPE,EGL14.EGL_WINDOW_BIT,
                         EGL14.EGL_RED_SIZE,8,EGL14.EGL_GREEN_SIZE,8,EGL14.EGL_BLUE_SIZE,8,
-                        EGL14.EGL_ALPHA_SIZE,8,EGL14.EGL_DEPTH_SIZE,16,EGL14.EGL_NONE)
+                        EGL14.EGL_ALPHA_SIZE,8,EGL14.EGL_DEPTH_SIZE,depth,
+                        EGL14.EGL_SAMPLE_BUFFERS,if(samples>0)1 else 0,EGL14.EGL_SAMPLES,samples,EGL14.EGL_NONE)
                     val configs=arrayOfNulls<EGLConfig>(1); val count=IntArray(1)
-                    check(EGL14.eglChooseConfig(display,attributes,0,configs,0,1,count,0) && count[0]>0)
+                    val chosen=listOf(attributes(4),attributes(0),attributes(0,depth=16)).any { wanted ->
+                        EGL14.eglChooseConfig(display,wanted,0,configs,0,1,count,0) && count[0]>0 && configs[0]!=null
+                    }
+                    check(chosen)
                     context=EGL14.eglCreateContext(display,configs[0],EGL14.EGL_NO_CONTEXT,
                         intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION,2,EGL14.EGL_NONE),0)
                     check(context!=EGL14.EGL_NO_CONTEXT)
