@@ -114,6 +114,9 @@ class WakeWord(
         val pcm = ShortArray(1600)           // 100 ms
         val samples = FloatArray(1600)
         var heardAnything = false
+        var floor = -50f                      // this mic's background noise, dBFS (tracks down fast, up slowly)
+        val recent = FloatArray(12) { -90f }  // the last 1.2 s of loudness
+        var at = 0
         var blocks = 0
         try {
             stream=kws.createStream("")
@@ -132,6 +135,16 @@ class WakeWord(
                     onSilenced()
                     break
                 }
+                var sum = 0.0
+                for (i in 0 until n) sum += samples[i] * samples[i]
+                val db = (10 * kotlin.math.log10((sum / n).coerceAtLeast(1e-10))).toFloat()
+                floor = if (db < floor) db else floor + .02f
+                recent[at++ % recent.size] = db
+                if (capturing) synchronized(captured) {
+                    if (capturing && captured.size() < RATE * 2 * 5) for (i in 0 until n) {
+                        captured.write(pcm[i].toInt() and 0xff); captured.write(pcm[i].toInt() shr 8 and 0xff)
+                    }
+                }
                 val s = stream ?: break
                 s.acceptWaveform(if (n == samples.size) samples else samples.copyOf(n), RATE)
                 while (kws.isReady(s)) {
@@ -142,6 +155,9 @@ class WakeWord(
                         // fresh stream so leftover audio can't double-trigger
                         s.release()
                         stream = kws.createStream("")
+                        var peak = -90f; for (v in recent) if (v > peak) peak = v
+                        lastScore = (peak - floor).coerceIn(0f, 90f)
+                        synchronized(captured) { captured.reset(); capturing = true }
                         if (running) onWake(word.replace('_', ' ').lowercase())
                         break
                     }
@@ -156,6 +172,16 @@ class WakeWord(
             if(recorder===rec){recorder=null;running=false;thread=null}
         }
     }
+
+    /** How clearly the last "Hey Ghost" was heard: speech peak above this mic's background noise, dB. */
+    @Volatile var lastScore = 0f
+        private set
+    private val captured = java.io.ByteArrayOutputStream()
+    @Volatile private var capturing = false
+
+    /** What was said after the wake word while the server picked which device answers. */
+    fun takeCapture(): ByteArray = synchronized(captured) { capturing = false; captured.toByteArray().also { captured.reset() } }
+    fun dropCapture() { synchronized(captured) { capturing = false; captured.reset() } }
 
     fun stop() {
         running = false

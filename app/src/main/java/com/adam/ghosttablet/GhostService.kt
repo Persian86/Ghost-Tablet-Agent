@@ -194,7 +194,7 @@ class GhostService : Service() {
                 safeForeground()                     // notification now says "Tap to turn on “Hey Ghost”"
                 Bus.post(Bus.Event.Wake(false))
             }
-        }) { phrase -> scope.launch { onWake(phrase) } }.also { wake = it }
+        }) { phrase -> onWake(phrase) }.also { wake = it }
         if (w.start()) {
             wakeBlocked = false
             safeForeground()
@@ -210,6 +210,25 @@ class GhostService : Service() {
 
     private fun onWake(phrase: String) {
         if (LiveSession.current != null) return
+        if (claiming) return                         // already asking the server about this "Hey Ghost"
+        claiming = true
+        val heard = wake
+        // Several devices may have heard the same "Hey Ghost": the server picks the one that heard it
+        // most clearly. Keep listening meanwhile so nothing said after the wake word is lost.
+        scope.launch {
+            val mine = try { WakeClaim.mine(linkSocket, heard?.lastScore ?: 0f) } finally { claiming = false }
+            if (!mine) {
+                heard?.dropCapture()
+                Bus.post(Bus.Event.Log("🤫 heard “$phrase” — a device nearer you is answering"))
+                return@launch
+            }
+            if (LiveSession.current != null) { heard?.dropCapture(); return@launch }
+            LiveSession.carryIn = heard?.takeCapture()?.takeIf { it.isNotEmpty() }
+            answerWake(phrase)
+        }
+    }
+
+    private fun answerWake(phrase: String) {
         wake?.stop()                                 // hand the mic to the voice session
         Bus.post(Bus.Event.Log("👂 heard “$phrase”"))
         chime()
@@ -354,6 +373,8 @@ class GhostService : Service() {
         connectionHealth=ConnectionHealth(phase,if(retryAfter>0)android.os.SystemClock.elapsedRealtime()+retryAfter else 0L)
         Bus.post(Bus.Event.Link(phase=="online",phase,connectionHealth.retryAt))
     }
+    @Volatile private var linkSocket: WebSocket? = null
+    @Volatile private var claiming = false
     @Volatile var linkUp = false
         private set
 
@@ -393,8 +414,9 @@ class GhostService : Service() {
                     if (api.renewKeyIfDue()) Bus.post(Bus.Event.Log("🔑 Renewed this device's key with Ghost Server"))
                 }
             },
-            message={socket,text ->handle(socket,JSONObject(text))},
+            message={socket,text ->linkSocket=socket;handle(socket,JSONObject(text))},
             disconnected={
+                linkSocket=null
                 linkUp=false
                 if(connectionHealth.phase !in setOf("approval","signin"))publishConnection("connecting")
                 if(!stopping && LiveSession.current==null)safeForeground()
@@ -432,6 +454,7 @@ class GhostService : Service() {
                 }
                 socket.send(reply.toString())
             }
+            "wake_result" -> WakeClaim.result(msg)
             "quiet" -> Quiet.apply(this, msg)
             // security alerts and other server notices: always shown, Do Not Disturb or not
             "notify" -> {

@@ -53,6 +53,8 @@ class LiveSession(
     companion object {
         /** Dropped for the rest of the app's life if a model refuses the English hint. */
         @Volatile var languageHint = true
+        /** Speech after "Hey Ghost", heard while the server picked which device answers. */
+        @Volatile var carryIn: ByteArray? = null
         @Volatile var current: LiveSession? = null
             private set
         private val ownerLock=Any()
@@ -526,6 +528,7 @@ class LiveSession(
     /** Start the microphone on the wake word and keep what's said until Gemini is ready. */
     private fun beginEarlyListening(scope: CoroutineScope) {
         if(ended || current!==this)return
+        carryIn?.let { held -> carryIn = null; var k = 0; while (k < held.size) { early.add(held.copyOfRange(k, minOf(held.size, k + 1280))); k += 1280 } }
         val rec=try {openMic()} catch(_:Exception) {releaseEarlyMic();return}   // falls back to listening once ready
         earlyJob=scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val buf=ByteArray(1280)
