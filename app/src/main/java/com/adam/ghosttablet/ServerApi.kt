@@ -320,8 +320,22 @@ class ServerApi(private val ctx: Context) {
         post("/api/v1/voices/identify",JSONObject().put("sample_rate",16000)
             .put("pcm",android.util.Base64.encodeToString(pcm,android.util.Base64.NO_WRAP)),QUICK)
 
-    fun fileUrl(path: String): String =
-        if (path.startsWith("/files/")) "$base$path?k=${Prefs.key(ctx)}" else path
+    /**
+     * A /files/<id> link another app (the browser, a viewer) can open. It never carries this device's
+     * key: it's signed for that one file and works for 15 minutes, so a link left in browser history
+     * or synced to the cloud is no use to anyone later.
+     */
+    fun fileUrl(path: String): String {
+        if (!path.startsWith("/files/")) return path
+        val fid = path.removePrefix("/files/").substringBefore('?')
+        val expires = System.currentTimeMillis() / 1000 + 900
+        val keyHash = java.security.MessageDigest.getInstance("SHA-256").digest(Prefs.key(ctx).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            .apply { init(javax.crypto.spec.SecretKeySpec(keyHash.toByteArray(), "HmacSHA256")) }
+        val sig = mac.doFinal("$fid|$expires".toByteArray()).joinToString("") { "%02x".format(it) }
+        return "$base/files/$fid?d=${Prefs.deviceId(ctx)}&e=$expires&s=$sig"
+    }
 
     companion object {
         private fun build(): OkHttpClient = Tls.apply(OkHttpClient.Builder()
