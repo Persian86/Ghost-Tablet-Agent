@@ -251,6 +251,13 @@ class ServerApi(private val ctx: Context) {
     // ── household: timers, lists, notes ─────────────────────────────────────
     private fun post(path: String, body: JSONObject, client: OkHttpClient = HTTP): JSONObject =
         exec(auth(Request.Builder().url("$base$path")).post(body.toString().toRequestBody(json)).build(), client)
+    // ── music: Spotify through Ghost Server (see MusicPlayer) ───────────────
+    fun music(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/music")).get().build(), QUICK)
+    fun musicDevices(): JSONObject = get("/api/v1/music/devices")
+    fun musicSearch(q: String): JSONObject = get("/api/v1/music/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"))
+    fun musicPlaylists(): JSONObject = get("/api/v1/music/playlists")
+    fun musicControl(body: JSONObject): JSONObject = post("/api/v1/music", body)
+
     private fun get(path: String): JSONObject = exec(auth(Request.Builder().url("$base$path")).get().build())
 
     fun timers(): JSONObject = get("/api/v1/timers")

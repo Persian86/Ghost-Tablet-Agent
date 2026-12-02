@@ -597,6 +597,10 @@ class HubActivity : AppCompatActivity() {
         root.addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER).apply { setMargins(dp(60), 0, dp(60), 0) })
 
+        // Spotify: a highlighted Now Playing bar whenever music is on; tap it for the full player
+        root.addView(MusicBar(this), FrameLayout.LayoutParams(minOf(dp(560), resources.displayMetrics.widthPixels - dp(32)),
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(52) })
+
         // a timer or alarm going off
         ringCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
@@ -1053,6 +1057,10 @@ class HubActivity : AppCompatActivity() {
 
     private fun showUtilities() {
         val content=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(16))}
+        content.addView(Ui.text(this,"Open the Spotify player  ›",16f,Ui.ACCENT_SOFT,Ui.MEDIUM).apply {
+            setPadding(dp(4),dp(4),dp(4),dp(14));isClickable=true;contentDescription="Open the Spotify player"
+            setOnClickListener {MusicSheet(this@HubActivity).show()}
+        })
         content.addView(NowPlayingCard(this),LinearLayout.LayoutParams(-1,-2))
         (timerRow.parent as? ViewGroup)?.removeView(timerRow)
         content.addView(android.widget.HorizontalScrollView(this).apply {addView(timerRow)},LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(16)})
