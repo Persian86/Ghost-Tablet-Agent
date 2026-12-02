@@ -16,7 +16,8 @@ internal data class GhostAppearance(val state: String="idle", val level: Float=0
     val season: String="",val bank:Float=0f,val flightPitch:Float=0f,val flightYaw:Float=0f,
     val mouthOpen:Float=-1f,val mouthWide:Float=0f,
     val palette:String="classic",val wisp:Boolean=false,val translucent:Boolean=true,
-    val glasses:Boolean=false,val bowTie:Boolean=false,val temperament:String="playful")
+    val glasses:Boolean=false,val bowTie:Boolean=false,val temperament:String="playful",
+    val mood:String="")      // laugh | love | sleepy | wink | "" (see GhostMood)
 
 /** GLES 2 renderer: real meshes, depth, lit normals and a deforming cloth sheet. */
 internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Renderer {
@@ -53,6 +54,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private val yellow=Color.rgb(246,196,48); private val lamp=Color.rgb(255,244,190)
     private var time=0f; private var wave=0f
     private var presence=1f
+    // Eased weights for the four moods (laugh, love, sleepy, wink) so faces change softly.
+    private val moodW=FloatArray(4)
+    private var moodAt=0f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
@@ -69,7 +73,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uDrapeGesture","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uDrapeGesture","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest","uMood").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -141,6 +145,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         Matrix.rotateM(parent,0,p.soft.pitch,1f,0f,0f)
         Matrix.rotateM(parent,0,p.soft.tilt,0f,0f,1f)
         Matrix.translateM(parent,0,0f,-.55f,0f)
+        val dtMood=(time-moodAt).coerceIn(0f,.1f);moodAt=time
+        val want=when(a.mood){"laugh"->0;"love"->1;"sleepy"->2;"wink"->3;else->-1}
+        for(i in 0..3) moodW[i]+=((if(i==want)1f else 0f)-moodW[i])*(1f-kotlin.math.exp(-dtMood*(if(i==3)14f else 6f)))
+        glUniform4f(u("uMood"),moodW[0],moodW[1],moodW[2],moodW[3])
         glUniform1f(u("uEyeSkeptic"),p.notice)
         glUniform4f(u("uEyeShape"),p.blink,p.face.rest,p.face.joy,p.face.curious)
         glUniform2f(u("uEyeGaze"),(p.gazeX*2.6f+p.attentionGaze*.01f)/.15f,p.gazeY*2.6f/.19f)
@@ -155,7 +163,12 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
                 .14f,.0135f,.016f,brow,rotation=s*(p.face.worried*18-p.face.curious*12))
             // Soft blush is shaded directly into the cloth.
         }
-        val mf=p.face.mouth
+        val mf=p.face.mouth.copyOf()
+        // A laugh opens a wide, smiling mouth (with a bob); sleepy is a small soft "o".
+        val laugh=moodW[0]*(1f-p.face.rest);val sleepy=moodW[2]*(1f-moodW[0])
+        val bob=.5f+.5f*sin(time*14f)
+        mf[0]+=(.50f-mf[0])*laugh; mf[1]+=(.30f+.10f*bob-mf[1])*laugh; mf[2]+=(.30f-mf[2])*laugh; mf[4]+=(.65f-mf[4])*laugh
+        mf[0]+=(.16f-mf[0])*sleepy*.6f; mf[1]+=(.10f-mf[1])*sleepy*.6f
         glUniform4f(u("uMouthForm"),mf[0],mf[1],mf[2],mf[3])
         glUniform2f(u("uMouthDetail"),mf[4],mf[5])
         val speaking=a.state=="speaking"
@@ -279,6 +292,9 @@ vec3 drape(vec3 p) {
     p.x+=lower*(uLag.x+awake*(.095*sin(phase)+.035*sin(uTime*1.5+angle*3.0)));
     p.z+=lower*(uLag.y-awake*.115*sin(phase+angle*2.0));
     p.y+=lower*awake*.14*sin(phase+angle*3.0);
+    float drift=uTime*.625-lower*2.6;
+    p.x+=lower*awake*.030*sin(drift+angle*1.5);
+    p.z+=lower*awake*.026*cos(drift*1.2+angle*2.0);
     float ripple=lower*lower*sin(angle*3.0-original.y*1.8);
     p.x+=lower*clamp(uFlutter.x,-.045,.045)*(1.0+.25*ripple);
     p.z+=lower*clamp(uFlutter.y,-.04,.04)*(1.0-.25*ripple);
@@ -296,6 +312,7 @@ vec3 drape(vec3 p) {
             precision mediump float;
             uniform vec4 uMouthForm;uniform vec2 uMouthDetail;
             uniform float uEyeSkeptic;uniform float uEye;uniform vec4 uEyeShape;uniform vec2 uEyeGaze;uniform float uEyeSide;uniform vec3 uLidTint;
+            uniform vec4 uMood;
             uniform vec4 uColor;uniform vec3 uAccent;uniform float uCloth;uniform float uGloss;
             uniform float uPresence;uniform float uTransparency;uniform float uGlow;uniform float uMouth;uniform vec4 uMouthShape;
             varying vec3 vNormal;varying vec3 vPosition;varying vec3 vLocal;
@@ -354,14 +371,27 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
     irisColor = mix(irisColor,vec3(.025,.085,.13),smoothstep(.77,1.0,radius)*.85);
     vec3 sclera = mix(vec3(.98,.985,.99),vec3(.86,.89,.94),smoothstep(.55,1.25,length(p))*.35);
     vec3 color = mix(sclera,irisColor,iris);
-    color = mix(color,vec3(.012,.021,.035),pupil);
+    color = mix(color,vec3(.012,.021,.035),pupil*(1.0-uMood.y));
+    // Heart eyes: the iris becomes a glossy pink heart.
+    color=mix(color,sclera,iris*uMood.y);
+    vec2 hp=(p-gaze)/vec2(.72,.70)*vec2(1.0,-1.0)+vec2(0.0,.06);
+    float heartD=pow(hp.x*hp.x+hp.y*hp.y-.30,3.0)-hp.x*hp.x*pow(-hp.y,3.0)*.9;
+    float heart=(1.0-smoothstep(-.0012,.0012,heartD))*step(-.95,hp.y);
+    color=mix(color,mix(vec3(.93,.16,.36),vec3(1.0,.45,.62),smoothstep(.1,-.5,hp.y)),heart*uMood.y);
     float glint = 1.0-smoothstep(.065,.13,length(p-gaze-vec2(-.14,.20)));
     float smallGlint = 1.0-smoothstep(.022,.055,length(p-gaze-vec2(.16,-.16)));
     color = mix(color,vec3(1.0),iris*max(glint,smallGlint*.65));
     float aperture = clamp(uEyeShape.x*(1.0-uEyeShape.y*.85),.025,1.0);
+    // Moods: sleepy lids droop; a wink closes the right eye; a laugh squeezes both into happy arcs.
+    aperture = mix(aperture, aperture*.42, uMood.z);
+    if(uEyeSide>0.0) aperture = mix(aperture, .03, uMood.w);
+    aperture = mix(aperture, .03, uMood.x);
     float upper = -1.02 + 2.04*aperture - uEyeShape.w*.24*(uEyeSide>0.0?1.0:.25);
+    upper += uMood.x*.42*(1.0-p.x*p.x) + (uEyeSide>0.0?uMood.w:0.0)*.30*(1.0-p.x*p.x);
     upper -= uEyeSkeptic * (.82 + p.x * uEyeSide * .16);
     float lower = -1.0 + uEyeShape.z*.50*(1.0-p.x*p.x);
+    // Laughing / winking eyes close right up into a curved crease (^).
+    lower = mix(lower, upper+.004, max(uMood.x, uEyeSide>0.0?uMood.w:0.0));
     float lid = max(smoothstep(upper-.045,upper+.045,p.y),
                     1.0-smoothstep(lower-.045,lower+.045,p.y));
     // A soft lid contact shadow and blue corneal bounce add depth without

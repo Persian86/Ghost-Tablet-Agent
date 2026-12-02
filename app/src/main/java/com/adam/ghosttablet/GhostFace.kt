@@ -41,6 +41,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
     private var appearanceRevision= -1
     private var appearanceDressUp=true
     private var cachedAppearance=GhostAppearance()
+    private var moodHour=12
     private val retryRenderer=Runnable {
         if(isAttachedToWindow && isShown && foreground && recovery.allowed(android.os.SystemClock.elapsedRealtime())){
             failed=false;onSizeChanged(width,height,width,height)
@@ -82,13 +83,15 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
             val appearanceNow=android.os.SystemClock.elapsedRealtime()
             if(appearanceNow-appearanceAt>=1000 || appearanceRevision!=GhostStyle.revision || appearanceDressUp!=dressUp){
                 cachedAppearance=readAppearance()
+                moodHour=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
                 appearanceAt=appearanceNow;appearanceRevision=GhostStyle.revision;appearanceDressUp=dressUp
                 updatePreview(minOf(width,height)>=64*resources.displayMetrics.density)
             }
             val pose=attention.sample(appearanceNow,displayState)
             val attentionAllowed=attentionEnabled && renderer?.performing!=true && kotlin.math.abs(flightBank)+kotlin.math.abs(flightPitch)+kotlin.math.abs(flightYaw)<.01f
             renderer?.appearance=cachedAppearance.copy(state=displayState,level=level,bank=flightBank,flightPitch=flightPitch+(if(attentionAllowed)pose.pitch else 0f),flightYaw=flightYaw+(if(attentionAllowed)pose.yaw else 0f),
-                mouthOpen=if(speech.enabled)speech.shape.opening else -1f,mouthWide=if(speech.enabled)speech.shape.width else 0f)
+                mouthOpen=if(speech.enabled)speech.shape.opening else -1f,mouthWide=if(speech.enabled)speech.shape.width else 0f,
+                mood=GhostMood.current(appearanceNow,moodHour,displayState))
             surface?.requestFrame()
             val now=android.os.SystemClock.elapsedRealtime()
             if(now-powerCheckedAt>=5000){powerCheckedAt=now;powerSaving=power?.isPowerSaveMode==true}

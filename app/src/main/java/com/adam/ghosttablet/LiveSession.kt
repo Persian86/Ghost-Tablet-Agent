@@ -372,10 +372,10 @@ class LiveSession(
                 postSession(Bus.Event.Level(0f))
                 presentVoice()
             }
-            sc.optJSONObject("inputTranscription")?.optString("text")?.let {
+            sc.optJSONObject("inputTranscription")?.optString("text")?.also { GhostMood.fromWords(it) }?.let {
                 if (it.isNotBlank()) { transcript.input(it); lastActivity = android.os.SystemClock.elapsedRealtime() }
             }
-            sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotBlank()) transcript.output(it) }
+            sc.optJSONObject("outputTranscription")?.optString("text")?.also { GhostMood.fromWords(it) }?.let { if (it.isNotBlank()) transcript.output(it) }
             sc.optJSONObject("modelTurn")?.optJSONArray("parts")?.let { parts ->
                 for (i in 0 until (if(interrupted)0 else parts.length())) {
                     val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
