@@ -70,6 +70,13 @@ internal object Music {
         return n.isNotEmpty() && deviceNames.any { it.isNotBlank() && it.trim().lowercase() == n }
     }
 
+    /** What "play <query>" most likely means: an exact artist, playlist or album name, else the top song. */
+    fun best(r: SearchResults, query: String): MusicItem? {
+        val q = query.trim().lowercase().split(Regex("\\s+")).joinToString(" ")
+        for (list in listOf(r.artists, r.playlists, r.albums)) list.firstOrNull { it.title.lowercase() == q }?.let { return it }
+        return r.tracks.firstOrNull() ?: r.playlists.firstOrNull() ?: r.albums.firstOrNull() ?: r.artists.firstOrNull()
+    }
+
     fun mmss(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "${s / 60}:${"%02d".format(s % 60)}" }
 
     /** What to say under the title: "Playing on Kitchen Echo" / "Paused · Kitchen Echo". */

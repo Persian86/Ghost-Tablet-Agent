@@ -47,4 +47,14 @@ class MusicModelTest {
         assertEquals("4:36", Music.mmss(276_000)); assertEquals("0:00", Music.mmss(-5))
         assertEquals("Playlist", Music.kindLabel("playlist"))
     }
+
+    @Test fun playPicksTheLikelyMeaning() {
+        val r = Music.results(JSONObject("""{"tracks":[{"uri":"spotify:track:1","kind":"track","title":"My Happiness"}],
+            "artists":[{"uri":"spotify:artist:p","kind":"artist","title":"Powderfinger"}],"albums":[],
+            "playlists":[{"uri":"spotify:playlist:c","kind":"playlist","title":"Chill Sunday"}]}"""))
+        assertEquals("spotify:artist:p", Music.best(r, "powderfinger")?.uri)
+        assertEquals("spotify:playlist:c", Music.best(r, "  Chill   Sunday ")?.uri)
+        assertEquals("spotify:track:1", Music.best(r, "happiness")?.uri)
+        assertNull(Music.best(SearchResults(emptyList(), emptyList(), emptyList(), emptyList()), "x"))
+    }
 }

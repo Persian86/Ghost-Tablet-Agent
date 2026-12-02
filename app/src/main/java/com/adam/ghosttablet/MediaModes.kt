@@ -127,10 +127,25 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
                 (if (album.isNotEmpty()) " ($album)" else "") + " — $state on ${appName(c.packageName)}"
     }
 
+    private fun spotifyHere(query: String): String? = try {
+        val api = ServerApi(ctx)
+        val here = if (!api.music().optBoolean("connected")) null
+            else Music.speakers(api.musicDevices()).firstOrNull { Music.isHere(it, MusicLive.hereNames(ctx)) }
+        val item = here?.let { Music.best(Music.results(api.musicSearch(query)), query) }
+        if (here == null || item == null) null else {
+            api.musicControl(JSONObject().put("action", "play").put("uri", item.uri).put("device_id", here.id))
+            MusicLive.refresh()
+            val by = if (item.kind == "track" || item.kind == "album") item.subtitle.takeIf { it.isNotBlank() }?.let { " by $it" } ?: "" else ""
+            "Playing ${item.title}$by here."
+        }
+    } catch (_: Exception) { null }
+
     private fun playMusic(query: String, app: String): String {
         if (query.isBlank()) return "What should I play?"
         // Spotify is the household's music app: it's the default unless another app is named.
         val wanted = MusicApp.choose(app, installed = { pkg -> installed(pkg) })
+        // 0) Spotify connected on Ghost Server and this device is a Spotify speaker: play here, no app popping up
+        if (wanted.isEmpty() || wanted.contains("spotify")) spotifyHere(query)?.let { return it }
         val extras = Bundle().apply { putString(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*") }
         // 1) an app that's already running — works with the phone in your pocket
         val c = controllers().firstOrNull { wanted.isEmpty() || appName(it.packageName).lowercase().replace(" ", "").contains(wanted) }
