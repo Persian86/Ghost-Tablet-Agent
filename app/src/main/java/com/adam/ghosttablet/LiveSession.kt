@@ -373,7 +373,7 @@ class LiveSession(
                 postSession(Bus.Event.Level(0f))
                 presentVoice()
             }
-            sc.optJSONObject("inputTranscription")?.optString("text")?.also { MusicHandoff.heard(it) }?.let {
+            sc.optJSONObject("inputTranscription")?.optString("text")?.let {
                 if (it.isNotBlank()) { transcript.input(it); lastActivity = android.os.SystemClock.elapsedRealtime() }
             }
             sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotBlank()) transcript.output(it) }
@@ -478,6 +478,7 @@ class LiveSession(
         if(ended || current!==this)return
         val turn=transcript.take()
         val u=turn.user;val a=turn.assistant
+        MusicHandoff.heard(u)
         if (u.isNotEmpty()) postSession(Bus.Event.Heard(u))
         if (a.isNotEmpty()) postSession(Bus.Event.Said(a))
         if (u.isNotEmpty() || a.isNotEmpty()) jobs += scope.launch { log(u, a) }
