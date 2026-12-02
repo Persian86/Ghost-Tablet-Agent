@@ -146,6 +146,7 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
                 else -> {
                     api.musicControl(JSONObject().put("action", "play").put("uri", item.uri).put("device_id", target.id))
                     MusicLive.refresh()
+                    if (here != null) MusicHandoff.startedHere()
                     val by = if (item.kind == "track" || item.kind == "album") item.subtitle.takeIf { it.isNotBlank() }?.let { " by $it" } ?: "" else ""
                     "Playing ${item.title}$by " + (if (here != null) "here." else "on ${target.name}.")
                 }
@@ -164,6 +165,7 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
         val c = controllers().firstOrNull { wanted.isEmpty() || appName(it.packageName).lowercase().replace(" ", "").contains(wanted) }
         if (c != null && (c.playbackState?.actions ?: 0L) and PlaybackState.ACTION_PLAY_FROM_SEARCH != 0L) {
             c.transportControls.playFromSearch(query, extras)
+            MusicHandoff.startedHere()
             return "Playing \"$query\" on ${appName(c.packageName)} — controls are on the hub screen."
         }
         // 2) Android's "play from search" — starts the app (needs Ghost on screen or the overlay permission)

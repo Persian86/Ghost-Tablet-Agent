@@ -103,6 +103,7 @@ class LiveSession(
     private val speakerProbe by speakerProbeDelegate
 
     fun start(scope: CoroutineScope) {
+        MusicHandoff.sessionStarting(ctx)
         synchronized(ownerLock) {
             if(ended || current!=null)return
             current=this
@@ -372,7 +373,7 @@ class LiveSession(
                 postSession(Bus.Event.Level(0f))
                 presentVoice()
             }
-            sc.optJSONObject("inputTranscription")?.optString("text")?.let {
+            sc.optJSONObject("inputTranscription")?.optString("text")?.also { MusicHandoff.heard(it) }?.let {
                 if (it.isNotBlank()) { transcript.input(it); lastActivity = android.os.SystemClock.elapsedRealtime() }
             }
             sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotBlank()) transcript.output(it) }
@@ -460,7 +461,20 @@ class LiveSession(
         if(!ended && current===this && generation==audioGeneration && toolGate.respond(id))stop()
     }
 
+    /** Music just started on this device: stop listening once Ghost has said so (see MusicHandoff). */
+    private suspend fun endAfterSpeaking() {
+        delay(800)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 6_000
+        while ((playQ.isNotEmpty() || android.os.SystemClock.elapsedRealtime() < speakingUntil || mouth?.hasPendingAudio()==true || audioEpoch.pending()) && android.os.SystemClock.elapsedRealtime() < deadline) {
+            if(ended || current!==this)return
+            delay(100)
+        }
+        delay(400)
+        if(!ended && current===this)stop()
+    }
+
     private fun finishTurn(scope: CoroutineScope) {
+        if (MusicHandoff.takeHangUp()) jobs += scope.launch { endAfterSpeaking() }
         if(ended || current!==this)return
         val turn=transcript.take()
         val u=turn.user;val a=turn.assistant
@@ -717,6 +731,7 @@ class LiveSession(
                 Bus.postIf(Bus.Event.Level(0f)){current==null}
             }
         }
+        MusicHandoff.sessionEnded(ctx)
         onEnded()
     }
 }
