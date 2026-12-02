@@ -85,7 +85,11 @@ internal object MusicLive {
     /** Send a control; the server answers with the new state. onError gets a sentence to show. */
     fun control(ctx: Context, body: JSONObject, onError: (String) -> Unit = {}) {
         background({ ServerApi(ctx).musicControl(body) }) { r ->
-            r.onSuccess { j -> j.optJSONObject("state")?.let { set(Music.state(it, SystemClock.elapsedRealtime())) } }
+            r.onSuccess { j ->
+                j.optJSONObject("state")?.let { set(Music.state(it, SystemClock.elapsedRealtime())) }
+                // Music started from the player mid-conversation: Ghost stops listening so the song isn't heard as talk.
+                if (body.optString("action") in setOf("play", "resume")) LiveSession.current?.musicStarted()
+            }
                 .onFailure { e -> onError(friendly(e)) }
         }
     }

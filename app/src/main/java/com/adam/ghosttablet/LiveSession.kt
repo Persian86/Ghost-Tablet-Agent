@@ -84,6 +84,8 @@ class LiveSession(
     private val audioEpoch=VoiceAudioEpoch()
     private val audioGeneration:Int get()=audioEpoch.generation
     private val jobs = java.util.concurrent.CopyOnWriteArrayList<Job>()
+    @Volatile private var liveScope: CoroutineScope? = null
+    @Volatile private var endingForMusic = false
     private var ownTools = setOf<String>()
     @Volatile private var ready = false
     @Volatile private var ended = false
@@ -109,8 +111,10 @@ class LiveSession(
             current=this
         }
         lastActivity = android.os.SystemClock.elapsedRealtime()
+        liveScope = scope
         postSession(Bus.Event.Voice("connecting"))
         beginEarlyListening(scope)
+        jobs += scope.launch { watchForMusic() }
         jobs += scope.launch {
             try {
                 val s = try {
@@ -428,6 +432,7 @@ class LiveSession(
                 else -> api.callTool(name, args, token) {receipt=it}
             }}catch(_:kotlinx.coroutines.CancellationException){return}
             catch(_:Exception){"That action couldn't finish. Check the device or server connection before trying again."}
+            if (MusicHandoff.startsMusic(name, args, result)) MusicHandoff.musicStarted()
             if(ended || current!==this || !toolGate.finish(id))continue
             if(tracked){
                 CompanionActions.state.finish(token,receipt?.optString("phase") ?: "unconfirmed",label,
@@ -461,8 +466,29 @@ class LiveSession(
         if(!ended && current===this && generation==audioGeneration && toolGate.respond(id))stop()
     }
 
-    /** Music just started on this device: stop listening once Ghost has said so (see MusicHandoff). */
+    /**
+     * Music started that Ghost didn't start in this turn (the player, the Spotify app): stop
+     * listening, so he doesn't take the song for someone talking. If he's mid-answer, after it.
+     */
+    fun musicStarted() {
+        if (ended || current !== this || endingForMusic) return
+        if (MusicHandoff.hangUpPending() || toolGate.pendingIds().isNotEmpty()) { MusicHandoff.musicStarted(); return }
+        val s = liveScope ?: return
+        jobs += s.launch { endAfterSpeaking() }
+    }
+
+    private suspend fun watchForMusic() {
+        while (!ended) {
+            delay(1_500)
+            if (ended || current !== this) return
+            if (MusicHandoff.startedPlayingHere(ctx)) musicStarted()
+        }
+    }
+
+    /** Music just started: stop listening once Ghost has said so (see MusicHandoff). */
     private suspend fun endAfterSpeaking() {
+        if (endingForMusic) return
+        endingForMusic = true
         delay(800)
         val deadline = android.os.SystemClock.elapsedRealtime() + 6_000
         while ((playQ.isNotEmpty() || android.os.SystemClock.elapsedRealtime() < speakingUntil || mouth?.hasPendingAudio()==true || audioEpoch.pending()) && android.os.SystemClock.elapsedRealtime() < deadline) {
