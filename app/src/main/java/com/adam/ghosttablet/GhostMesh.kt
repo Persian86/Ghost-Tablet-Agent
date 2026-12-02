@@ -50,7 +50,7 @@ internal data class GhostMesh(val vertices: FloatArray, val indices: ShortArray)
             val y=.55f-2.45f*v+(.13f*cos(7*a+.65f)+.035f*cos(3*a))*smooth(.35f,1f,v)+.14f*sin(roll*(PI/2).toFloat())+arm*(if(cos(a)<0).64f else .50f)+thumb*.25f
             return floatArrayOf(radius*cos(a)+.035f*v*v*sin(a+.4f),y,-radius*.76f*sin(a))
         }
-        fun cloth() = surface(64,128) {u,v->sheetPoint(u,v*(PI*2).toFloat())}
+        fun cloth() = surface(96,192) {u,v->sheetPoint(u,v*(PI*2).toFloat())}
         fun sphere() = surface(16, 24) { u, v ->
             val p=u*PI.toFloat(); val a=v*(PI*2).toFloat()
             floatArrayOf(sin(p)*cos(a), cos(p), -sin(p)*sin(a))

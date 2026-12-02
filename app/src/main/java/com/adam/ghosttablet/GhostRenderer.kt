@@ -386,14 +386,20 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
                 float angle=atan(-vLocal.z/.76,vLocal.x);float hemLine=-1.76+.13*cos(7.0*angle+.65)+.035*cos(3.0*angle);
                 float edge=smoothstep(-.008,.055,vLocal.y-hemLine);
                 float alpha=mix(1.0,(.96-.18*hem)*edge,uTransparency*uCloth*hem)*uPresence;
-                float cavity=(.5+.5*cos(7.0*angle+.65*fall))*hem*.025;
+                // Same fold shading as the desktop's Blender cloth: the valleys between folds sit in shade.
+                float valley=(.5-.5*cos(7.0*angle+.65*fall))*smoothstep(.12,.80,fall);
+                float cavity=valley*.065;
                 vec3 pearlHue=mix(vec3(.76,.88,1.0),vec3(1.0,.82,.94),.5+.5*sin(angle*2.0+fall*2.0));
                 vec3 pearl=mix(base,base*vec3(.77,.84,1.0),hem*.40)*(1.0-cavity);
                 pearl=mix(pearl,pearl*pearlHue,(.06+.18*hem)*rim);
                 float cheek=exp(-pow((abs(vLocal.x)-.405)/.15,2.0)-pow((vLocal.y-.49)/.085,2.0))*smoothstep(.35,.55,vLocal.z);
                 pearl=mix(pearl,vec3(1.0,.37,.49),cheek*.49);
                 base=mix(base,pearl,uCloth);
-                vec3 lighting=vec3(.43+.50*diffuse)+uAccent*fill*.08;
+                // Desktop lighting: a soft back light outlines the silhouette, and undersides
+                // (arms, chin, the roll of the hem) get the contact shade its ambient occlusion gives.
+                float back=max(dot(n,normalize(vec3(.25,.55,-1.0))),0.0)*rim;
+                float under=smoothstep(.05,.70,-n.y)*uCloth;
+                vec3 lighting=(vec3(.43+.50*diffuse)+uAccent*fill*.08)*(1.0-valley*.16*uCloth)*(1.0-under*.16)+vec3(1.0,.97,.95)*back*.38*uCloth;
                 float sheen=pow(1.0-abs(dot(n,normalize(vec3(0,0,7)-vPosition))),3.0)*.045;
                 gl_FragColor=vec4(base*lighting+uAccent*rim*.075+vec3(spec*.65)+(base*(uGlow+sheen)+pearlHue*rim*(.025+.035*hem))*uCloth,alpha);
             }
