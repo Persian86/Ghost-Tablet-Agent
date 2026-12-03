@@ -24,6 +24,8 @@ object AppUpdater {
     private val PATH = Regex("^/api/v1/apps/[a-z][a-z0-9_.]*/[0-9]+\\.apk$")
     @Volatile private var lastCheck = 0L
     @Volatile private var busy = false
+    /** The last thing that stopped an update, shown on the Ghost Server admin page. */
+    @Volatile var problem = ""
 
     /** Android 8+: "Install unknown apps" must be allowed for Ghost once, in Android's settings. */
     fun canInstall(ctx: Context): Boolean =
@@ -40,7 +42,8 @@ object AppUpdater {
             val pkg = ctx.packageName
             val can = canInstall(ctx)
             val q = "$base/api/v1/app-update?package=${URLEncoder.encode(pkg, "UTF-8")}" +
-                "&version_code=${BuildConfig.VERSION_CODE}&can_install=$can"
+                "&version_code=${BuildConfig.VERSION_CODE}&can_install=$can" +
+                "&problem=${URLEncoder.encode(problem.take(140), "UTF-8")}"
             val offer = get(ctx, q)
             val code = offer.optLong("version_code", 0L)
             if (code <= BuildConfig.VERSION_CODE || !can) return
@@ -54,8 +57,10 @@ object AppUpdater {
             download(ctx, base + path, apk, size, sha)
             if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; return }
             install(ctx, apk)
+            problem = ""
         } catch (e: Exception) {
-            Bus.post(Bus.Event.Log("Update check: ${e.message?.take(120)}"))
+            problem = "Update failed: ${e.message?.take(120)}"
+            Bus.post(Bus.Event.Log(problem))
         } finally {
             busy = false
         }
@@ -121,13 +126,15 @@ class UpdateResultReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                AppUpdater.problem = "Android wants someone to tap Update on this device (keep Ghost open on screen)"
                 try { context.startActivity(confirm) } catch (_: Exception) { }
             }
-            PackageInstaller.STATUS_SUCCESS -> File(context.cacheDir, "ghost-update.apk").delete()
+            PackageInstaller.STATUS_SUCCESS -> { AppUpdater.problem = ""; File(context.cacheDir, "ghost-update.apk").delete() }
             else -> {
                 File(context.cacheDir, "ghost-update.apk").delete()
-                Bus.post(Bus.Event.Log("Update not installed: " +
-                    (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown reason").take(140)))
+                AppUpdater.problem = "Android didn't install it: " +
+                    (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown reason").take(120)
+                Bus.post(Bus.Event.Log(AppUpdater.problem))
             }
         }
     }
