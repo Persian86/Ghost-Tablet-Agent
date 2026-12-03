@@ -78,6 +78,10 @@ class GhostService : Service() {
         watchNetwork()
         // (no car mode or location alerts on the shared tablet)
         syncWake(fromForeground = false)
+        scope.launch(Dispatchers.IO) {          // over-the-air updates: checks every 30 minutes
+            delay(2 * 60_000L)
+            while (isActive) { AppUpdater.check(this@GhostService); delay(10 * 60_000L) }
+        }
         scope.launch {
             while (isActive) {
                 api.event("status", caps.status())
@@ -413,6 +417,7 @@ class GhostService : Service() {
                 scope.launch(Dispatchers.IO) {
                     if (api.renewKeyIfDue()) Bus.post(Bus.Event.Log("🔑 Renewed this device's key with Ghost Server"))
                 }
+                scope.launch(Dispatchers.IO) { delay(30_000); AppUpdater.check(this@GhostService) }
             },
             message={socket,text ->linkSocket=socket;handle(socket,JSONObject(text))},
             disconnected={
