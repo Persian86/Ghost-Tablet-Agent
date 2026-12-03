@@ -90,6 +90,9 @@ class Capabilities(private val ctx: Context) {
         add("copy_to_phone", "Put text on this phone's clipboard so the user can paste it.",
             obj("text" to s("Text to copy")), listOf("text"))
         add("recent_notifications", "Read this phone's recent notifications (messages, missed calls…).", obj())
+        add("youtube", "Show YouTube on this tablet's screen (videos, clips, kids' shows, how-tos). With query it searches YouTube; " +
+                "play=true starts the first video found. For songs or music use play_music instead.",
+            obj("query" to s("What to search for; empty just opens YouTube"), "play" to b("true = start the first video")))
         add("open_marquee", "Open the built-in Marquee movie and TV library on this tablet. Use marquee with target here to play a title.",obj())
         val d = Decls(a)
         skills.forEach { it.declare(d) }
@@ -104,6 +107,9 @@ class Capabilities(private val ctx: Context) {
     /** Runs a capability. Never throws; returns a short result for the model. */
     fun run(name: String, args: JSONObject): String = try {
         when (name) {
+            "youtube" -> launch(Intent(ctx,HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("open_youtube",true).putExtra("youtube_query",args.optString("query").take(200))
+                .putExtra("youtube_play",args.optBoolean("play")),"YouTube")
             "open_marquee" -> launch(Intent(ctx,HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("open_marquee",true),"Open Marquee")
             "marquee_player" -> MarqueeVoiceBridge.call(args)
             "open_camera_view" -> {
