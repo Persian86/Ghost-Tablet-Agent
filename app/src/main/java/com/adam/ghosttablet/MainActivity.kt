@@ -461,6 +461,23 @@ class MainActivity : AppCompatActivity() {
             toggle(R.drawable.ic_ghost_line, "Conversation captions", "Show what you and Ghost said; turn off for a larger, quieter character view", isOn={CompanionPrefs.captions(ctx)}) {CompanionPrefs.set(ctx,"captions",it)}
         }
 
+        page.section("App updates", "New versions arrive from Ghost Server once they're approved on the admin page (or automatic updates are on).") {
+            var updateText = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+            var checking = false
+            link(R.drawable.ic_settings, "Check for updates", { updateText }) {
+                if (!AppUpdater.canInstall(this@MainActivity)) {
+                    try { startActivity(AppUpdater.unknownAppsSettings(this@MainActivity)) } catch (_: Exception) { }
+                    updateText = "Switch on \"Allow from this source\", come back, then tap Check again"
+                    settingsPage?.refresh(); return@link
+                }
+                if (checking) return@link
+                checking = true; updateText = "Checking…"; settingsPage?.refresh()
+                lifecycleScope.launch {
+                    val r = withContext(Dispatchers.IO) { AppUpdater.checkNow(this@MainActivity) }
+                    checking = false; updateText = r; settingsPage?.refresh()
+                }
+            }
+        }
         page.section("Privacy") {
             link(R.drawable.ic_settings,"Privacy Centre",{"Microphone, camera, recognition and server data"}) {showPrivacyCentre()}
         }

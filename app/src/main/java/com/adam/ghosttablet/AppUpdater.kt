@@ -26,6 +26,22 @@ object AppUpdater {
     @Volatile private var busy = false
     /** The last thing that stopped an update, shown on the Ghost Server admin page. */
     @Volatile var problem = ""
+    /** What the last check found, for the "Check for updates" row in Settings. */
+    @Volatile var status = ""
+
+    /** Settings → "Check for updates": look right now and say what happened. Blocking. */
+    fun checkNow(ctx: Context): String {
+        if (!Prefs.isPaired(ctx)) return "Pair this device with Ghost Server first"
+        if (!canInstall(ctx)) return "Allow \"Install unknown apps\" for Ghost first (tap here again after)"
+        status = ""
+        check(ctx, force = true)
+        return status.ifBlank { problem.ifBlank { "Up to date" } }
+    }
+
+    /** Android's own page where "Install unknown apps" is switched on for Ghost. */
+    fun unknownAppsSettings(ctx: Context): Intent =
+        Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** Android 8+: "Install unknown apps" must be allowed for Ghost once, in Android's settings. */
     fun canInstall(ctx: Context): Boolean =
@@ -34,7 +50,8 @@ object AppUpdater {
     /** Blocking; call off the main thread. Quietly does nothing when there's nothing to do. */
     fun check(ctx: Context, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (busy || !Prefs.isPaired(ctx) || (!force && now - lastCheck < EVERY_MS)) return
+        if (busy) { status = "Already checking or downloading an update"; return }
+        if (!Prefs.isPaired(ctx) || (!force && now - lastCheck < EVERY_MS)) return
         busy = true
         try {
             lastCheck = now
@@ -46,8 +63,8 @@ object AppUpdater {
                 "&problem=${URLEncoder.encode(problem.take(140), "UTF-8")}"
             val offer = get(ctx, q)
             val code = offer.optLong("version_code", 0L)
-            if (code <= BuildConfig.VERSION_CODE || !can) return
-            if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; return }  // mid-conversation: try again soon
+            if (code <= BuildConfig.VERSION_CODE || !can) { status = "Up to date (build ${BuildConfig.VERSION_CODE})"; return }
+            if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; status = "Build $code is ready; it installs when the conversation ends"; return }  // mid-conversation: try again soon
             val path = offer.optString("path")
             val sha = offer.optString("sha256").lowercase()
             val size = offer.optLong("size", -1L)
@@ -58,6 +75,7 @@ object AppUpdater {
             if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; return }
             install(ctx, apk)
             problem = ""
+            status = "Installing build $code: Ghost restarts by itself in a moment"
         } catch (e: Exception) {
             problem = "Update failed: ${e.message?.take(120)}"
             Bus.post(Bus.Event.Log(problem))
@@ -69,7 +87,7 @@ object AppUpdater {
     private fun get(ctx: Context, url: String): JSONObject {
         val req = Request.Builder().url(url).header("Authorization", "Bearer " + Prefs.key(ctx)).get().build()
         ServerApi.QUICK.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) return JSONObject()
+            if (!r.isSuccessful) throw IllegalStateException("Ghost Server answered ${r.code}")
             val t = r.body?.string().orEmpty()
             return if (t.isBlank()) JSONObject() else JSONObject(t)
         }
