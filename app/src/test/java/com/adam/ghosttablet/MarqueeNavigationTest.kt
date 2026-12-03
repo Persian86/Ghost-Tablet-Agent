@@ -19,6 +19,7 @@ class MarqueeNavigationTest {
         val n=HubNavigation();n.select(HubNavigation.Page.CAMERAS);n.swipe(-1)
         assertEquals(HubNavigation.Page.MARQUEE,n.page)
         val restored=HubNavigation();restored.restore(n.page.name);assertEquals(n.page,restored.page)
+        n.swipe(-1);assertEquals(HubNavigation.Page.YOUTUBE,n.page)
         n.swipe(-1);assertEquals(HubNavigation.Page.CALENDAR,n.page)
     }
     @Test fun playingMediaIsNotReplacedByIdleOrPresenceNavigation() {
