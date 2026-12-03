@@ -60,3 +60,82 @@ jobs:
           path: app/build/reports/tests/
           retention-days: 2
 
+  # Over-the-air updates: every merge to main publishes a release APK signed with Ghost's permanent
+  # app key (secrets GHOST_APP_KEYSTORE_B64 + GHOST_APP_KEYSTORE_PASSWORD). Ghost Server fetches it
+  # and offers it to the devices once Adam approves it on the admin page.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Is the app signing key set up?
+        id: key
+        env:
+          KS: ${{ secrets.GHOST_APP_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::notice::No GHOST_APP_KEYSTORE_B64 secret yet, so no over-the-air release this time."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        if: steps.key.outputs.ok == 'true'
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+          log-accepted-android-sdk-licenses: false
+      - name: Build the signed release APK
+        if: steps.key.outputs.ok == 'true'
+        env:
+          KS: ${{ secrets.GHOST_APP_KEYSTORE_B64 }}
+          GHOST_KEYSTORE_PASSWORD: ${{ secrets.GHOST_APP_KEYSTORE_PASSWORD }}
+          GHOST_KEY_PASSWORD: ${{ secrets.GHOST_APP_KEYSTORE_PASSWORD }}
+          GHOST_KEY_ALIAS: ghost
+        run: |
+          if [ -f gradle/gradle-daemon-jvm.properties ]; then rm gradle/gradle-daemon-jvm.properties; fi
+          chmod +x gradlew
+          export GHOST_KEYSTORE="$RUNNER_TEMP/ghost-app.p12"
+          echo "$KS" | base64 -d > "$GHOST_KEYSTORE"
+          CODE=$(($(date +%s) / 60))
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon :app:assembleRelease -Pghost.versionCode=$CODE -Pghost.revision="$GITHUB_SHA"
+          rm -f "$GHOST_KEYSTORE"
+      - name: Check and describe the APK
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" app.apk
+          "$BT/apksigner" verify --print-certs app.apk | grep -i "SHA-256"
+          "$BT/aapt2" dump badging app.apk | head -1 | tee badging.txt
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          b = open("badging.txt").read()
+          pkg = re.search(r"name='([^']+)'", b).group(1)
+          code = int(re.search(r"versionCode='(\d+)'", b).group(1))
+          name = re.search(r"versionName='([^']*)'", b).group(1)
+          assert pkg == "com.adam.ghosttablet", pkg
+          assert code == int(os.environ["CODE"]), code
+          data = open("app.apk", "rb").read()
+          json.dump({"package": pkg, "version_code": code, "version_name": name, "size": len(data),
+                     "sha256": hashlib.sha256(data).hexdigest(), "commit": os.environ["GITHUB_SHA"]}, open("app.json", "w"))
+          print(open("app.json").read())
+          PY
+      - name: Publish the release
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "app-$CODE" app.apk app.json --target "$GITHUB_SHA" \
+            --title "Ghost app build $CODE" --notes "Signed over-the-air build from ${GITHUB_SHA::12}. Approve it on the Ghost Server admin page (Tablet & phone app updates)."

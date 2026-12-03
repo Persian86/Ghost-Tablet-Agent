@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- over-the-air updates from Ghost Server (AppUpdater.kt); Android still requires the same signing key -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -143,6 +146,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/ghost_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".UpdateResultReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"
