@@ -197,6 +197,7 @@ class HubActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if(hubPages.hideNavigation())return
                 if(hubPages.marqueeBack())return
+                if(hubPages.youtubeBack())return
                 if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
                 else android.widget.Toast.makeText(this@HubActivity,"Swipe in from the left or right edge to change page, or swipe down from the top for every page.",android.widget.Toast.LENGTH_SHORT).show()
             }
@@ -205,6 +206,7 @@ class HubActivity : AppCompatActivity() {
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
         if(intent?.getBooleanExtra("open_marquee",false)==true)hubPages.openMarqueePage()
+        if(intent?.getBooleanExtra("open_youtube",false)==true)openYouTube(intent)
         if (intent?.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent)) ui.postDelayed({ toggleTalk() }, 500)
     }
 
@@ -212,6 +214,7 @@ class HubActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if(intent.getBooleanExtra("open_marquee",false))hubPages.openMarqueePage()
+        if(intent.getBooleanExtra("open_youtube",false))openYouTube(intent)
         if(GhostHome.isHomeIntent(intent)) {
             stopPhotos();stopGhostSaver()
             hubPages.launcherHome(LiveSession.current!=null)
@@ -1152,6 +1155,10 @@ class HubActivity : AppCompatActivity() {
                 if(::hubPages.isInitialized)hubPages.cameraLoading(false)
             }
         }
+    }
+
+    private fun openYouTube(intent:Intent) {
+        hubPages.openYouTubePage(intent.getStringExtra("youtube_query").orEmpty().take(200),intent.getBooleanExtra("youtube_play",false))
     }
 
     private fun openMarquee() {

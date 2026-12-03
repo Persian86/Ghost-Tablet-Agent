@@ -25,6 +25,7 @@ internal fun hubPageIcon(page:HubNavigation.Page)=when(page) {
     HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
     HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
     HubNavigation.Page.MARQUEE->R.drawable.ic_play
+    HubNavigation.Page.YOUTUBE->R.drawable.ic_screen_play
     HubNavigation.Page.NOTES->R.drawable.ic_note
     HubNavigation.Page.SHOPPING->R.drawable.ic_cart
 }
@@ -93,7 +94,19 @@ internal class HubPages(
         health.playback=full
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
-    val mediaBusy:Boolean get()=navigation.page==HubNavigation.Page.MARQUEE && marquee.busy
+    private val youtube=HubYouTube(context) {full->
+        movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
+        health.playback=full
+        requestLayout()
+    }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
+    val mediaBusy:Boolean get()=(navigation.page==HubNavigation.Page.MARQUEE && marquee.busy) ||
+        (navigation.page==HubNavigation.Page.YOUTUBE && youtube.busy)
+    /** "Put cat videos on YouTube": open the YouTube page, search, and with [play] start the first video. */
+    fun openYouTubePage(query:String="",play:Boolean=false){
+        hideNavigation();interacted();navigation.openYouTube();renderPage()
+        if(query.isNotBlank())youtube.search(query,play)
+    }
+    fun youtubeBack()=navigation.page==HubNavigation.Page.YOUTUBE && youtube.back()
     fun openMarqueePage(){hideNavigation();interacted();marquee.openLibrary();navigation.openMarquee();renderPage()}
     val mediaFullscreen:Boolean get()=movieFullscreen
     fun pageNavigationTouch(x:Float,y:Float):Boolean {
@@ -168,6 +181,7 @@ internal class HubPages(
         pages[HubNavigation.Page.GHOST]=conversation
         pages[HubNavigation.Page.CAMERAS]=liveCameras
         pages[HubNavigation.Page.MARQUEE]=marquee
+        pages[HubNavigation.Page.YOUTUBE]=youtube
         pages[HubNavigation.Page.ROOMS]=floorPlan
         pages[HubNavigation.Page.CALENDAR]=calendarPage ?: scroll(calendarRows)
         pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
@@ -246,7 +260,7 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
-    fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false);marquee.setActive(false)}
+    fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false);marquee.setActive(false);youtube.setActive(false)}
     fun launcherHome(hasSession:Boolean) {navigation.home(hasSession);hideNavigation();interacted();renderPage()}
     fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
     fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
@@ -363,10 +377,12 @@ internal class HubPages(
         val floorPlanPage=navigation.page==HubNavigation.Page.ROOMS
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
-        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || navigation.page==HubNavigation.Page.GHOST)
+        val youtubePage=navigation.page==HubNavigation.Page.YOUTUBE
+        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.page==HubNavigation.Page.GHOST)
         floorPlan.setActive(floorPlanPage)
         liveCameras.setActive(cameraPage)
         marquee.setActive(mediaPage,navigation.talking && navigation.page==HubNavigation.Page.GHOST)
+        youtube.setActive(youtubePage)
         ghost.visibility=View.VISIBLE
         edgeChrome()
         listOf(leftHint,rightHint,dots,pageName,grab).forEach {it.bringToFront()}
