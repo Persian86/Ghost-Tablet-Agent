@@ -23,7 +23,7 @@ android {
         minSdk = 26          // Android 8+
         targetSdk = 35
         versionCode = (project.findProperty("ghost.versionCode") as String?)?.toInt() ?: (System.currentTimeMillis()/60000).toInt()
-        versionName = "0.2.0"
+        versionName = "0.2.1"
         buildConfigField("String", "REVISION", "\"$ghostRevision\"")
         buildConfigField("String", "DEFAULT_SERVER",
             "\"${(project.findProperty("ghost.server") as String? ?: "").trim()}\"")
