@@ -478,6 +478,8 @@ class GhostService : Service() {
             "meals" -> House.onMeals(msg.optJSONArray("days") ?: org.json.JSONArray())
             "theme" -> Season.set(this, msg)
             "modes" -> GhostModes.set(msg)
+            // Ghost Server says an update for this app was just approved: get it now, not at the next 30-minute check
+            "app_update" -> if (msg.optString("package") == packageName) scope.launch(Dispatchers.IO) { AppUpdater.check(this@GhostService, force = true) }
             "timer" -> timerEvent(msg)
         }
     }
