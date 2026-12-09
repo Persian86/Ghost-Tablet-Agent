@@ -283,6 +283,10 @@ class ServerApi(private val ctx: Context) {
     fun noteInk(name: String): ByteArray =
         HTTP.newCall(auth(Request.Builder().url("$base/api/v1/notes/ink/" + java.net.URLEncoder.encode(name, "UTF-8"))).get().build())
             .execute().use { r -> if (!r.isSuccessful) throw GhostServerException("Ghost Server error ${r.code}"); r.body!!.bytes() }
+    /** An announcement as audio (WAV) in Ghost's own voice, for when no conversation is open. */
+    fun speech(text: String): ByteArray =
+        HTTP.newCall(auth(Request.Builder().url("$base/api/v1/speech?text=" + java.net.URLEncoder.encode(text, "UTF-8"))).get().build())
+            .execute().use { r -> if (!r.isSuccessful) throw GhostServerException("Ghost Server error ${r.code}"); r.body!!.bytes() }
     /** Read handwriting; mode "list" also returns one item per line. */
     fun handwriting(png: ByteArray, mode: String): JSONObject = post("/api/v1/handwriting", JSONObject()
         .put("png", android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP)).put("mode", mode), SLOW)
