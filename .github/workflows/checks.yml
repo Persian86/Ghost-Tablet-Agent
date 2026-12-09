@@ -49,11 +49,13 @@ jobs:
       - name: Build complete development app and run unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug -Pghost.versionCode=$(($(date +%s) / 60)) -Pghost.revision="$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
+        continue-on-error: true    # a full artifact store must never stop the build or the release
         with:
           name: ghost-development-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 3          # keep GitHub's artifact storage from filling up
       - uses: actions/upload-artifact@v4
+        continue-on-error: true    # a full artifact store must never stop the build or the release
         if: always()
         with:
           name: unit-test-results
