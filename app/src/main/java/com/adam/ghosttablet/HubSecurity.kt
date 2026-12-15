@@ -22,6 +22,7 @@ internal class HubSecurity(
     private val load: ((JSONObject?, String?) -> Unit) -> Unit,
     private val arm: (String, (JSONObject?, String?) -> Unit) -> Unit,
     private val cameras: () -> Unit,
+    private val seenToday: () -> Unit = {},
     private val interacted: () -> Unit = {},
 ) : ScrollView(context) {
     private fun dp(v: Number) = Ui.dp(context, v)
@@ -130,7 +131,10 @@ internal class HubSecurity(
                 rows.addView(row(b.optString("name"), "Battery ${b.optString("words")}", false), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
-        rows.addView(button("Cameras", false) { cameras() }, LinearLayout.LayoutParams(-1, dp(64)).apply { topMargin = dp(10) })
+        val more = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        more.addView(button("Seen today", false) { seenToday() }, LinearLayout.LayoutParams(0, dp(64), 1f).apply { rightMargin = dp(10) })
+        more.addView(button("Cameras", false) { cameras() }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        rows.addView(more, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         rows.addView(button("Refresh", false) { refresh(force = true) }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(10) })
     }
 
