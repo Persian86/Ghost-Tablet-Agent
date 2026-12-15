@@ -28,6 +28,7 @@ internal fun hubPageIcon(page:HubNavigation.Page)=when(page) {
     HubNavigation.Page.YOUTUBE->R.drawable.ic_screen_play
     HubNavigation.Page.NOTES->R.drawable.ic_note
     HubNavigation.Page.SHOPPING->R.drawable.ic_cart
+    HubNavigation.Page.SECURITY->R.drawable.ic_lock
 }
 /** How faint the edge hints and page dots sit while nobody is navigating. */
 private const val HINT_ALPHA=.55f
@@ -41,7 +42,7 @@ internal class HubPages(
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
     private val people:()->Unit={},private val fires:()->Unit={},
-    private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,
+    private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -186,6 +187,7 @@ internal class HubPages(
         pages[HubNavigation.Page.CALENDAR]=calendarPage ?: scroll(calendarRows)
         pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
         pages[HubNavigation.Page.SHOPPING]=shoppingPage ?: scroll(LinearLayout(context))
+        pages[HubNavigation.Page.SECURITY]=securityPage ?: scroll(LinearLayout(context))
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
         val nav=GridLayout(context).apply {
             columnCount=7;setPadding(dp(5),dp(5),dp(5),dp(5))
@@ -245,7 +247,7 @@ internal class HubPages(
         drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
         // Option F: no buttons. Swipe in from either edge (works on every page), the next page peeks in
         // with its name; small dots show where you are; pull down from the top (or tap the handle) for all.
-        HubNavigation.Page.values().forEach {_->dots.addView(View(context),LinearLayout.LayoutParams(dp(8),dp(8)).apply {setMargins(dp(4),0,dp(4),0)})}
+        HubNavigation.RING.forEach {_->dots.addView(View(context),LinearLayout.LayoutParams(dp(8),dp(8)).apply {setMargins(dp(4),0,dp(4),0)})}
         addView(leftHint,LayoutParams(dp(84),-2,Gravity.START or Gravity.CENTER_VERTICAL))
         addView(rightHint,LayoutParams(dp(84),-2,Gravity.END or Gravity.CENTER_VERTICAL))
         addView(dots,LayoutParams(-2,dp(12),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(10)})
@@ -321,7 +323,7 @@ internal class HubPages(
         grab.visibility=if(hidden)View.GONE else View.VISIBLE
         if(hidden){leftHint.alpha=0f;rightHint.alpha=0f;pageName.alpha=0f;return}
         val current=navigation.page
-        HubNavigation.Page.values().forEachIndexed {i,page->
+        HubNavigation.RING.forEachIndexed {i,page->
             val dot=dots.getChildAt(i) ?: return@forEachIndexed
             val on=page==current
             dot.background=Ui.round(if(on)Ui.ACCENT_SOFT else 0xFF33333B.toInt(),dp(4).toFloat())
@@ -389,6 +391,7 @@ internal class HubPages(
         if(peek.visibility==View.VISIBLE)peek.bringToFront()
         if(navigationOpen)drawer.bringToFront()
         if(navigation.page==HubNavigation.Page.CALENDAR)calendarPage?.refresh()
+        if(navigation.page==HubNavigation.Page.SECURITY)securityPage?.refresh()
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
             view.setTextColor(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT)

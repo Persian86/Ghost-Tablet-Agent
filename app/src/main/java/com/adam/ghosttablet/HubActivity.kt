@@ -94,6 +94,8 @@ class HubActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
     private val hubNavigation=HubNavigation()
     private lateinit var hubPages:HubPages
+    private var securityPage:HubSecurity?=null
+    private fun serverError(e:Throwable?)=(e?.message ?: "Couldn't reach Ghost Server.").substringAfter("error ").replace(Regex("^\\d{3}: "),"")
     private lateinit var homeStatus:TextView
     private lateinit var homeSaid:TextView
     private lateinit var skyBox:FrameLayout
@@ -553,6 +555,17 @@ class HubActivity : AppCompatActivity() {
                 lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
             },homeGhost=homeGhostDock,utilities={showUtilities()},people={showPeople()},fires={showFires()},
+            securityPage=HubSecurity(this,
+                load={done->lifecycleScope.launch {
+                    val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).security())} catch(e:Exception){Result.failure(e)}}
+                    done(r.getOrNull(),r.exceptionOrNull()?.let {serverError(it)})
+                }},
+                arm={mode,done->lifecycleScope.launch {
+                    val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).armAlarm(mode))} catch(e:Exception){Result.failure(e)}}
+                    done(r.getOrNull(),r.exceptionOrNull()?.let {serverError(it)})
+                }},
+                cameras={hubPages.select(HubNavigation.Page.CAMERAS)},
+                interacted={lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000}).also {securityPage=it},
             notesPage=notesBoard,shoppingPage=shoppingBoard,calendarPage=HubCalendar(this) {start,days,done->
                 lifecycleScope.launch {
                     val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).calendar(start.toString(),days))} catch(e:Exception){Result.failure(e)}}
@@ -1253,6 +1266,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.TimerStopped -> if (House.ringing == null) hideRing()
             is Bus.Event.Lists -> drawLists()
             is Bus.Event.Notes -> drawNotes()
+            is Bus.Event.Alarm -> securityPage?.alarmChanged(e.msg)
             is Bus.Event.Camera -> if (e.on) startActivity(Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", true))
             is Bus.Event.Status -> { lastSaid.text = e.text;hubPages.said(e.text); if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }

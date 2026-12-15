@@ -20,8 +20,8 @@ internal class HubPageIndicators(context:Context,private val select:(HubNavigati
             setOnClickListener {click()}
         }
         row.addView(button("‹","Previous page"){step(1)},LayoutParams(Ui.dp(context,48),Ui.dp(context,48)))
-        HubNavigation.Page.values().forEachIndexed {i,page->
-            val dot=button("○","${page.title}, page ${i+1} of ${HubNavigation.Page.values().size}"){select(page)}
+        HubNavigation.RING.forEachIndexed {i,page->
+            val dot=button("○","${page.title}, page ${i+1} of ${HubNavigation.RING.size}"){select(page)}
             dots[page]=dot;row.addView(dot,LayoutParams(0,Ui.dp(context,48),1f))
         }
         row.addView(button("›","Next page"){step(-1)},LayoutParams(Ui.dp(context,48),Ui.dp(context,48)))
