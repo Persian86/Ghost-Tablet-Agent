@@ -565,6 +565,12 @@ class HubActivity : AppCompatActivity() {
                     done(r.getOrNull(),r.exceptionOrNull()?.let {serverError(it)})
                 }},
                 cameras={hubPages.select(HubNavigation.Page.CAMERAS)},
+                seenToday={lifecycleScope.launch {
+                    val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).today())} catch(e:Exception){Result.failure(e)}}
+                    val path=r.getOrNull()?.optString("path").orEmpty()
+                    if(path.startsWith("/cam/today-"))startActivity(CameraFeedActivity.intent(this@HubActivity,path,"Seen today"))
+                    else android.widget.Toast.makeText(this@HubActivity,serverError(r.exceptionOrNull()),android.widget.Toast.LENGTH_LONG).show()
+                }},
                 interacted={lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000}).also {securityPage=it},
             notesPage=notesBoard,shoppingPage=shoppingBoard,calendarPage=HubCalendar(this) {start,days,done->
                 lifecycleScope.launch {
