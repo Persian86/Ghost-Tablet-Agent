@@ -28,6 +28,7 @@ internal fun hubPageIcon(page:HubNavigation.Page)=when(page) {
     HubNavigation.Page.YOUTUBE->R.drawable.ic_screen_play
     HubNavigation.Page.NOTES->R.drawable.ic_note
     HubNavigation.Page.SHOPPING->R.drawable.ic_cart
+    HubNavigation.Page.SECURITY->R.drawable.ic_lock
 }
 /** How faint the edge hints and page dots sit while nobody is navigating. */
 private const val HINT_ALPHA=.55f
@@ -41,7 +42,7 @@ internal class HubPages(
     private val makeTile:(JSONObject)->View, private val interacted:()->Unit, private val homeGhost:View?=null,
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
     private val people:()->Unit={},private val fires:()->Unit={},
-    private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,
+    private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -186,6 +187,7 @@ internal class HubPages(
         pages[HubNavigation.Page.CALENDAR]=calendarPage ?: scroll(calendarRows)
         pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
         pages[HubNavigation.Page.SHOPPING]=shoppingPage ?: scroll(LinearLayout(context))
+        pages[HubNavigation.Page.SECURITY]=securityPage ?: scroll(LinearLayout(context))
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
         val nav=GridLayout(context).apply {
             columnCount=7;setPadding(dp(5),dp(5),dp(5),dp(5))
@@ -389,6 +391,7 @@ internal class HubPages(
         if(peek.visibility==View.VISIBLE)peek.bringToFront()
         if(navigationOpen)drawer.bringToFront()
         if(navigation.page==HubNavigation.Page.CALENDAR)calendarPage?.refresh()
+        if(navigation.page==HubNavigation.Page.SECURITY)securityPage?.refresh()
         buttons.forEach { (page,view)->
             view.isSelected=page==navigation.page
             view.setTextColor(if(view.isSelected)Ui.ACCENT_SOFT else Ui.TEXT)

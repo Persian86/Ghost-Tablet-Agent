@@ -261,6 +261,10 @@ class ServerApi(private val ctx: Context) {
     private fun get(path: String): JSONObject = exec(auth(Request.Builder().url("$base$path")).get().build())
 
     fun timers(): JSONObject = get("/api/v1/timers")
+    /** The Security page: {alarm, checks, low_batteries, problems}. */
+    fun security(): JSONObject = get("/api/v1/security")
+    /** Turn the house alarm on: mode "away" or "home". The tablet can't turn it off. */
+    fun armAlarm(mode: String): JSONObject = post("/api/v1/alarm/arm", JSONObject().put("mode", mode))
     fun setTimer(seconds: Int, label: String = ""): JSONObject =
         post("/api/v1/timers", JSONObject().put("seconds", seconds).put("label", label))
     /** action: stop | cancel | add (seconds). */

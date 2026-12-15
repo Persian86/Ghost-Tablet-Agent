@@ -481,6 +481,11 @@ class GhostService : Service() {
             // Ghost Server says an update for this app was just approved: get it now, not at the next 30-minute check
             "app_update" -> if (msg.optString("package") == packageName) scope.launch(Dispatchers.IO) { AppUpdater.check(this@GhostService, force = true) }
             "timer" -> timerEvent(msg)
+            // the house alarm (Security page); "everyone has left" prompts are for phones, not wall tablets
+            "alarm_status", "alarm_result" -> {
+                Bus.post(Bus.Event.Alarm(msg))
+                if (msg.optString("type") == "alarm_result") Bus.post(Bus.Event.Log("🔒 " + msg.optString("text")))
+            }
         }
     }
 

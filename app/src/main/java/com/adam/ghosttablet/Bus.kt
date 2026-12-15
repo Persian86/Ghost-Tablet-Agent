@@ -24,6 +24,7 @@ object Bus {
         data class TimerStopped(val id: String) : Event()
         data class Lists(val lists: org.json.JSONObject) : Event()            // shopping, to do, …
         data class Notes(val items: org.json.JSONArray) : Event()             // notes the family left each other
+        data class Alarm(val msg: org.json.JSONObject) : Event()              // the house alarm changed (alarm_status / alarm_result)
     }
 
     private val main = Handler(Looper.getMainLooper())

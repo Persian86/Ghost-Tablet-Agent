@@ -2,7 +2,7 @@ package com.adam.ghosttablet
 
 /** Presentation only: navigation never starts/stops a microphone or a voice session. */
 internal class HubNavigation {
-    enum class Page(val title:String) { HOME("Home"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), MARQUEE("Marquee"), YOUTUBE("YouTube"), CALENDAR("Calendar"), NOTES("Notes"), SHOPPING("Shopping") }
+    enum class Page(val title:String) { HOME("Home"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), MARQUEE("Marquee"), YOUTUBE("YouTube"), CALENDAR("Calendar"), NOTES("Notes"), SHOPPING("Shopping"), SECURITY("Security") }
     var page=Page.HOME;private set
     var talking=false;private set
     private var roomPresent:Boolean?=null

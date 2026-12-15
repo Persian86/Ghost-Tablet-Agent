@@ -22,7 +22,7 @@ class HubEdgeSwipeTest {
 
     @Test fun neighbourWrapsAroundWithoutMoving() {
         val n=HubNavigation()
-        assertEquals(HubNavigation.Page.SHOPPING,n.neighbour(1))
+        assertEquals(HubNavigation.Page.SECURITY,n.neighbour(1))
         assertEquals(HubNavigation.Page.HOME,n.page)
     }
 
