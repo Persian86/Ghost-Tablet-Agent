@@ -5,7 +5,6 @@ import android.content.Context
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 
