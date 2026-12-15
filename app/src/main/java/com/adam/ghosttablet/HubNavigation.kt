@@ -22,8 +22,10 @@ internal class HubNavigation {
     }
     /** The page a swipe in [direction] would land on (negative = forward), without moving. */
     fun neighbour(direction:Int):Page {
-        val pages=Page.values();val offset=if(direction<0)1 else -1
-        return pages[(page.ordinal+offset+pages.size)%pages.size]
+        val pages=RING;val offset=if(direction<0)1 else -1
+        // Security opens from the pages panel; swiping off it continues from Home.
+        val at=pages.indexOf(if(page in pages)page else Page.HOME)
+        return pages[(at+offset+pages.size)%pages.size]
     }
     fun idle(elapsed:Long,timeoutSeconds:Int,mediaPlaying:Boolean=false):Boolean {
         if(talking || (page in MEDIA && mediaPlaying) || page==Page.HOME || timeoutSeconds<=0 || elapsed<timeoutSeconds*1000L)return false
@@ -48,6 +50,8 @@ internal class HubNavigation {
     companion object {
         /** Pages that play video: they stay put while something is playing. */
         val MEDIA=setOf(Page.MARQUEE,Page.YOUTUBE)
+        /** The swipe ring, in the order asked for. Security is opened from the pages panel only. */
+        val RING=Page.values().filter {it!=Page.SECURITY}
         private val ACTIVE=setOf("connecting","listening","thinking","speaking","processing")
         fun stateForSession(state:String,hasSession:Boolean)=if(!hasSession && state in ACTIVE)"idle" else state
     }

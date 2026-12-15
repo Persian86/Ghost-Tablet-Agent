@@ -25,7 +25,6 @@ class HubNotesTest {
         val nav = HubNavigation(); nav.select(HubNavigation.Page.CALENDAR)
         nav.swipe(-1); assertEquals(HubNavigation.Page.NOTES, nav.page)
         nav.swipe(-1); assertEquals(HubNavigation.Page.SHOPPING, nav.page)
-        nav.swipe(-1); assertEquals(HubNavigation.Page.SECURITY, nav.page)
         nav.swipe(-1); assertEquals(HubNavigation.Page.HOME, nav.page)
         nav.restore("SHOPPING"); assertEquals(HubNavigation.Page.SHOPPING, nav.page)
     }
