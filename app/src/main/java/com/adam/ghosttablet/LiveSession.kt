@@ -127,13 +127,6 @@ class LiveSession(
                 }
                 if(ended || current!==this@LiveSession)return@launch
                 if (s != null) Offline.saveFromSession(ctx, s)
-                if (s != null && s.optBoolean("unplugged")) {          // Ghost Unplugged: no Gemini at all
-                    releaseEarlyMic()                              // its own microphone takes over
-                    val u = UnpluggedVoice(ctx, api.base, Prefs.key(ctx)) { stop() }
-                    unpluggedVoice = u
-                    u.start(scope)
-                    return@launch
-                }
                 val g = s?.optJSONObject("gemini")
                 if (s != null && g != null && !g.has("error")) {
                     connect(s, g, scope)
@@ -583,7 +576,7 @@ class LiveSession(
         }.also {jobs+=it}
     }
 
-    /** Give the microphone back without having used it (Unplugged voice, or a failed start). */
+    /** Give the microphone back without having used it (a failed start). */
     private fun releaseEarlyMic() {
         earlyJob?.cancel();earlyJob=null
         early.drain()
@@ -718,14 +711,11 @@ class LiveSession(
         return (sqrt(sum / count) / 4000.0).toFloat().coerceIn(0f, 1f)
     }
 
-    // Ghost Unplugged: the server's own voice (Whisper → local model → Piper) instead of Gemini
-    @Volatile private var unpluggedVoice: UnpluggedVoice? = null
 
     @Synchronized
     fun stop() {
         if (ended) return
         ended = true
-        unpluggedVoice?.let { unpluggedVoice = null; it.stop() }
         setupAttempt.stop()
         val pendingActions=toolGate.pendingIds().map {mediaToken(it)}
         MarqueeVoiceBridge.cancel(pendingActions)

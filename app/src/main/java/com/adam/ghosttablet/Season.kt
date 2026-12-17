@@ -181,46 +181,6 @@ object Season {
                 ap.color = Color.parseColor("#E6B850")                                                   // badge
                 c.drawCircle(cx, top - r * 0.04f, r * 0.10f, ap)
             }
-            "plug_beanie" -> {
-                ap.color = Color.parseColor("#3A3A42")
-                c.drawArc(RectF(cx - r * 0.82f, top - r * 0.30f, cx + r * 0.82f, top + r * 0.90f), 180f, 180f, true, ap)
-                ap.color = Color.parseColor("#FFB347")
-                c.drawRoundRect(RectF(cx - r * 0.86f, top + r * 0.18f, cx + r * 0.86f, top + r * 0.38f), r * 0.10f, r * 0.10f, ap)
-                al.strokeWidth = r * 0.05f; al.color = Color.parseColor("#09090F")                       // cord
-                path.reset(); path.moveTo(cx, top - r * 0.28f)
-                path.quadTo(cx + r * 0.30f, top - r * 0.75f + wob, cx + r * 0.62f, top - r * 0.40f)
-                c.drawPath(path, al)
-                ap.color = Color.WHITE                                                                  // the pulled plug
-                c.drawRoundRect(RectF(cx + r * 0.52f, top - r * 0.48f, cx + r * 0.76f, top - r * 0.22f), r * 0.05f, r * 0.05f, ap)
-                ap.color = Color.parseColor("#E6B850")
-                c.drawRect(cx + r * 0.57f, top - r * 0.22f, cx + r * 0.60f, top - r * 0.10f, ap)
-                c.drawRect(cx + r * 0.68f, top - r * 0.22f, cx + r * 0.71f, top - r * 0.10f, ap)
-            }
-            "tinfoil_hat" -> {
-                path.reset()
-                path.moveTo(cx - r * 0.62f, top + r * 0.22f); path.lineTo(cx - r * 0.18f, top - r * 0.40f)
-                path.lineTo(cx + r * 0.05f + wob, top - r * 0.82f); path.lineTo(cx + r * 0.22f, top - r * 0.36f)
-                path.lineTo(cx + r * 0.62f, top + r * 0.22f); path.close()
-                ap.color = Color.parseColor("#C4C8D2"); c.drawPath(path, ap)
-                al.strokeWidth = r * 0.03f; al.color = Color.parseColor("#F4F6FA")                       // crinkle shine
-                c.drawLine(cx - r * 0.30f, top + r * 0.05f, cx - r * 0.05f, top - r * 0.45f, al)
-                c.drawLine(cx + r * 0.10f, top - r * 0.10f, cx + r * 0.30f, top + r * 0.12f, al)
-            }
-            "bucket_hat" -> {
-                ap.color = Color.parseColor("#82724C")
-                c.drawOval(RectF(cx - r * 1.00f, top + r * 0.06f, cx + r * 1.00f, top + r * 0.34f), ap)    // brim
-                ap.color = Color.parseColor("#A89668")
-                c.drawRoundRect(RectF(cx - r * 0.66f, top - r * 0.38f, cx + r * 0.66f, top + r * 0.22f), r * 0.30f, r * 0.30f, ap)
-                ap.color = Color.parseColor("#36AC70")
-                c.drawRect(cx - r * 0.66f, top + r * 0.04f, cx + r * 0.66f, top + r * 0.14f, ap)
-            }
-            "miner_helmet" -> {
-                ap.color = Color.parseColor("#F6C430")
-                c.drawArc(RectF(cx - r * 0.84f, top - r * 0.36f, cx + r * 0.84f, top + r * 0.70f), 180f, 180f, true, ap)
-                c.drawRoundRect(RectF(cx - r * 0.96f, top + r * 0.12f, cx + r * 0.96f, top + r * 0.24f), r * 0.06f, r * 0.06f, ap)
-                ap.color = Color.parseColor("#241B35"); c.drawCircle(cx, top - r * 0.08f, r * 0.17f, ap)
-                ap.color = Color.parseColor("#FFF4BE"); c.drawCircle(cx, top - r * 0.08f, r * 0.11f, ap)
-            }
             "beanie" -> {
                 ap.color = Color.parseColor("#4F8FD9")
                 c.drawArc(RectF(cx - r * 0.82f, top - r * 0.30f, cx + r * 0.82f, top + r * 0.90f), 180f, 180f, true, ap)

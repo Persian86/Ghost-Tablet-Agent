@@ -370,7 +370,7 @@ class MainActivity : AppCompatActivity() {
     // ── settings: one proper screen with real switches ───────────────────────
     private var settingsPage: SettingsPage? = null
 
-    /** Last known household modes (Guard, Unplugged) for the Settings switches. */
+    /** Last known household modes (Security Guard) for the Settings switches. */
     private var modeState = org.json.JSONObject()
     private fun setMode(change: org.json.JSONObject) {
         val keys = change.keys().asSequence().toList()
@@ -487,24 +487,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         page.section("Modes", "Security Guard watches every camera and tells you about anyone who isn't family, following them " +
-                "from camera to camera. Unplugged keeps everything on the AI PC: no Claude, no Gemini. On guard, Ghost wears a guard's cap.") {
+                "from camera to camera. On guard, Ghost wears a guard's cap.") {
             toggle(R.drawable.ic_camera, "Security Guard", "Watch the cameras for people who aren't family", { modeState.optBoolean("guard") }) { on ->
                 setMode(org.json.JSONObject().put("guard", on))
             }
             toggle(R.drawable.ic_house, "Guard when everyone leaves", "Turns on by itself when nobody's home", { modeState.optBoolean("guard_auto", true) }) { on ->
                 setMode(org.json.JSONObject().put("guard_auto", on))
-            }
-            toggle(R.drawable.ic_cloud_off, "Ghost Unplugged", "Local AI only — thinking, hearing and speaking on the AI PC", { modeState.optBoolean("unplugged") }) { on ->
-                setMode(org.json.JSONObject().put("unplugged", on))
-            }
-            link(R.drawable.ic_cloud_off, "Who's answering", { modeState.optString("brain_summary").ifBlank { "Checking…" } }) {
-                lifecycleScope.launch {
-                    val m = withContext(Dispatchers.IO) { try { ServerApi(this@MainActivity).modes() } catch (_: Exception) { null } }
-                    if (m != null) { modeState = m; GhostModes.set(m); settingsPage?.refresh() }
-                }
-            }
-            choice(R.drawable.ic_cloud_off, "Unplugged hat", GhostStyle.unpluggedHats, { GhostStyle.unpluggedHat(this@MainActivity) }) {
-                GhostStyle.setUnpluggedHat(this@MainActivity, it)
             }
         }
         lifecycleScope.launch {
