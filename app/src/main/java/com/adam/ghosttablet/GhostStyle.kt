@@ -6,10 +6,9 @@ import android.widget.PopupMenu
 /** The household modes from Ghost Server ({"type":"modes"}), kept for Ghost's outfit and the Settings switches. */
 internal object GhostModes {
     @Volatile var guard=false; private set
-    @Volatile var unplugged=false; private set
     fun set(msg:org.json.JSONObject) {
-        val g=msg.optBoolean("guard",guard); val u=msg.optBoolean("unplugged",unplugged)
-        if(g!=guard || u!=unplugged){ guard=g; unplugged=u; GhostStyle.bump() }
+        val g=msg.optBoolean("guard",guard)
+        if(g!=guard){ guard=g; GhostStyle.bump() }
     }
 }
 
@@ -19,18 +18,11 @@ internal object GhostStyle {
     private fun prefs(c:Context)=c.getSharedPreferences("ghost_character",Context.MODE_PRIVATE)
     fun palette(c:Context)=prefs(c).getString("palette","classic").orEmpty().takeIf { it in palettes }?:"classic"
     fun accessory(c:Context,seasonal:String):String {
-        // Household modes dress Ghost first: a guard's cap on duty, the chosen hat when unplugged.
+        // Security Guard dresses Ghost first: a guard's cap on duty.
         if(GhostModes.guard) return "guard_cap"
-        if(GhostModes.unplugged) unpluggedHat(c).takeIf { it!="none" }?.let { return it }
         val value=prefs(c).getString("hat","auto")?:"auto"
         return if(value in hats && value!="auto") value else seasonal
     }
-    /** What Ghost wears while Unplugged (Settings → Modes). */
-    val unpluggedHats=listOf("plug_beanie" to "Plug beanie","tinfoil_hat" to "Tinfoil hat",
-        "bucket_hat" to "Off-grid bucket hat","miner_helmet" to "Miner's lamp helmet","none" to "No hat")
-    fun unpluggedHat(c:Context)=prefs(c).getString("unplugged_hat","plug_beanie").orEmpty()
-        .takeIf { v -> unpluggedHats.any { it.first==v } }?:"plug_beanie"
-    fun setUnpluggedHat(c:Context,v:String){ prefs(c).edit().putString("unplugged_hat",v).apply(); revision++ }
     fun bump(){ revision++ }
     fun glasses(c:Context)=prefs(c).getBoolean("glasses",false)
     fun bowTie(c:Context)=prefs(c).getBoolean("bowTie",false)
