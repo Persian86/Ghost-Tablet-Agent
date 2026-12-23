@@ -74,6 +74,7 @@ object Prefs {
 
     fun forget(ctx: Context) {
         KeyVault.remove(sp(ctx).edit(), "device_key").remove("device_id").commit()
+        LocalAlarms.clear(ctx)
         cachedKey = null
     }
 }

@@ -44,10 +44,16 @@ object House {
 /** The alarm sound for a timer that went off. Plays on the alarm stream, loops until stopped. */
 object Ringer {
     private var player: MediaPlayer? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val giveUp = Runnable {
+        val id = House.ringing?.optString("id").orEmpty()
+        stop(); Bus.post(Bus.Event.TimerStopped(id))
+    }
 
     fun start(ctx: Context, timer: JSONObject) {
         stop()
         House.ringing = timer
+        main.postDelayed(giveUp, 10 * 60_000L)         // the server normally says stop; it may be unreachable
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
         try {
@@ -65,6 +71,7 @@ object Ringer {
     fun stop(id: String? = null) {
         if (id != null && House.ringing?.optString("id") != id) return
         House.ringing = null
+        main.removeCallbacks(giveUp)
         try { player?.stop(); player?.release() } catch (_: Exception) { }
         player = null
     }

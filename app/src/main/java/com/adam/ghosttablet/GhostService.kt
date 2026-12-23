@@ -472,7 +472,7 @@ class GhostService : Service() {
                     msg.optString("text"), msg.optString("text"))
             "task_done" -> deliver("[BACKGROUND TASK ${msg.optString("status", "done").uppercase()} — tell the user briefly] " +
                     msg.optString("text"), msg.optString("text"))
-            "timers" -> House.onTimers(msg.optJSONArray("items") ?: org.json.JSONArray())
+            "timers" -> (msg.optJSONArray("items") ?: org.json.JSONArray()).let { House.onTimers(it); LocalAlarms.onTimers(this, it) }
             "lists" -> House.onLists(msg.optJSONObject("lists") ?: JSONObject())
             "notes" -> House.onNotes(msg.optJSONArray("items") ?: org.json.JSONArray())
             "meals" -> House.onMeals(msg.optJSONArray("days") ?: org.json.JSONArray())
@@ -521,17 +521,7 @@ class GhostService : Service() {
     private fun timerEvent(msg: JSONObject) {
         val t = msg.optJSONObject("timer") ?: return
         when (msg.optString("event")) {
-            "ring" -> {
-                Ringer.start(this, t)
-                val text = msg.optString("text", "Your timer is done.")
-                LiveSession.current?.injectText("[A TIMER JUST WENT OFF — tell the user in a few words] $text")
-                Bus.post(Bus.Event.TimerRing(t, text))
-                if (!AppState.inForeground) {
-                    val open = PendingIntent.getActivity(this, 7, Intent(this, HubActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-                    caps.notify("⏰ " + (t.optString("label").ifBlank { t.optString("kind", "timer") }), text, open, high = true)
-                }
-            }
+            "ring" -> if (LocalAlarms.shouldRing(this, t.optString("id"))) ringTimer(this, t, msg.optString("text", "Your timer is done."))
             "stopped" -> { Ringer.stop(t.optString("id")); Bus.post(Bus.Event.TimerStopped(t.optString("id"))) }
         }
     }
@@ -593,6 +583,18 @@ class GhostService : Service() {
 
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, GhostService::class.java))
+        }
+
+        /** Ring here: told to by the server, or by LocalAlarms when the server can't be reached. */
+        fun ringTimer(ctx: Context, t: JSONObject, text: String) {
+            Ringer.start(ctx, t)
+            LiveSession.current?.injectText("[A TIMER JUST WENT OFF — tell the user in a few words] $text")
+            Bus.post(Bus.Event.TimerRing(t, text))
+            if (!AppState.inForeground) {
+                val open = PendingIntent.getActivity(ctx, 7, Intent(ctx, HubActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+                Capabilities(ctx).notify("⏰ " + (t.optString("label").ifBlank { t.optString("kind", "timer") }), text, open, high = true)
+            }
         }
 
         fun talk(ctx: Context) {

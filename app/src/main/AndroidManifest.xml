@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- LocalAlarms.kt: alarms ring on time even when Ghost Server can't be reached -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- Optional, asked for in Settings: lets Ghost open apps while the phone is in your pocket -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Ghost Hub is a shared tablet: no contacts, texting, calling or location permissions at all -->
@@ -149,6 +152,10 @@
 
         <receiver
             android:name=".UpdateResultReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".LocalAlarmReceiver"
             android:exported="false" />
 
         <receiver

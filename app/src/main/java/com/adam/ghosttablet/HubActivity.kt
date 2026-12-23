@@ -1386,8 +1386,14 @@ class HubActivity : AppCompatActivity() {
 
     private fun ringAddTime(seconds: Int) {
         val id = ringCard.tag as? String ?: return
+        val t = House.ringing
         Ringer.stop(); hideRing()
-        lifecycleScope.launch(Dispatchers.IO) { try { ServerApi(this@HubActivity).timerAction(id, "add", seconds) } catch (_: Exception) { } }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try { ServerApi(this@HubActivity).timerAction(id, "add", seconds) }
+            catch (_: Exception) {          // server away: this tablet rings again by itself
+                LocalAlarms.later(applicationContext, id, t?.optString("kind").orEmpty(), t?.optString("label").orEmpty(), seconds)
+            }
+        }
     }
 
     private fun drawLists() {
