@@ -111,6 +111,7 @@ class LiveSession(
             current=this
         }
         lastActivity = android.os.SystemClock.elapsedRealtime()
+        startedAt = lastActivity
         liveScope = scope
         postSession(Bus.Event.Voice("connecting"))
         beginEarlyListening(scope)
@@ -127,9 +128,12 @@ class LiveSession(
                 }
                 if(ended || current!==this@LiveSession)return@launch
                 if (s != null) Offline.saveFromSession(ctx, s)
+                localOk = s?.optBoolean("local_commands") == true
                 val g = s?.optJSONObject("gemini")
                 if (s != null && g != null && !g.has("error")) {
                     connect(s, g, scope)
+                } else if (goLocal(scope)) {
+                    return@launch
                 } else if (Offline.available(ctx)) {
                     away = true
                     Bus.post(Bus.Event.Status(
@@ -146,6 +150,64 @@ class LiveSession(
                 Bus.post(Bus.Event.Status(e.message ?: "Couldn't start talking"))
                 stop()
             }
+        }
+    }
+
+    // ── when Gemini can't be reached: the AI PC does the basics (LocalVoice.kt) ──
+    @Volatile private var localOk = false
+    @Volatile private var localUsed = false
+    private val clock = VoiceClock()
+    @Volatile private var startedAt = 0L
+
+    private fun timing(kind: String, ms: Long) {
+        if (away || ms <= 0) return
+        Thread { api.voiceTiming(JSONObject().put(kind + "_ms", ms)) }.start()
+    }
+
+    /** True when the home server can take over this request. Only before Gemini has ever connected. */
+    private fun goLocal(scope: CoroutineScope): Boolean {
+        if (!localOk || localUsed || away || setupDone || earlyJob == null || ended) return false
+        localUsed = true
+        setupAttempt.stop()
+        try { ws?.cancel() } catch (_: Exception) { }
+        jobs += scope.launch(kotlinx.coroutines.Dispatchers.IO) { runLocal() }
+        return true
+    }
+
+    private suspend fun runLocal() {
+        fun going() = !ended && current===this
+        try {
+            Bus.post(Bus.Event.Status(LocalVoice.HELLO))
+            postSession(Bus.Event.Voice("listening"))
+            val ear = EndOfSpeech()
+            while (going() && ear.state != EndOfSpeech.State.DONE && ear.state != EndOfSpeech.State.NOTHING) {
+                val blocks = early.drain()
+                if (blocks.isEmpty()) { delay(30); continue }
+                for (b in blocks) {
+                    val level = rms(b, b.size)
+                    postSession(Bus.Event.Level(level))
+                    ear.add(b, level)
+                }
+            }
+            if (!going()) return
+            if (ear.state == EndOfSpeech.State.NOTHING) {
+                Bus.post(Bus.Event.Status("Went quiet, so Ghost stopped listening."))
+                stop(); return
+            }
+            val asked = android.os.SystemClock.elapsedRealtime()
+            postSession(Bus.Event.Level(0f)); postSession(Bus.Event.Voice("thinking"))
+            val r = api.localCommand(ear.audio())
+            if (!going()) return
+            r.optString("heard").takeIf { it.isNotBlank() }?.let { postSession(Bus.Event.Heard(it)) }
+            postSession(Bus.Event.Said(r.optString("text")))
+            postSession(Bus.Event.Voice("speaking"))
+            timing("local", android.os.SystemClock.elapsedRealtime() - asked)
+            LocalVoice.play(r, ::going) { postSession(Bus.Event.Level(it)) }
+            if (r.optString("audio").isEmpty()) delay(2_500)      // no voice: leave the words up to read
+            if (going()) stop()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) {
+            if (going()) { Bus.post(Bus.Event.Status(e.message ?: "Ghost couldn't do that just now.")); stop() }
         }
     }
 
@@ -278,13 +340,14 @@ class LiveSession(
                     val fresh=if(away)null else api.session(quick=true)
                     val credentials=if(away)awayGemini() else fresh?.optJSONObject("gemini")
                     if(ended || current !== this@LiveSession)return@launch
+                    if((credentials==null || credentials.has("error")) && goLocal(scope))return@launch
                     if(credentials==null || credentials.has("error"))throw GhostServerException("Couldn't obtain a fresh voice session")
                     connect(fresh ?: awaySession(),credentials,scope)
                 } catch(e:Exception) {
                     if(!ended) { Bus.post(Bus.Event.Status("Voice retry couldn't start. Check the tablet's server connection and try again."));stop() }
                 }
             }
-        } else {
+        } else if(!goLocal(scope)) {
             Bus.post(Bus.Event.Status("$reason after one retry. Tap Talk to try again."))
             stop()
         }
@@ -322,6 +385,7 @@ class LiveSession(
             stop()
             return
         }
+        if (goLocal(scope)) return
         val where = if (away) "Away mode voice" else "Voice"
         Bus.post(Bus.Event.Status(if (setupDone) "$where connection dropped: $why" else "$where couldn't connect to Gemini: $why"))
         stop()
@@ -339,6 +403,7 @@ class LiveSession(
         if (m.has("setupComplete")) {
             if(!setupAttempt.ready(attempt))return
             setupDone = true
+            timing("connect", android.os.SystemClock.elapsedRealtime() - startedAt)
             try {
                 startAudio(scope)
                 if(ended || current!==this)return
@@ -378,6 +443,7 @@ class LiveSession(
                 for (i in 0 until (if(interrupted)0 else parts.length())) {
                     val data = parts.getJSONObject(i).optJSONObject("inlineData")?.optString("data") ?: continue
                     val pcm = Base64.decode(data, Base64.DEFAULT)
+                    clock.answered(android.os.SystemClock.elapsedRealtime())?.let { timing("reply", it) }
                     playQ.offer(PlaybackPacket(pcm,audioEpoch.queued()))
                     lastActivity = android.os.SystemClock.elapsedRealtime()
                     presentVoice()
@@ -620,7 +686,10 @@ class LiveSession(
             earlyJob?.cancelAndJoin();earlyJob=null
             val held=early.drain()
             if(held.isNotEmpty())Bus.post(Bus.Event.Log("voice: sent ${held.sumOf {it.size}/32} ms said while connecting"))
+            var behind=held.sumOf {it.size}/32L
             for(block in held) {
+                behind-=block.size/32
+                clock.mic(rms(block,block.size),android.os.SystemClock.elapsedRealtime()-behind)
                 if(!isActive || ended || current!==this@LiveSession)break
                 probeAudio(block,block.size,false)
                 ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"${Base64.encodeToString(block,Base64.NO_WRAP)}\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
@@ -632,7 +701,7 @@ class LiveSession(
                 if(!isActive || ended || current!==this@LiveSession)break
                 probeAudio(buf,n,android.os.SystemClock.elapsedRealtime()<speakingUntil)
                 val level = rms(buf, n)
-                if (android.os.SystemClock.elapsedRealtime() > speakingUntil) postSession(Bus.Event.Level(level))
+                if (android.os.SystemClock.elapsedRealtime() > speakingUntil) { postSession(Bus.Event.Level(level)); clock.mic(level, android.os.SystemClock.elapsedRealtime()) }
                 val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
                 ws?.send("{\"realtimeInput\":{\"audio\":{\"data\":\"$b64\",\"mimeType\":\"audio/pcm;rate=16000\"}}}")
             }

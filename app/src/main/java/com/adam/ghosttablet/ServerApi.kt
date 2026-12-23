@@ -180,6 +180,17 @@ class ServerApi(private val ctx: Context) {
         return exec(auth(Request.Builder().url("$base/api/v1/chat")).post(body).build(), SLOW)
     }
 
+    /** A spoken command for the AI PC to hear and do when Gemini can't be reached: 16 kHz mono PCM in. */
+    fun localCommand(pcm: ByteArray): JSONObject {
+        // it may already have switched something when a reply is lost, so it is never sent twice
+        val once = HTTP.newBuilder().retryOnConnectionFailure(false).build()
+        return exec(auth(Request.Builder().url("$base/api/v1/local/command"))
+            .post(pcm.toRequestBody("application/octet-stream".toMediaType())).build(), once)
+    }
+
+    /** How long someone waited for Ghost. Times only. */
+    fun voiceTiming(times: JSONObject) { try { post("/api/v1/voice-timing", times, QUICK) } catch (_: Exception) { } }
+
     fun logTurns(user: String, assistant: String) {
         val turns = JSONArray()
         if (user.isNotBlank()) turns.put(JSONObject().put("role", "user").put("text", user))
