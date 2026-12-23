@@ -8,6 +8,6 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Prefs.isPaired(context)) GhostService.start(context)
-
+        LocalAlarms.check(context)         // Android forgets alarms on restart
     }
 }
