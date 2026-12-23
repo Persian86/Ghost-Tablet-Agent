@@ -50,10 +50,19 @@ object Ringer {
         stop(); Bus.post(Bus.Event.TimerStopped(id))
     }
 
+    /** A reminder sounds for a minute; its card stays up until someone answers. */
+    private val hush = Runnable { silence() }
+
+    private fun silence() {
+        try { player?.stop(); player?.release() } catch (_: Exception) { }
+        player = null
+    }
+
     fun start(ctx: Context, timer: JSONObject) {
         stop()
         House.ringing = timer
         main.postDelayed(giveUp, 10 * 60_000L)         // the server normally says stop; it may be unreachable
+        if (timer.optString("kind") == "reminder") main.postDelayed(hush, 60_000L)
         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) ?: return
         try {
@@ -71,8 +80,7 @@ object Ringer {
     fun stop(id: String? = null) {
         if (id != null && House.ringing?.optString("id") != id) return
         House.ringing = null
-        main.removeCallbacks(giveUp)
-        try { player?.stop(); player?.release() } catch (_: Exception) { }
-        player = null
+        main.removeCallbacks(giveUp); main.removeCallbacks(hush)
+        silence()
     }
 }

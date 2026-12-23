@@ -42,12 +42,18 @@ class LocalAlarmsTest {
         assertTrue(ring.isEmpty() && keep.isEmpty())
     }
 
+    @Test fun aReminderIsStillHeardLaterTheSameDay() {
+        val r = LocalAlarms.Entry("r", "reminder", "call Mum", "", now)
+        assertEquals("Reminder: call Mum.", LocalAlarms.due(listOf(r), now + 3 * 3_600_000L, zone).first.single().text())
+        assertTrue(LocalAlarms.due(listOf(r), now + 13 * 3_600_000L, zone).first.isEmpty())
+    }
+
     @Test fun rungHereMeansTheServerIsToldNotRungAgain() {
         val handled = mapOf("a" to now - 60_000)
         assertEquals(listOf("a"), plan(t("a", 0), handled = handled).finished)
         assertEquals(listOf("a"), plan(t("a", 0, "ringing"), handled = handled).finished)
         assertTrue(plan(t("a", 0, "ringing"), handled = handled, ringing = "a").finished.isEmpty())
-        assertTrue(plan(t("a", 0), handled = mapOf("a" to now - 3_600_000)).finished.isEmpty())
+        assertTrue(plan(t("a", 0), handled = mapOf("a" to now - 14 * 3_600_000L)).finished.isEmpty())
     }
 
     @Test fun addingTimeLetsItRingAgain() {
