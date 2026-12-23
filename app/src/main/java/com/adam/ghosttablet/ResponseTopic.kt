@@ -10,7 +10,7 @@ internal object ResponseTopic {
         // Multiple subjects are ambiguous: keep the current panel rather than guessing.
         val matches=buildList {
             if(tokens.any {it in setOf("weather","forecast","temperature","raining","rain","sunny","cloudy")})add(Topic.WEATHER)
-            if(tokens.any {it in setOf("timer","timers","countdown","alarm","alarms")})add(Topic.TIMERS)
+            if(tokens.any {it in setOf("timer","timers","countdown","alarm","alarms","reminder","reminders")})add(Topic.TIMERS)
             if(tokens.any {it in setOf("calendar","agenda","appointments","appointment")})add(Topic.CALENDAR)
         }
         return matches.singleOrNull()

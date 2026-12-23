@@ -27,7 +27,8 @@ import java.util.Locale
 object LocalAlarms {
     const val GRACE_MS = 6_000L                  // the server gets this long to ring first
     const val LATE_MS = 10 * 60_000L             // older than this (device was off): too late to ring
-    const val HANDLED_MS = 15 * 60_000L          // how long "I already rang that one" is remembered
+    const val LATE_REMINDER_MS = 12 * 3_600_000L // a reminder is still worth hearing later the same day
+    const val HANDLED_MS = 13 * 3_600_000L       // how long "I already rang that one" is remembered
     private const val FILE = "ghost_local_alarms"
     private const val LATER = "~later"           // +1 min pressed while the server was away
     private const val REQUEST = 4810
@@ -39,7 +40,7 @@ object LocalAlarms {
         /** As the server describes a timer, for the ringing screens. */
         fun timer(): JSONObject = JSONObject().put("id", id).put("kind", kind).put("label", label)
             .put("days", days).put("ends_at", endsAt / 1000.0).put("remaining", 0).put("status", "ringing")
-        fun text(): String = (if (label.isBlank()) "Your $kind" else "Your $label $kind") +
+        fun text(): String = if (kind == "reminder") "Reminder: $label." else (if (label.isBlank()) "Your $kind" else "Your $label $kind") +
             (if (kind == "alarm") " is going off." else " is done.")
     }
 
@@ -83,7 +84,7 @@ object LocalAlarms {
         val ring = mutableListOf<Entry>(); val keep = mutableListOf<Entry>()
         for (e in entries) {
             if (now < e.endsAt + GRACE_MS) { keep += e; continue }
-            if (now - e.endsAt <= LATE_MS) ring += e
+            if (now - e.endsAt <= (if (e.kind == "reminder") LATE_REMINDER_MS else LATE_MS)) ring += e
             nextTime(e, now, zone)?.let { keep += e.copy(endsAt = it) }
         }
         return ring to keep
@@ -119,10 +120,13 @@ object LocalAlarms {
     /** After a restart, an app update, or when the system alarm goes off. */
     @Synchronized fun check(ctx: Context) {
         val now = System.currentTimeMillis()
-        val (ring, keep) = due(load(ctx), now)
-        save(ctx, keep, handled(ctx).filterValues { recent(it, now) } + ring.associate { it.id to now })
+        val (all, rest) = due(load(ctx), now)
+        // one at a time: anything due together rings a minute later, so none is hidden by another
+        val ring = all.take(1)
+        val keep = rest + all.drop(1).map { it.copy(key = it.id + LATER, days = "", endsAt = now + 60_000 - GRACE_MS) }
+        save(ctx, keep, handled(ctx).filterValues { recent(it, now) } + all.associate { it.id to now })
         schedule(ctx, keep)
-        ring.lastOrNull()?.let { if (ringingId() != it.id) ringNow(ctx, it.timer(), it.text()) }
+        ring.firstOrNull()?.let { if (ringingId() != it.id) ringNow(ctx, it.timer(), it.text()) }
     }
 
     @Synchronized fun clear(ctx: Context) { save(ctx, emptyList(), emptyMap()); schedule(ctx, emptyList()) }

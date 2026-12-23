@@ -90,14 +90,14 @@ internal class HubResponseCard(context:Context,private val closed:()->Unit):Line
                 }
             }
             ResponseTopic.Topic.TIMERS->{
-                title.text="Timers & alarms"
+                title.text="Timers, alarms & reminders"
                 if(House.timersAt<=0){line("Waiting for a timer update.");return}
                 if(!connected)line("Saved timers · connection unavailable",13f,Ui.DIM)
                 val items=House.timers
                 if(items.length()==0)line("No active timers or alarms in the last update.",16f)
                 for(i in 0 until items.length()) {
                     val timer=items.optJSONObject(i) ?: continue
-                    val alarm=timer.optString("kind")=="alarm"
+                    val alarm=timer.optString("kind") in setOf("alarm","reminder")
                     line(timer.optString("label").ifBlank {if(alarm)"Alarm" else "Timer"},16f,Ui.ACCENT_SOFT)
                     val value=when {
                         timer.optString("status")=="ringing"->"Ringing"

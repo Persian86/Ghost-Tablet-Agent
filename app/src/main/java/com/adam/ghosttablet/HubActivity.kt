@@ -1305,10 +1305,12 @@ class HubActivity : AppCompatActivity() {
         for (i in 0 until items.length()) {
             val t = items.getJSONObject(i)
             val ringing = t.optString("status") == "ringing"
+            val reminder = t.optString("kind") == "reminder"
+            if (reminder && !ringing && House.remaining(t) > 24 * 3600) continue      // next week's can wait
             val name = t.optString("label").ifBlank { if (t.optString("kind") == "alarm") "Alarm" else "Timer" }
             val value = when {
                 ringing -> "ringing"
-                t.optString("kind") == "alarm" -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date((t.optDouble("ends_at") * 1000).toLong()))
+                reminder || t.optString("kind") == "alarm" -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date((t.optDouble("ends_at") * 1000).toLong()))
                 else -> House.clock(House.remaining(t))
             }
             timerRow.addView(timerChip("$name  $value", ringing) { timerMenu(t) }, chipLp())
@@ -1346,8 +1348,10 @@ class HubActivity : AppCompatActivity() {
 
     private fun timerMenu(t: JSONObject) {
         val id = t.optString("id")
-        val alarm = t.optString("kind") == "alarm"
-        val opts = if (alarm) arrayOf("Turn this alarm off", "Skip just this time") else arrayOf("Stop", "Add 1 minute", "Add 5 minutes")
+        val reminder = t.optString("kind") == "reminder"
+        val alarm = reminder || t.optString("kind") == "alarm"
+        val opts = if (alarm) (if (reminder) arrayOf("Remove this reminder") else arrayOf("Turn this alarm off")) +
+            (if (reminder && t.optString("days").isBlank()) emptyArray() else arrayOf("Skip just this time")) else arrayOf("Stop", "Add 1 minute", "Add 5 minutes")
         android.app.AlertDialog.Builder(this).setTitle(t.optString("label").ifBlank { if (alarm) "Alarm" else "Timer" })
             .setItems(opts) { _, i ->
                 lifecycleScope.launch(Dispatchers.IO) {
