@@ -271,6 +271,7 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
+    fun swapFloorPlan()=floorPlan.swap()
     fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false);marquee.setActive(false);youtube.setActive(false)}
     fun launcherHome(hasSession:Boolean) {navigation.home(hasSession);hideNavigation();interacted();renderPage()}
     fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}

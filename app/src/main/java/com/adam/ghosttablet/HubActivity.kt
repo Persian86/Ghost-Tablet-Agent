@@ -256,6 +256,7 @@ class HubActivity : AppCompatActivity() {
         "pages"->hubPages.showNavigation()
         "timer"->showUtilities()
         "talk"->toggleTalk()
+        "plan"->hubPages.swapFloorPlan()
         "frontdoor"->hubPages.select(HubNavigation.Page.DOOR)
         "music","spotify"->hubPages.select(HubNavigation.Page.SPOTIFY)
         "people"->showPeople();"fires"->showFires()
@@ -698,7 +699,7 @@ class HubActivity : AppCompatActivity() {
             },galaxy=if(hubNavigation.galaxy)galaxyHome() else null,
             doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,
             camerasPage=if(hubNavigation.galaxy)camerasPage() else null,
-            framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,galaxyKeys,here,edge=here=="rooms",go=::openGalaxy) else page},editWidgets={
+            framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,if(here=="rooms" && HubFloorPlanSettings.both(this))listOf(GalaxyKey("plan","Switch between rooms and the floor plan",R.drawable.ic_layers))+galaxyKeys else galaxyKeys,here,edge=here=="rooms",go=::openGalaxy) else page},editWidgets={
                 hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
