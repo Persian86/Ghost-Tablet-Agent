@@ -58,10 +58,10 @@ internal object GalaxyControls {
             gravity=Gravity.CENTER;background=Ui.round(if(on)GalaxyCards.YELLOW else Ui.SURFACE2,dp(28).toFloat(),Ui.LINE,dp(1));isFocusable=true;contentDescription=says;isSelected=on
             setOnClickListener {go()}
         }
-        val bright=Ui.text(a,"",44f,Color.WHITE,Ui.MEDIUM).apply {gravity=Gravity.CENTER}
+        fun big(words:String)=Ui.text(a,words,44f,Color.WHITE,Ui.MEDIUM).apply {gravity=Gravity.CENTER}
         val climate=start.optJSONObject("climate")
         if(climate==null) {
-            var level=start.optInt("brightness",if(start.optString("state")=="on")100 else 0);bright.text="$level%"
+            var level=start.optInt("brightness",if(start.optString("state")=="on")100 else 0);val bright=big("$level%")
             body.addView(bright,LinearLayout.LayoutParams(-1,-2))
             body.addView(SeekBar(a).apply {
                 max=100;progress=level;contentDescription="Brightness of $name"
@@ -81,7 +81,7 @@ internal object GalaxyControls {
             body.addView(LinearLayout(a).apply {
                 orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER
                 addView(button("−",false,30f,"Cooler"){nudge(-1)},LinearLayout.LayoutParams(dp(64),dp(64)))
-                addView(bright.apply {text=degrees(now)},LinearLayout.LayoutParams(dp(150),-2))
+                addView(big(degrees(now)),LinearLayout.LayoutParams(dp(150),-2))
                 addView(button("+",false,30f,"Warmer"){nudge(1)},LinearLayout.LayoutParams(dp(64),dp(64)))
             })
             c.optDouble("current").let {if(!it.isNaN())body.addView(Ui.text(a,"The room is ${degrees(it)}",15f,Ui.TEXT2).apply {setPadding(0,dp(10),0,0)})}
