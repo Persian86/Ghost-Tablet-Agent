@@ -168,7 +168,7 @@ class GalaxyActivity:AppCompatActivity() {
         when(voice) {
             "listening"->field.show(GalaxyShape.WAVE)
             "connecting","thinking","processing"->field.show(GalaxyShape.RING)
-            "speaking"->field.show(GalaxyShape.GHOST)
+            "speaking"->field.show(GalaxyShape.GHOST,"talking")
             else->if(c==null || (!still && (!orbit.settled || SystemClock.elapsedRealtime()-turnedAt<GHOST_FOR)))field.show(GalaxyShape.GHOST)
                 else field.show(c.shape,if(c.shape==GalaxyShape.TEXT)c.text else "",c.level)
         }
