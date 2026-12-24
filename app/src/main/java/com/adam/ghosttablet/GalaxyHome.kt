@@ -92,7 +92,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     private class Tile(val box:LinearLayout,val title:TextView,val value:TextView,val icon:ImageView)
 
     init {
-        setBackgroundColor(Color.rgb(4,5,15))
+        setBackgroundColor(SKY)
         addView(field,LayoutParams(-1,-1))
     }
 
@@ -365,5 +365,6 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         private const val PICTURE_FOR=6_500L
         private const val BUSY_FOR=20_000L
         private val SOFT=Color.rgb(213,214,236)
+        val SKY=Color.rgb(4,5,15)
     }
 }

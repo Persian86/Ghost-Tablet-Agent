@@ -129,6 +129,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var lastHeard: TextView
     private lateinit var lastSaid: TextView
     private lateinit var fitFrame:FitFrame
+    private var musicBar:FrameLayout?=null
     private lateinit var linkDot: TextView
     private lateinit var banner: TextView
     private lateinit var night: TextView
@@ -225,7 +226,7 @@ class HubActivity : AppCompatActivity() {
         override val timers get()=House.timers
         override val shopping get()=House.lists.optJSONArray("shopping")
         override fun remaining(timer:JSONObject)=House.remaining(timer)
-        override fun playing()=NowPlayingSource.active(this@HubActivity)?.takeIf {NowPlayingSource.isPlaying(this@HubActivity,it.packageName)}
+        override fun playing()=MusicLive.state.takeIf {it.playing}?.item?.title ?: NowPlayingSource.active(this@HubActivity)?.takeIf {NowPlayingSource.isPlaying(this@HubActivity,it.packageName)}
             ?.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
         override fun doors():List<GalaxyCard> {
             val notes=House.notes.length()
@@ -243,7 +244,8 @@ class HubActivity : AppCompatActivity() {
         override fun open(id:String) {when(id) {
             "pages"->hubPages.showNavigation()
             "weather"->hubPages.select(HubNavigation.Page.NEWS)
-            "timer","music"->showUtilities()
+            "timer"->showUtilities()
+            "music"->if(MusicLive.state.playing)MusicSheet(this@HubActivity).show() else showUtilities()
             "people"->showPeople();"fires"->showFires()
             // A device that can't be switched from its card opens the controls.
             else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
@@ -430,7 +432,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        root = FrameLayout(this).apply { background = FrostedUi.backdrop() }
+        root = FrameLayout(this);musicBar=null
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
         val masthead=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),0,dp(6),dp(6)) }
         masthead.addView(tv("Ghost",24f,Ui.TEXT,bold=true))
@@ -666,7 +668,9 @@ class HubActivity : AppCompatActivity() {
             Gravity.CENTER).apply { setMargins(dp(60), 0, dp(60), 0) })
 
         // Spotify: a highlighted Now Playing bar whenever music is on; tap it for the full player
-        root.addView(MusicBar(this), FrameLayout.LayoutParams(minOf(dp(560), resources.displayMetrics.widthPixels - dp(32)),
+        // (the Galaxy screen has a card for it instead)
+        musicBar=FrameLayout(this).apply {addView(MusicBar(this@HubActivity),FrameLayout.LayoutParams(-1,-2))}
+        root.addView(musicBar, FrameLayout.LayoutParams(minOf(dp(560), resources.displayMetrics.widthPixels - dp(32)),
             ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(52) })
 
         // a timer or alarm going off
@@ -1278,6 +1282,10 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun applyAmbientEffects() {
+        val galaxy=hubNavigation.galaxy && hubNavigation.page==HubNavigation.Page.HOME
+        // The margin kept clear for Android's own swipes is the colour of the sky, so the stars reach the edges.
+        root.background=if(galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
+        musicBar?.visibility=if(galaxy)View.GONE else View.VISIBLE
         if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page in setOf(HubNavigation.Page.HOME,HubNavigation.Page.NEWS) && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
 
