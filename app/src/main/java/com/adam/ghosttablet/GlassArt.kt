@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  * Draws Ghost: night-sky glass with slow clouds of colour inside. His sheet is the desktop app's 3D model, and the shaders
  * at the bottom are that app's own (core/assets/ghost), so he looks and folds the same. Used from the drawing thread only.
  */
-internal class GhostArt(sheet:ByteArray) {
+internal class GlassArt(sheet:ByteArray) {
     private val corners:Int;private val indices:Int
     private val body:FloatBuffer;private val order:ShortBuffer
     private var glass=0;private var eyes=0;private var lips=0;private var brows=0;private var plain=0
@@ -46,7 +46,7 @@ internal class GhostArt(sheet:ByteArray) {
     }
 
     /** [x],[y] is his middle on a screen [w] by [h]; at [zoom] 1 he is about 340 tall. */
-    fun draw(g:GhostSoul,x:Float,y:Float,zoom:Float,w:Int,h:Int,hat:String) {
+    fun draw(g:GlassSoul,x:Float,y:Float,zoom:Float,w:Int,h:Int,hat:String) {
         if(g.presence<=.004)return
         width=w.toFloat();height=h.toFloat();atX=x;atY=y;this.zoom=zoom;shown=g.presence.toFloat()
         val time=(g.seconds%(24*2*PI/1.5)).toFloat()
@@ -198,7 +198,7 @@ internal class GhostArt(sheet:ByteArray) {
 
     companion object {
         private const val FRONT=0x0901                       // corners go anticlockwise
-        fun load(assets:AssetManager)=GhostArt(assets.open("ghost/sheet.bin").use {it.readBytes()})
+        fun load(assets:AssetManager)=GlassArt(assets.open("ghost/sheet.bin").use {it.readBytes()})
         private fun floats(v:FloatArray):FloatBuffer=ByteBuffer.allocateDirect(v.size*4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {put(v);position(0)}
         private const val DARK=0x241B35;private const val WHITE=0xFFFAFA;private const val RED=0xD6354E;private const val PINK=0xF6ADCA;private const val GREEN=0x36AC70
         private const val GOLD=0xFFD46B;private const val RAIN=0xF3C96D;private const val STRAW=0xE9D4AD;private const val KNIT=0xC9BCFF;private const val BAND=0x81749A

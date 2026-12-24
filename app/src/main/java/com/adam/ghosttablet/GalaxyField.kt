@@ -34,7 +34,7 @@ import kotlin.random.Random
 /** Ghost himself, and the points of light around him. The graphics chip draws them; this class only moves them. */
 @SuppressLint("ViewConstructor")
 internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit,measured:(Int)->Unit):GLSurfaceView(ctx) {
-    private val sky=Sky(still,{GhostArt.load(ctx.assets)},{post(failed)},{fps->post {measured(fps)}})
+    private val sky=Sky(still,{GlassArt.load(ctx.assets)},{post(failed)},{fps->post {measured(fps)}})
     init {
         setEGLContextClientVersion(2)
         setEGLConfigChooser(SmoothEdges)
@@ -76,7 +76,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
         }
     }
 
-    private class Sky(private val still:Boolean,private val load:()->GhostArt,private val failed:()->Unit,private val measured:(Int)->Unit):Renderer {
+    private class Sky(private val still:Boolean,private val load:()->GlassArt,private val failed:()->Unit,private val measured:(Int)->Unit):Renderer {
         @Volatile var ringAngle=0f
         @Volatile var ringSpeed=0f
         @Volatile var loud=0f
@@ -85,9 +85,9 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
         private val meter=GalaxyPace()
         private var layout=GalaxyLayout(1280f,800f)
         private var ready=false
-        val soul=GhostSoul();val flight=GhostFlight()
+        val soul=GlassSoul();val flight=GlassFlight()
         @Volatile var hat="none"
-        private var art:GhostArt?=null
+        private var art:GlassArt?=null
         private var last=0L
         private var wide=1;private var high=1
         /** Where he can be touched: his middle and his reach. */
@@ -155,7 +155,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
         }
         fun visit(px:Float,py:Float){if(soul.state=="IDLE")flight.visit(px,py-150*layout.s,layout)}
         fun drop(vx:Float,vy:Float)=flight.drop(vx,vy,layout)
-        fun poke(){soul.perform(GhostSoul.POKES.random())}
+        fun poke(){soul.perform(GlassSoul.POKES.random())}
 
         private fun letters(s:String):List<GalaxyShapes.Dots> {
             val glyphs=s.take(6).map {GalaxyShapes.glyph(it)}
@@ -167,7 +167,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
 
         override fun onSurfaceCreated(gl:GL10?,config:EGLConfig?) {
             try {
-                points=GhostArt.program(POINT_V,POINT_F);glow=GhostArt.program(GLOW_V,GLOW_F)
+                points=GlassArt.program(POINT_V,POINT_F);glow=GlassArt.program(GLOW_V,GLOW_F)
                 art=(art ?: load()).also {it.prepare()};ready=true;last=0L
                 pace.forget();aim()
             }catch(_:Exception){ready=false;failed()}
@@ -192,7 +192,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
 
         private fun moveGhost(dt:Double) {
             val voice=soul.state!="IDLE"
-            flight.step(dt,layout,if(voice)GhostFlight.Mode.CENTRE else if(shape==GalaxyShape.GHOST)GhostFlight.Mode.FREE else GhostFlight.Mode.ASIDE,soul.performing,still)
+            flight.step(dt,layout,if(voice)GlassFlight.Mode.CENTRE else if(shape==GalaxyShape.GHOST)GlassFlight.Mode.FREE else GlassFlight.Mode.ASIDE,soul.performing,still)
             soul.level=loud.toDouble();soul.travelX=flight.speedX;soul.travelY=flight.speedY;soul.tumble=flight.tumble
             soul.advance(if(still)0.0 else dt)
             spot=floatArrayOf(flight.x,flight.y,if(soul.presence<.5)0f else 165*size())

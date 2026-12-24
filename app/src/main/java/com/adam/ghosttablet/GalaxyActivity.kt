@@ -168,7 +168,7 @@ class GalaxyActivity:AppCompatActivity() {
 
     private fun dress(music:Boolean) {
         val w=dash?.optJSONObject("weather")?.takeIf {it.has("temp")}
-        val (hat,feel)=GhostOutfit.choose(GhostStyle.accessory(this,Season.accessory()),Season.id(),w?.optDouble("temp"),w?.optInt("code",-1) ?: -1,w?.optBoolean("is_day",true) ?: true)
+        val (hat,feel)=GlassOutfit.choose(GhostStyle.accessory(this,Season.accessory()),Season.id(),w?.optDouble("temp"),w?.optInt("code",-1) ?: -1,w?.optBoolean("is_day",true) ?: true)
         field.around(hat,feel,Season.id(),music)
     }
 

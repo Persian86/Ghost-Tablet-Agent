@@ -13,12 +13,12 @@ import kotlin.random.Random
 
 /*
  * How Ghost moves. The same sums as the 3D Ghost in the desktop app (core/assets/ghost: Motion.js, Character.js, Acting.js,
- * Mind.js and Ghost.qml), so he behaves the same everywhere. GhostSoulTest checks them against numbers from those files.
+ * Mind.js and Ghost.qml), so he behaves the same everywhere. GlassSoulTest checks them against numbers from those files.
  * No Android in here.
  */
 
 /** A value that eases to its target and keeps its speed when the target changes. */
-internal class Spring(var at:Double=0.0,var speed:Double=0.0) {
+internal class GlassSpring(var at:Double=0.0,var speed:Double=0.0) {
     fun to(target:Double,rate:Double,dt:Double):Double {
         val delta=at-target;val impulse=speed+rate*delta;val decay=exp(-rate*dt)
         at=target+(delta+impulse*dt)*decay;speed=(speed-rate*impulse*dt)*decay
@@ -33,11 +33,11 @@ internal class Spring(var at:Double=0.0,var speed:Double=0.0) {
     }
 }
 
-internal class GhostMotion {
-    private val turn=Spring();private val tilt=Spring();private val pitch=Spring();private val left=Spring();private val right=Spring()
-    private val clothX=Spring();private val clothZ=Spring();private val lookX=Spring();private val lookY=Spring()
-    private val waveX=Spring();private val waveZ=Spring();private val waveLift=Spring()
-    private val bodyX=Spring();private val bodyY=Spring();private val bodyRoll=Spring();private val bodyYaw=Spring();private val bodyPitch=Spring()
+internal class GlassMotion {
+    private val turn=GlassSpring();private val tilt=GlassSpring();private val pitch=GlassSpring();private val left=GlassSpring();private val right=GlassSpring()
+    private val clothX=GlassSpring();private val clothZ=GlassSpring();private val lookX=GlassSpring();private val lookY=GlassSpring()
+    private val waveX=GlassSpring();private val waveZ=GlassSpring();private val waveLift=GlassSpring()
+    private val bodyX=GlassSpring();private val bodyY=GlassSpring();private val bodyRoll=GlassSpring();private val bodyYaw=GlassSpring();private val bodyPitch=GlassSpring()
     var headTurn=0.0;var headTilt=0.0;var headPitch=0.0;var leftArm=0.0;var rightArm=0.0;var lagX=0.0;var lagZ=0.0
     var flutterX=0.0;var flutterZ=0.0;var flutterLift=0.0;var gazeX=0.0;var gazeY=0.0
     var x=0.0;var y=0.0;var roll=0.0;var yaw=0.0;var lean=0.0
@@ -74,7 +74,7 @@ internal class GhostMotion {
 }
 
 /** The shape of each gesture, [p] of the way through it. */
-internal class GhostPose(name:String,progress:Double,weight:Double) {
+internal class GlassPose(name:String,progress:Double,weight:Double) {
     val cheer:Double;val kiss:Double;val think:Double;val giggle:Double;val fall:Double;val fade:Double;val stretch:Double;val shy:Double;val proud:Double
     val mouth:Int
     init {
@@ -93,7 +93,7 @@ internal class GhostPose(name:String,progress:Double,weight:Double) {
 }
 
 /** The swoop: anticipation, a startle, a flight and a relieved settle. Gives x, y, roll, yaw, stretch, then sideways and upward speed. */
-internal object GhostActing {
+internal object GlassActing {
     private val keys=arrayOf(
         doubleArrayOf(.0,.0,.0,.0,.0,.0),doubleArrayOf(.13,-3.0,2.0,3.0,-9.0,.0),doubleArrayOf(.22,-5.0,-9.0,7.0,-12.0,-.055),
         doubleArrayOf(.30,10.0,14.0,-14.0,12.0,.09),doubleArrayOf(.39,5.0,8.0,-8.0,18.0,-.075),doubleArrayOf(.54,-34.0,25.0,22.0,-29.0,.13),
@@ -116,9 +116,9 @@ internal object GhostActing {
 }
 
 /** Where his attention is: glances, nods while listening, small signs of life, and which gesture to do next. */
-internal class GhostMind {
+internal class GlassMind {
     private var phase="";private var nextLook=0.0;private var look=0.0;private var lookAt=0.0
-    private val restS=Spring();private val listenS=Spring();private val thinkS=Spring()
+    private val restS=GlassSpring();private val listenS=GlassSpring();private val thinkS=GlassSpring()
     private var microAt=-100.0;private var nextMicro=9.0;private var microSide=1;private var heard=false;private var silenceAt=0.0;private var nodAt=-100.0
     private val history=ArrayList<String>()
     var gaze=0.0;var head=0.0;var energy=1.0;var micro=0.0;var nod=0.0;var rest=0.0;var listen=0.0;var think=0.0
@@ -163,7 +163,7 @@ internal class GhostMind {
 }
 
 /** All of him, moment to moment. The renderer reads the values below; everything else tells him what's going on. */
-internal class GhostSoul(private val random:Random=Random.Default) {
+internal class GlassSoul(private val random:Random=Random.Default) {
     // what's going on
     var state="IDLE"                      // IDLE, LISTENING, THINKING, SPEAKING or SLEEPING
     var level=0.0
@@ -173,7 +173,7 @@ internal class GhostSoul(private val random:Random=Random.Default) {
     var weather="";var season=""
     var tumble=0.0
 
-    val motion=GhostMotion();val mind=GhostMind()
+    val motion=GlassMotion();val mind=GlassMind()
     var seconds=0.0;private set
     var trick="";private set
     var progress=0.0;private set
@@ -181,12 +181,12 @@ internal class GhostSoul(private val random:Random=Random.Default) {
     private var nextTrick=3.0;private var greeted=false
     private var blinkAt=-10.0;private var nextBlink=2.4;private var blinks=0
     private var before="";private var reaction="";private var reactionAt=-100.0
-    private val joyS=Spring();private val curiousS=Spring();private val worriedS=Spring();private val surpriseS=Spring()
-    private val lookS=Spring();private val grooveS=Spring();private val energyS=Spring();private val flyX=Spring();private val flyY=Spring()
-    private val form=Array(6){Spring()}
+    private val joyS=GlassSpring();private val curiousS=GlassSpring();private val worriedS=GlassSpring();private val surpriseS=GlassSpring()
+    private val lookS=GlassSpring();private val grooveS=GlassSpring();private val energyS=GlassSpring();private val flyX=GlassSpring();private val flyY=GlassSpring()
+    private val form=Array(6){GlassSpring()}
 
     // what he looks like now
-    var pose=GhostPose("",0.0,0.0);private set
+    var pose=GlassPose("",0.0,0.0);private set
     var acted=DoubleArray(7);private set
     var joy=0.0;var curious=0.0;var worried=0.0;var surprise=0.0;var skeptic=0.0
     var blink=1.0;var gazeX=0.0;var gazeY=0.0
@@ -230,9 +230,9 @@ internal class GhostSoul(private val random:Random=Random.Default) {
         val warmth=if(reaction=="nod")envelope else 0.0
         val nod=when(reaction){"nod"->sin(r*PI*2)*envelope*5;"acknowledge"->envelope*2.4;else->0.0}
 
-        val w=weight;pose=GhostPose(trick,progress,w)
-        val swoop=trick=="swoop";acted=if(swoop)GhostActing.sample(progress) else DoubleArray(7);val aw=if(swoop)w else 0.0
-        fun beat(a:Double,b:Double,c:Double,d:Double)=if(swoop)GhostPose.window(a,b,c,d,progress)*w else 0.0
+        val w=weight;pose=GlassPose(trick,progress,w)
+        val swoop=trick=="swoop";acted=if(swoop)GlassActing.sample(progress) else DoubleArray(7);val aw=if(swoop)w else 0.0
+        fun beat(a:Double,b:Double,c:Double,d:Double)=if(swoop)GlassPose.window(a,b,c,d,progress)*w else 0.0
         val startle=beat(.20,.28,.39,.56);val notice=beat(.02,.10,.20,.28);val relief=beat(.76,.85,.94,1.0)
         fit=1-.16*beat(.0,.12,.90,1.0)
         val arc=max(0.0,sin(progress*PI))*w
@@ -250,7 +250,7 @@ internal class GhostSoul(private val random:Random=Random.Default) {
         curious=curiousS.to(min(1.0,listen*.7+think*.8+pose.shy*.25+pose.think+notice),13.0,dt)
         worried=worriedS.to(max(pose.fall,startle),16.0,dt);surprise=surpriseS.to(max(pose.fall*.85,startle),18.0,dt);skeptic=notice
         if(state!="SLEEPING" && seconds>=nextBlink){blinkAt=seconds;blinks++;nextBlink=seconds+if(blinks%5==0).32 else 3.8+random.nextDouble()*3.4}
-        blink=1-.92*max(rest,GhostMotion.blink((seconds-blinkAt)/.22))
+        blink=1-.92*max(rest,GlassMotion.blink((seconds-blinkAt)/.22))
 
         lookFor=max(0.0,lookFor-dt);val watching=lookS.to(if(lookFor>0)1.0 else 0.0,7.0,dt).coerceIn(0.0,1.0)
         gazeX=(motion.gazeX*2.6+mind.gaze)*(1-watching)+watching*lookX*4.2
@@ -298,7 +298,7 @@ internal class GhostSoul(private val random:Random=Random.Default) {
 }
 
 /** What to put on him, as the desktop app decides it: a special day first, then the weather, then the season. */
-internal object GhostOutfit {
+internal object GlassOutfit {
     /** The hat, and what the weather makes him feel like doing. */
     fun choose(accessory:String,season:String,temp:Double?,code:Int,day:Boolean):Pair<String,String> {
         if(season.isNotEmpty() && season !in setOf("winter","summer","spring","autumn"))return accessory to ""
@@ -311,7 +311,7 @@ internal object GhostOutfit {
 }
 
 /** Where he is on the screen. He has the run of it: he wanders, rests, slips behind the cards, and can be picked up and thrown. */
-internal class GhostFlight(private val random:Random=Random.Default) {
+internal class GlassFlight(private val random:Random=Random.Default) {
     var x=0f;private set
     var y=0f;private set
     var scale=1f;private set
@@ -320,7 +320,7 @@ internal class GhostFlight(private val random:Random=Random.Default) {
     var speedX=0.0;private set
     var speedY=0.0;private set
     private var placed=false
-    private val px=Spring();private val py=Spring();private val size=Spring(1.0)
+    private val px=GlassSpring();private val py=GlassSpring();private val size=GlassSpring(1.0)
     private var toX=0.0;private var toY=0.0;private var toScale=1.0;private var rest=4.0;private var thrown=false
     private var fingerX=0.0;private var fingerY=0.0
 

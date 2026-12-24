@@ -1,5 +1,5 @@
-// Numbers from the desktop Ghost's own movement files, for GhostSoulTest.
-// node tools/make_soul_numbers.cjs ../desk-top-ai/core/assets/ghost > app/src/test/resources/ghost_soul.json
+// Numbers from the desktop Ghost's own movement files, for GlassSoulTest.
+// node tools/make_soul_numbers.cjs ../desk-top-ai/core/assets/ghost > app/src/test/resources/glass_soul.json
 const fs=require('fs'),vm=require('vm'),dir=process.argv[2]
 const load=f=>{const c={Math};vm.createContext(c);vm.runInContext(fs.readFileSync(`${dir}/${f}`,'utf8').replace('.pragma library',''),c);return c}
 const M=load('Motion.js'),C=load('Character.js'),A=load('Acting.js'),I=load('Mind.js')
