@@ -522,6 +522,8 @@ class MainActivity : AppCompatActivity() {
             toggle(R.drawable.ic_ghost_line,"Galaxy home screen","Ghost among the stars, with a card for every page. Hold a card to arrange them. Off brings back the classic Home"+
                 GalaxyHome.framesASecond.let {if(it>0)". Last measured at $it frames a second" else ""},
                 isOn={HubPrefs.galaxy(ctx)}) {HubPrefs.setGalaxy(ctx,it)}
+            toggle(R.drawable.ic_bell,"Front door on the home screen","The doorbell camera, small and live in the corner. Tap it to open it",
+                isOn={GalaxyHome.doorOn(ctx)},enabled={HubPrefs.galaxy(ctx)}) {GalaxyHome.setDoor(ctx,it)}
         }
         page.section("Hub screen", "Pick which lights and switches show as tiles on the server admin page → Ghost Hub tablet.") {
             toggle(R.drawable.ic_moon, "Night mode", "Just a dim clock from ${HubPrefs.nightStart(ctx)} to ${HubPrefs.nightEnd(ctx)} — a touch wakes it",
