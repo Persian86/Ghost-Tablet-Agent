@@ -543,6 +543,7 @@ class GhostService : Service() {
             PendingIntent.FLAG_IMMUTABLE) else null
         if (msg.optBoolean("urgent")) Quiet.urgentNotify(this, "📷 $camera", text, tap = tap)
         else caps.notify("📷 $camera", text, tap, high = true)
+        if(msg.has("door"))GalaxyMoments.door=GalaxyMoments.Door(msg.optString("door"),camera,System.currentTimeMillis())
         Bus.post(Bus.Event.Log("📷 $camera: $text"))
         Bus.post(Bus.Event.Announce("📷 $text"))
     }

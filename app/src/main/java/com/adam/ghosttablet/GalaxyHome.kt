@@ -45,7 +45,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         fun doors():List<GalaxyCard>
         fun remaining(timer:JSONObject):Int
         fun playing():String?
-        /** A card, or a key, was tapped: a page's name, "weather", "timer", "music" or "pages". */
+        /** A card, or a key, was tapped: a page's name, "weather", "timer", "music", "door" or "pages". */
         fun open(id:String)
         fun talk()
         /** The graphics chip can't draw this. */
@@ -71,6 +71,11 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     private var saidUntil=0L
     private var frame=0
     private var favouritesAt=0L
+    private var doorSeen=0L
+    private var timerSeen=""
+    /** The last minute of a timer stays in front, with its numbers in lights. */
+    private var counting=false
+    private var restingOn:String?=null
     private var turning=false
     private var quick=false                                      // a screen that refreshes faster than it needs to
 
@@ -106,6 +111,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         if(on==running)return
         running=on
         if(on) {
+            if(SystemClock.elapsedRealtime()-touchedAt>AWAY)restingOn=null
             touchedAt=SystemClock.elapsedRealtime();turnedAt=touchedAt;openedAt=touchedAt
             pace.forget();this.field.onResume()
             quick=(display?.refreshRate ?: 60f)>75
@@ -147,9 +153,25 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         val t=SystemClock.elapsedRealtime()
         if(running)checkFavourites(t)
         if(saidUntil in 1 until t){saidUntil=0;said.text=""}
-        if(voice=="idle" && !still && !dragging && orbit.settled && t-turnedAt>TURN_EVERY && t-touchedAt>TURN_EVERY)turnToNews(t)
+        if(voice=="idle" && !still && !dragging && !counting && orbit.settled && t-turnedAt>TURN_EVERY && t-touchedAt>TURN_EVERY)turnToNews(t)
         update()
+        moments(t)
     }
+
+    /** Someone at the door, a timer about to finish, or a new part of the day brings its card round. */
+    private fun moments(t:Long) {
+        if(dragging)return
+        GalaxyMoments.door?.let {if(it.at!=doorSeen){doorSeen=it.at;focus("door")}}
+        val timer=GalaxyCards.soonest(host.timers,host::remaining)
+        val last=timer!=null && host.remaining(timer) in 1..60
+        if(last && timer!!.optString("id")!=timerSeen){timerSeen=timer.optString("id");focus("timer")}
+        counting=last && cards.getOrNull(orbit.front(cards.size))?.id=="timer"
+        val rest=GalaxyMoments.resting(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+        if(rest!=restingOn && voice=="idle" && !counting && (restingOn==null || t-touchedAt>TURN_EVERY)){restingOn=rest;rest?.let(::focus)}
+    }
+
+    /** Which tiles there are, and in what order. */
+    fun arrange()=GalaxyArrange.show(activity,GalaxyCards.LIVE+host.doors()){update()}
 
     /** By itself the ring only stops at cards with something to say; the doors to other pages wait to be turned to. */
     private fun turnToNews(now:Long) {
@@ -162,7 +184,8 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     fun update() {
         if(!ready)return
         val playing=host.playing()
-        val next=GalaxyCards.build(dash,host.timers,host.shopping,cameras,playing,GalaxyFavourites.card(activity),host.doors(),Ui::weatherIcon,host::remaining)
+        val next=GalaxyCards.build(dash,host.timers,host.shopping,cameras,playing,GalaxyFavourites.card(activity),
+            GalaxyMoments.visitor(GalaxyMoments.door,System.currentTimeMillis()),host.doors(),Ui::weatherIcon,host::remaining).let {GalaxyArrange.apply(activity,it)}
         if(next.map {it.id}!=cards.map {it.id}) {
             val front=cards.getOrNull(orbit.front(cards.size))?.id
             cards=next
@@ -193,7 +216,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
             else->{
                 field.state("IDLE")
                 val since=SystemClock.elapsedRealtime()-turnedAt
-                if(c!=null && (still || (turnedAt!=openedAt && orbit.settled && since in PAUSE..PICTURE_FOR)))field.show(c.shape,if(c.shape==GalaxyShape.TEXT)c.text else "",c.level)
+                if(c!=null && (still || counting || (turnedAt!=openedAt && orbit.settled && since in PAUSE..PICTURE_FOR)))field.show(c.shape,if(c.shape==GalaxyShape.TEXT)c.text else "",c.level)
                 else field.show(GalaxyShape.GHOST)
             }
         }
@@ -287,7 +310,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
                 addView(icon,LinearLayout.LayoutParams((38*k).toInt(),(38*k).toInt()))
                 addView(View(context),LinearLayout.LayoutParams(0,0,1f))
                 addView(title,LinearLayout.LayoutParams(-1,-2));addView(value,LinearLayout.LayoutParams(-1,-2).apply {topMargin=(5*k).toInt()})
-                isFocusable=true;outlineProvider=null;setOnClickListener {tap(i)}
+                isFocusable=true;outlineProvider=null;setOnClickListener {tap(i)};setOnLongClickListener {touchedAt=SystemClock.elapsedRealtime();arrange();true}
             }
             views+=Tile(box,title,value,icon)
             addView(box,LayoutParams(layout.cardW.toInt(),layout.cardH.toInt()))
@@ -357,6 +380,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         /** The last speed measured on this device, for the settings page. */
         @Volatile var framesASecond=0;private set
         private const val TURN_EVERY=20_000L
+        private const val AWAY=5*60_000L
         /** A card's picture appears once the ring has stopped, and stays this long. */
         private const val PAUSE=250L
         private const val PICTURE_FOR=6_500L
