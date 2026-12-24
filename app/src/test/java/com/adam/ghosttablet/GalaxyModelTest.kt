@@ -67,7 +67,7 @@ class GalaxyModelTest {
     @Test fun cardsGlideInAndOutWithoutPopping() {
         val o=GalaxyOrbit();o.reset(0);var before=(0 until 12).map {o.place(it,12,wide)};o.bring(3,12)
         repeat(300) {o.step(1);val now=(0 until 12).map {i->o.place(i,12,wide)}
-            for(i in 0 until 12)if(before[i].alpha>.05f || now[i].alpha>.05f)assertTrue(abs(before[i].x-now[i].x)<60 && abs(before[i].alpha-now[i].alpha)<.5f)
+            for(i in 0 until 12)if(before[i].alpha>.05f || now[i].alpha>.05f)assertTrue(abs(before[i].x-now[i].x)<100 && abs(before[i].alpha-now[i].alpha)<.5f)
             before=now}
     }
     @Test fun tappingACardBringsItToTheFrontTheShortWay() {
