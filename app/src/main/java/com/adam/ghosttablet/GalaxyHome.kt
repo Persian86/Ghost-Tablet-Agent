@@ -187,7 +187,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     }
 
     private fun showDoor() {
-        if(live==null)return
+        if(live==null || !ready)return                           // nothing to place it on yet
         val front=running && voice=="idle" && orbit.settled && !dragging && cards.getOrNull(orbit.front(cards.size))?.id in setOf("door","frontdoor")
         // The corner is where Ghost's words go on a narrow screen, so it makes way while he's talking.
         if(front)placeDoor(true) else if(running && corner && (layout.wide || voice=="idle"))placeDoor(false) else hideDoor()
@@ -329,7 +329,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
 
     /** Says which camera the corner is showing. */
     private fun nameDoor() {
-        if(live==null)return
+        if(live==null || !ready)return                           // nothing to place it on yet
         val s=layout.s;centred=null
         liveName=words(14*s,Color.WHITE,true).apply {
             text="Front door";background=Ui.round(SKY,13*s);setPadding((11*s).toInt(),(6*s).toInt(),(11*s).toInt(),(6*s).toInt());z=261f;visibility=GONE
