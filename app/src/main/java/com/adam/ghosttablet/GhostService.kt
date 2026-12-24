@@ -305,44 +305,6 @@ class GhostService : Service() {
     }
 
     // ── car mode ─────────────────────────────────────────────────────────────
-    /** Phone joins the car's Bluetooth → Ghost says hi with a short drive briefing, then listens. */
-    private val carReceiver = object : BroadcastReceiver() {
-        @SuppressLint("MissingPermission")
-        override fun onReceive(c: Context, i: Intent) {
-            if (i.action != BluetoothDevice.ACTION_ACL_CONNECTED || !Prefs.carMode(c)) return
-            val dev: BluetoothDevice = (if (Build.VERSION.SDK_INT >= 33) {
-                i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
-            }) ?: return
-            if (!isCar(c, dev)) return
-            val name = try { dev.name } catch (_: SecurityException) { null } ?: "the car"
-            Bus.post(Bus.Event.Log("🚗 connected to $name"))
-            scope.launch {
-                delay(4_000)                       // let the car's audio settle first
-                if (LiveSession.current != null) return@launch
-                startVoice(idleMs = 45_000L, firstPrompt =
-                    "[CAR CONNECTED — the user just got in the car ($name). Greet them in a sentence and give a very short " +
-                    "drive briefing: the weather, anything on their calendar in the next few hours, and the phone battery if " +
-                    "it's under 30%. Use your tools. Keep it under 20 seconds, then stop talking and wait.]")
-            }
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun isCar(c: Context, d: BluetoothDevice): Boolean = try {
-        val name = d.name ?: ""
-        val picked = Prefs.carNames(c)
-        // If the user picked their car, only that counts; otherwise anything that calls itself a car kit.
-        if (picked.isNotEmpty()) name in picked
-        else d.bluetoothClass?.deviceClass == BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO
-    } catch (_: SecurityException) { false }      // no Bluetooth permission yet
-
-    private fun watchCar() {
-        ContextCompat.registerReceiver(this, carReceiver, IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED),
-            ContextCompat.RECEIVER_EXPORTED)
-    }
 
     /**
      * When the phone changes network (Wi-Fi off, leaving the house) drop the link

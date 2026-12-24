@@ -219,27 +219,6 @@ class Places(private val ctx: Context) : PhoneSkill {
             registerAll(ctx)
         }
 
-        /**
-         * The link to the server just came up, so the phone is on the home Wi-Fi: hand over a
-         * presence change that couldn't be sent, count it as "arrived" if the location alert
-         * hasn't fired yet, and learn where home is the first time.
-         */
-        fun onHomeWifi(ctx: Context) {
-            val p = lastPresence(ctx)
-            if (p == "left_home" || p == "approaching_home") report(ctx, "arrived_home")
-            flushPresence(ctx)
-            learnHomeIfUnknown(ctx)
-        }
-
-        /** While the phone is on the home Wi-Fi (link to the server is up), learn where home is — once. */
-        fun learnHomeIfUnknown(ctx: Context) {
-            if (home(ctx) != null) return
-            val l = Places(ctx).here() ?: return
-            if (l.hasAccuracy() && l.accuracy > 100) return
-            saveHome(ctx, l.latitude, l.longitude)
-            Bus.post(Bus.Event.Log("🏠 home location learned — Ghost will notice when you leave and get back"))
-        }
-
         fun loadReminders(ctx: Context): JSONArray = try {
             JSONArray(sp(ctx).getString("reminders", "[]"))
         } catch (_: Exception) { JSONArray() }

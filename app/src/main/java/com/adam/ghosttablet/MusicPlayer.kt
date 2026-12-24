@@ -226,6 +226,8 @@ internal class MusicSheet(private val ctx: Context) {
 internal class MusicView(private val ctx: Context, private val page: Boolean, private val close: (() -> Unit)?) : FrameLayout(ctx) {
     private fun dp(v: Int) = Ui.dp(ctx, v)
     private val wide = page && ctx.resources.displayMetrics.let { it.widthPixels > it.heightPixels && it.widthPixels > dp(700) }
+    /** Beside the playlists, the picture leaves room for the buttons under it, however short the screen. */
+    private val artSize = if (wide) ctx.resources.displayMetrics.let { (it.heightPixels / it.density).toInt() - 440 }.coerceIn(140, 290) else 210
     private val ui = Handler(Looper.getMainLooper())
     private val art = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val note = Ui.icon(ctx, R.drawable.ic_music, 54, Ui.ACCENT_SOFT)
@@ -266,7 +268,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
             addView(note, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
             addView(art, FrameLayout.LayoutParams(-1, -1))
         }
-        playerBox.addView(artBox, LinearLayout.LayoutParams(dp(if (wide) 290 else 210), dp(if (wide) 290 else 210)).apply { topMargin = dp(10) })
+        playerBox.addView(artBox, LinearLayout.LayoutParams(dp(artSize), dp(artSize)).apply { topMargin = dp(10) })
         playerBox.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
         playerBox.addView(sub, LinearLayout.LayoutParams(-1, -2))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
