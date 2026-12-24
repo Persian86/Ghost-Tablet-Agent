@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -68,11 +69,13 @@ class GalaxyActivity:AppCompatActivity() {
     private var voice="idle"
     private var touchedAt=0L
     private var turnedAt=0L
+    private var openedAt=0L
     private var saidUntil=0L
     private var frame=0
     private var polling:Job?=null
     private var switching=false
     private var turning=false
+    private var quick=false                                      // a screen that refreshes faster than it needs to
 
     private class Tile(val box:LinearLayout,val title:TextView,val value:TextView,val icon:ImageView)
 
@@ -99,8 +102,9 @@ class GalaxyActivity:AppCompatActivity() {
         super.onResume()
         if(!::field.isInitialized)return
         AppState.inForeground=true
-        touchedAt=SystemClock.elapsedRealtime();turnedAt=touchedAt
+        touchedAt=SystemClock.elapsedRealtime();turnedAt=touchedAt;openedAt=touchedAt
         pace.forget();field.onResume()
+        quick=(window.decorView.display?.refreshRate ?: 60f)>75
         voice=LiveSession.current?.presentationState ?: "idle"
         Bus.listen(bus)
         if(House.ringing!=null){home();return}
@@ -140,7 +144,7 @@ class GalaxyActivity:AppCompatActivity() {
         val t=SystemClock.elapsedRealtime()
         if(saidUntil in 1 until t){saidUntil=0;said.text=""}
         if(voice=="idle" && t-touchedAt>LEAVE_AFTER){home();return}
-        if(voice=="idle" && !still && !stage.dragging && orbit.settled && cards.size>1 && t-turnedAt>TURN_EVERY && t-touchedAt>TURN_EVERY*2){orbit.next();turnedAt=t}
+        if(voice=="idle" && !still && !stage.dragging && orbit.settled && cards.size>1 && t-turnedAt>TURN_EVERY && t-touchedAt>TURN_EVERY){orbit.next();turnedAt=t}
         update()
     }
 
@@ -159,18 +163,28 @@ class GalaxyActivity:AppCompatActivity() {
             if(value.text.toString()!=c.value)value.text=c.value
             box.contentDescription="${c.title}, ${c.value}"
         }}
-        stage.place();light()
+        stage.place();light();dress(!playing.isNullOrBlank())
     }
 
-    /** Ghost while the cards turn; then the light becomes whatever is in front. */
+    private fun dress(music:Boolean) {
+        val w=dash?.optJSONObject("weather")?.takeIf {it.has("temp")}
+        val (hat,feel)=GhostOutfit.choose(GhostStyle.accessory(this,Season.accessory()),Season.id(),w?.optDouble("temp"),w?.optInt("code",-1) ?: -1,w?.optBoolean("is_day",true) ?: true)
+        field.around(hat,feel,Season.id(),music)
+    }
+
+    /** Ghost has the screen to himself until a card comes to the front; then the light makes a picture of it for a few seconds. */
     private fun light() {
         val c=cards.getOrNull(orbit.front(cards.size))
         when(voice) {
-            "listening"->field.show(GalaxyShape.WAVE)
-            "connecting","thinking","processing"->field.show(GalaxyShape.RING)
-            "speaking"->field.show(GalaxyShape.GHOST,"talking")
-            else->if(c==null || (!still && (!orbit.settled || SystemClock.elapsedRealtime()-turnedAt<GHOST_FOR)))field.show(GalaxyShape.GHOST)
-                else field.show(c.shape,if(c.shape==GalaxyShape.TEXT)c.text else "",c.level)
+            "listening"->{field.state("LISTENING");field.show(GalaxyShape.WAVE)}
+            "connecting","thinking","processing"->{field.state("THINKING");field.show(GalaxyShape.RING)}
+            "speaking"->{field.state("SPEAKING");field.show(GalaxyShape.GHOST)}
+            else->{
+                field.state("IDLE")
+                val since=SystemClock.elapsedRealtime()-turnedAt
+                if(c!=null && (still || (turnedAt!=openedAt && orbit.settled && since in PAUSE..PICTURE_FOR)))field.show(c.shape,if(c.shape==GalaxyShape.TEXT)c.text else "",c.level)
+                else field.show(GalaxyShape.GHOST)
+            }
         }
     }
 
@@ -182,10 +196,10 @@ class GalaxyActivity:AppCompatActivity() {
             if(still){if(!orbit.settled){orbit.jump();stage.place();light()}}
             else if(!orbit.settled){if(!turning){turning=true;light()};orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();stage.place()}else turning=false
             field.ring(orbit.angle,orbit.speed)
-            // Full speed while someone is using it, half speed while it's only decoration.
+            // Always smooth; on a very fast screen, every second frame is plenty while nobody is using it.
             val busy=voice!="idle" || !orbit.settled || stage.dragging || SystemClock.elapsedRealtime()-touchedAt<BUSY_FOR
             field.measuring(busy)
-            if(busy || ++frame%2==0)field.requestRender()
+            if(busy || !quick || ++frame%2==0)field.requestRender()
         }
     }
 
@@ -193,6 +207,7 @@ class GalaxyActivity:AppCompatActivity() {
     private fun tap(i:Int) {
         touchedAt=SystemClock.elapsedRealtime()
         val c=cards.getOrNull(i) ?: return
+        val at=orbit.place(i,cards.size,layout);field.look(at.x,at.y,visit=c.entity!=null && i==orbit.front(cards.size))
         if(i!=orbit.front(cards.size)){orbit.bring(i,cards.size);turnedAt=touchedAt;return}
         c.open?.let {home(it);return}
         val id=c.entity ?: return
@@ -241,9 +256,13 @@ class GalaxyActivity:AppCompatActivity() {
     private inner class Stage(ctx:Context):FrameLayout(ctx) {
         var ready=false;private set
         var dragging=false;private set
-        private var downX=0f;private var from=0f
+        private var downX=0f;private var downY=0f;private var from=0f
         private val slop=ViewConfiguration.get(ctx).scaledTouchSlop
         private val fixed=ArrayList<View>()
+        /** Ghost, while a finger has hold of him. */
+        private var holding=false
+        private var moved=false
+        private var pull:VelocityTracker?=null
 
         init {
             setBackgroundColor(Color.rgb(4,5,15))
@@ -335,15 +354,32 @@ class GalaxyActivity:AppCompatActivity() {
 
         override fun onInterceptTouchEvent(e:MotionEvent):Boolean {
             when(e.actionMasked) {
-                MotionEvent.ACTION_DOWN->{downX=e.x;from=orbit.target;touchedAt=SystemClock.elapsedRealtime()}
+                MotionEvent.ACTION_DOWN->{downX=e.x;downY=e.y;from=orbit.target;touchedAt=SystemClock.elapsedRealtime()}
                 MotionEvent.ACTION_MOVE->if(!dragging && abs(e.x-downX)>slop)dragging=true
                 MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->dragging=false
             }
             return dragging
         }
 
+        /** A tap tickles him; a drag picks him up, and letting go mid-swing throws him. */
+        private fun hold(e:MotionEvent):Boolean {
+            touchedAt=SystemClock.elapsedRealtime();pull?.addMovement(e)
+            when(e.actionMasked) {
+                MotionEvent.ACTION_MOVE->if(moved)field.drag(e.x,e.y) else if(abs(e.x-downX)>slop || abs(e.y-downY)>slop){moved=true;field.grab(e.x,e.y)}
+                MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{
+                    if(moved){pull?.computeCurrentVelocity(1000);field.drop(pull?.xVelocity ?: 0f,pull?.yVelocity ?: 0f)} else if(e.actionMasked==MotionEvent.ACTION_UP)field.poke()
+                    holding=false;pull?.recycle();pull=null
+                }
+            }
+            return true
+        }
+
         @SuppressLint("ClickableViewAccessibility")      // the cards themselves are ordinary buttons
         override fun onTouchEvent(e:MotionEvent):Boolean {
+            if(e.actionMasked==MotionEvent.ACTION_DOWN && field.touches(e.x,e.y)) {
+                holding=true;moved=false;pull=VelocityTracker.obtain().apply {addMovement(e)};field.look(e.x,e.y);return true
+            }
+            if(holding)return hold(e)
             when(e.actionMasked) {
                 MotionEvent.ACTION_DOWN->return true
                 MotionEvent.ACTION_MOVE->{
@@ -360,8 +396,10 @@ class GalaxyActivity:AppCompatActivity() {
         /** Tells the normal home screen which page to open. */
         const val OPEN_PAGE="open_page"
         private const val LEAVE_AFTER=5*60_000L
-        private const val TURN_EVERY=8_000L
-        private const val GHOST_FOR=1_800L
+        private const val TURN_EVERY=20_000L
+        /** A card's picture appears once the ring has stopped, and stays this long. */
+        private const val PAUSE=250L
+        private const val PICTURE_FOR=6_500L
         private const val BUSY_FOR=20_000L
         private val SOFT=Color.rgb(213,214,236)
     }
