@@ -95,7 +95,8 @@ internal class GlassArt(sheet:ByteArray) {
         glDepthMask(true);glEnable(GL_CULL_FACE)
 
         // ── what he wears and holds ──
-        for(p in HATS[hat].orEmpty())piece(head,p,0f)
+        val low=head.copy().move(0.0,-9.0,0.0)                    // so a hat rests on his head
+        for(p in HATS[hat].orEmpty())piece(low,p,0f)
         if(g.pose.kiss>.1)piece(him,Piece(Shape.BALL,12+g.pose.kiss*34,-2+g.pose.kiss*18,72.0,.06,.06,.025,PINK),1f)
         if(g.reading>.01) {
             val book=him.copy().move(0.0,-14.0,112.0).turn(-24.0,0.0,0.0).size(g.reading,g.reading,g.reading)

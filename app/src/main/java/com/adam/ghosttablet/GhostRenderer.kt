@@ -55,6 +55,9 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     // Eased weights for the four moods (laugh, love, sleepy, wink) so faces change softly.
     private val moodW=FloatArray(4)
     private var moodAt=0f
+    /** Night-sky glass with slow clouds of colour inside, like the desktop Ghost. */
+    private var galaxy=false
+    private var energy=0f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
@@ -71,7 +74,7 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
             check(ok[0]!=0) { glGetProgramInfoLog(program) }
             glDeleteShader(v); glDeleteShader(f)
             uniforms.clear()
-            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uDrapeGesture","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest","uMood").forEach {
+            listOf("uMvp","uModel","uNormal","uColor","uAccent","uTime","uCloth","uWave","uGloss","uHead","uArms","uDrapeGesture","uLag","uFlutter","uPresence","uTransparency","uGlow","uMouth","uMouthShape","uEye","uEyeSkeptic","uEyeShape","uEyeGaze","uEyeSide","uLidTint","uMouthForm","uMouthDetail","uRest","uMood","uGalaxy","uCloud","uEnergy").forEach {
                 uniforms[it]=glGetUniformLocation(program,it)
             }
             pos=glGetAttribLocation(program,"aPosition"); normal=glGetAttribLocation(program,"aNormal")
@@ -131,6 +134,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform1f(u("uGlow"),if(a.palette=="glow") .38f else .06f)
         glUniform1f(u("uRest"),p.face.rest)
         val sheet=when(a.palette){"pink"->Color.rgb(255,210,230);"mint"->Color.rgb(201,246,229);"glow"->Color.rgb(187,255,225);else->white}
+        galaxy=a.palette=="galaxy"
+        energy+=((if(a.state=="speaking")(if(a.mouthOpen>=0f)a.mouthOpen else a.level).coerceIn(0f,1f) else if(a.state=="listening").25f else 0f)-energy)*.12f
+        glUniform1f(u("uGalaxy"),if(galaxy)1f else 0f);glUniform1f(u("uEnergy"),energy)
+        glUniform1f(u("uCloud"),((elapsed/1000.0)%SHADER_PERIOD*.0625).toFloat())
 
         // The shader only uses uTime*1.5, so wrap it on a whole number of those cycles: same motion, full precision.
         glUniform1f(u("uTime"),((elapsed/1000.0)%SHADER_PERIOD).toFloat()); glUniform1f(u("uWave"),wave)
@@ -153,10 +160,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         glUniform3f(u("uLidTint"),Color.red(sheet)/255f,Color.green(sheet)/255f,Color.blue(sheet)/255f)
         for(s in listOf(-1,1)) {
             glUniform1f(u("uEyeSide"),s.toFloat())
-            part("sphere",s*.305f,.83f+p.face.surprise*.015f,.57f,.245f,.22f,.035f,sheet)
+            part("sphere",s*.305f,.83f+p.face.surprise*.015f,.57f,.245f,.22f,.035f,if(galaxy)Color.rgb(196,194,208) else sheet)
             part("sphere",s*.305f,.83f+p.face.surprise*.015f,.59f,.233f,.20f*(1+p.face.surprise*.14f),.06f,
                 Color.WHITE,rotation=-s*(4+p.face.worried*5),gloss=1f,eye=true)
-            val brow=Color.rgb((Color.red(sheet)*.75f+89*.25f).toInt(),(Color.green(sheet)*.75f+91*.25f).toInt(),(Color.blue(sheet)*.75f+112*.25f).toInt())
+            val brow=if(galaxy)Color.rgb(226,230,255) else Color.rgb((Color.red(sheet)*.75f+89*.25f).toInt(),(Color.green(sheet)*.75f+91*.25f).toInt(),(Color.blue(sheet)*.75f+112*.25f).toInt())
             part("sphere",s*.305f-s*p.face.worried*.012f,1.11f+p.face.surprise*.04f+p.face.curious*(if(s<0).03f else -.01f),.49f,
                 .14f,.0135f,.016f,brow,rotation=s*(p.face.worried*18-p.face.curious*12))
             // Soft blush is shaded directly into the cloth.
@@ -172,15 +179,22 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         val speaking=a.state=="speaking"
         glUniform4f(u("uMouthShape"),(if(a.mouthOpen>=0f)a.mouthOpen else a.level).coerceIn(0f,1f),a.mouthWide.coerceIn(-1f,1f),p.expression.toFloat(),if(speaking)1f else 0f)
         part("mouth",0f,.29f,.69f,.38f,.23f,1f,black)
+        dark(galaxy)
         if(a.wisp) for(i in 0..9) {
             part("sphere",(i/9f).pow(2)*.08f-p.soft.lagX*i*.07f,1.45f+i*.023f,p.soft.lagZ*i*.06f,
                 .06f-i*.005f,.05f-i*.004f,.045f-i*.0035f,sheet)
         }
+        dark(galaxy)
         accessories(a.accessory,a.accent)
         if(a.glasses && a.accessory!="sunglasses") accessories("sunglasses",a.accent)
         if(a.bowTie && a.accessory!="bow_tie") accessories("bow_tie",a.accent)
+        dark(false)
         // Existing SeasonParticles remains responsible for holiday effects.
     }
+    /** What he wears is darkened to suit the glass. */
+    private var dimmed=false
+    private fun dark(on:Boolean){dimmed=on}
+    private fun dim(c:Int)=if(!dimmed)c else Color.rgb((Color.red(c)*.30f+5).toInt(),(Color.green(c)*.30f+5).toInt(),(Color.blue(c)*.32f+13).toInt())
     private fun u(name: String)=uniforms.getValue(name)
     private fun part(mesh: String,x: Float,y: Float,z: Float,sx: Float,sy: Float,sz: Float,color: Int,
                      rotation: Float=0f,gloss: Float=0f,cloth: Boolean=false,eye:Boolean=false) {
@@ -192,10 +206,10 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
         for(r in 0..2) for(c in 0..2) normals[c*3+r]=inverse[r*4+c]
         glUniformMatrix4fv(u("uMvp"),1,false,mvp,0); glUniformMatrix4fv(u("uModel"),1,false,model,0)
         glUniformMatrix3fv(u("uNormal"),1,false,normals,0)
-        glUniform4f(u("uColor"),Color.red(color)/255f,Color.green(color)/255f,Color.blue(color)/255f,1f)
+        glUniform4f(u("uColor"),Color.red(dim(color))/255f,Color.green(dim(color))/255f,Color.blue(dim(color))/255f,1f)
         glUniform1f(u("uEye"),if(eye)1f else 0f)
         glUniform1f(u("uMouth"),if(mesh=="mouth")1f else 0f)
-        glUniform1f(u("uCloth"),if(cloth) 1f else 0f); glUniform1f(u("uGloss"),gloss)
+        glUniform1f(u("uCloth"),if(cloth) 1f else 0f); glUniform1f(u("uGloss"),if(dimmed)0f else gloss)
         m.buffer.position(0); glVertexAttribPointer(pos,3,GL_FLOAT,false,24,m.buffer); glEnableVertexAttribArray(pos)
         m.buffer.position(3); glVertexAttribPointer(normal,3,GL_FLOAT,false,24,m.buffer); glEnableVertexAttribArray(normal)
         m.indices.position(0); glDrawElements(GL_TRIANGLES,m.count,GL_UNSIGNED_SHORT,m.indices)
@@ -296,6 +310,8 @@ vec3 drape(vec3 p) {
             uniform float uEyeSkeptic;uniform float uEye;uniform vec4 uEyeShape;uniform vec2 uEyeGaze;uniform float uEyeSide;uniform vec3 uLidTint;
             uniform vec4 uMood;
             uniform vec4 uColor;uniform vec3 uAccent;uniform float uCloth;uniform float uGloss;
+            uniform float uGalaxy;uniform float uCloud;uniform float uEnergy;
+            vec4 seen(vec3 c,float a){return vec4(pow(max(c,vec3(0.0)),vec3(1.0/2.2)),a);}
             uniform float uPresence;uniform float uTransparency;uniform float uGlow;uniform float uMouth;uniform vec4 uMouthShape;
             varying vec3 vNormal;varying vec3 vPosition;varying vec3 vLocal;
             void main() {
@@ -332,6 +348,7 @@ vec3 drape(vec3 p) {
         color=mix(color,vec3(.88,.32,.46),tongue);
     }
     }
+    if(uGalaxy>.5)color*=vec3(.62,.52,.72);
     color=mix(color,uLidTint*.92,contour*.70);
     alpha=max(alpha,contour*.80);
 gl_FragColor=vec4(color,alpha*uPresence);return;
@@ -386,9 +403,30 @@ gl_FragColor=vec4(color,alpha*uPresence);return;
     // A small lid crease keeps a fully closed eye readable.
     float crease = (1.0-smoothstep(.018,.045,abs(p.y-upper)))*(1.0-smoothstep(.65,.90,abs(p.x)));
     color = mix(color,vec3(.20,.18,.25),crease*(1.0-aperture)*.75);
+                    if(uGalaxy>.5) {
+                        // Quieter, so the eyes sit softly in the glass.
+                        color=mix(color*vec3(.40,.44,.58),vec3(.014,.014,.062),lid);
+                        color=mix(color,irisColor*1.15,iris*(1.0-pupil)*(1.0-lid)*(1.0-uMood.y)*.8);
+                        color=mix(color,vec3(.30,.32,.55),crease*(1.0-aperture)*.8);
+                        gl_FragColor=seen(color*1.12,uPresence);return;
+                    }
                     surfaceColor=color;gloss=mix(.82,.02,lid);
                 }
                 vec3 n=normalize(vNormal);if(!gl_FrontFacing)n=-n;
+                if(uCloth>.5 && uGalaxy>.5) {
+                    // The desktop Ghost's galaxy glass (cloth.frag there).
+                    float down=clamp((.55-vLocal.y)/2.45,0.0,1.0);float low=smoothstep(.50,1.0,down);float round=atan(-vLocal.z/.76,vLocal.x);
+                    float hemAt=-1.76+.13*cos(7.0*round+.65)+.035*cos(3.0*round);float soft=smoothstep(-.008,.055,vLocal.y-hemAt);
+                    float glancing=1.0-clamp(abs(n.z),0.0,1.0);glancing=glancing*glancing*glancing;
+                    float cx=(abs(vLocal.x)-.405)/.15;float cy=(vLocal.y-.49)/.085;float rosy=exp(-cx*cx-cy*cy)*smoothstep(.35,.55,vLocal.z);
+                    vec2 q=vLocal.xy*vec2(1.5,1.1)+vec2(vLocal.z*.6,0.0);
+                    float cloud=.5+.5*sin(q.x*2.3+2.1*sin(q.y*1.7+uCloud*3.0)+uCloud*2.0);
+                    cloud*=.5+.5*sin(q.y*2.9+1.7*sin(q.x*2.1-uCloud*2.0)-uCloud*4.0);
+                    vec3 night=mix(vec3(.004,.005,.024),vec3(.016,.011,.066),smoothstep(-1.6,1.2,vLocal.y));
+                    vec3 glow=mix(vec3(.018,.085,.36),vec3(.26,.035,.27),.5+.5*sin(round+down*3.0+uCloud*2.0));
+                    vec3 veil=night+glow*(cloud*.62+uEnergy*.30)+vec3(.31,.35,.66)*glancing+vec3(.7,.08,.24)*rosy*.17;
+                    gl_FragColor=seen(veil,mix(.94,mix(1.0,.80,uTransparency)*soft,low)*uPresence);return;
+                }
                 vec3 light=normalize(vec3(-.5,.8,1));float diffuse=max((dot(n,light)+.28)/1.28,0.0);
                 float fill=max(dot(n,normalize(vec3(.7,.2,-.8))),0.0);
                 vec3 base=mix(surfaceColor,mix(surfaceColor,uAccent,.07),uCloth);
