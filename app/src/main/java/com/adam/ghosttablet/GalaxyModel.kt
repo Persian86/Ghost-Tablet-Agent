@@ -15,7 +15,7 @@ import kotlin.math.sin
 /** The Galaxy home screen's arithmetic, with no Android in it so it can be tested on its own. */
 
 /** What the points of light can turn into. */
-internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, STAR, SUN, CAMERA, MUSIC, LOCK, PLAY, FILM, HOUSE, NOTE, PIN, FLAME, HEART }
+internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, STAR, SUN, CAMERA, MUSIC, LOCK, PLAY, FILM, HOUSE, NOTE, PIN, FLAME, HEART, TICK }
 
 /** [id] says what a tap opens. A [door] only leads to a page: it has no news of its own. */
 internal data class GalaxyCard(
@@ -121,13 +121,16 @@ internal object GalaxyMoments {
 }
 
 /** Where things sit, for any screen size. Drawn at 1280x800 on its side and 390x844 upright, then scaled to fit. */
-internal class GalaxyLayout(val width:Float,val height:Float) {
+/** Where Ghost stands on a page of his own: measured on a 1280 by 800 screen, or 390 by 844 when it's tall. */
+internal data class GalaxySpot(val x:Float,val y:Float,val scale:Float,val tallX:Float,val tallY:Float,val tallScale:Float)
+
+internal class GalaxyLayout(val width:Float,val height:Float,val spot:GalaxySpot?=null) {
     val wide=width>=height
     val s=if(wide)min(width/1280f,height/800f) else min(width/390f,height/844f)
-    val cx=width/2
+    val cx=if(spot==null)width/2 else if(wide)spot.x*s else width/2+(spot.tallX-195)*s
     val top=(height-(if(wide)800f else 844f)*s)/2
-    val cy=top+292*s
-    val shape=(if(wide)1.3f else .98f)*s
+    val cy=if(spot==null)top+292*s else top+(if(wide)spot.y else spot.tallY)*s
+    val shape=(if(spot!=null)(if(wide)spot.scale else spot.tallScale) else if(wide)1.3f else .98f)*s
     val orbitY=top+(if(wide)420 else 404)*s
     val rx=(if(wide)455 else 205)*s
     val ry=(if(wide)165 else 150)*s

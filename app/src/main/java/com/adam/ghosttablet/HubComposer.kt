@@ -26,6 +26,7 @@ internal class HubComposer(
     private val forNote: Boolean,
     private val names: List<String>,
     start: Mode,
+    example: String = "Milk, eggs, bread…",
     private val onSave: (Result) -> Unit,
 ) {
     enum class Mode(val label: String) { TYPE("⌨  Type"), SAY("🎤  Say"), WRITE("✍  Write") }
@@ -44,7 +45,7 @@ internal class HubComposer(
 
     private val box = EditText(ctx).apply {
         textSize = 26f; setTextColor(Color.parseColor("#1B1B2F")); setHintTextColor(Color.parseColor("#8A8799"))
-        hint = if (forNote) "Write your note…" else "Milk, eggs, bread…"
+        hint = if (forNote) "Write your note…" else example
         gravity = Gravity.TOP or Gravity.START
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         typeface = HubNotes.HAND
@@ -71,7 +72,7 @@ internal class HubComposer(
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG); setPadding(dp(28), dp(20), dp(28), dp(20))
         }
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(ctx, title, 30f, Ui.TEXT, Ui.LIGHT), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(Ui.heading(ctx, title), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(chip("Cancel", 20f).apply { setOnClickListener { close() } }, LinearLayout.LayoutParams(-2, dp(56)).apply { rightMargin = dp(10) })
         save.setOnClickListener { finish() }
         head.addView(save, LinearLayout.LayoutParams(-2, dp(56)))

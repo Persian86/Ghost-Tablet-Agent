@@ -30,17 +30,35 @@ import kotlin.math.sin
  * light/regular sans here, so no font files ship with the app.
  */
 object Ui {
-    val BG = Color.parseColor("#000000")
-    val SURFACE = Color.parseColor("#0E0E11")
-    val SURFACE2 = Color.parseColor("#17171C")
-    val LINE = Color.parseColor("#1F1F25")
-    val TEXT = Color.parseColor("#F2F2F5")
-    val TEXT2 = Color.parseColor("#C8C8D0")
-    val DIM = Color.parseColor("#A8A8B3")
-    val FAINT = Color.parseColor("#8E8E99")
-    val ACCENT = Color.parseColor("#FFB347")
-    val ACCENT_SOFT = Color.parseColor("#FFC77A")
-    val ON_BG = Color.parseColor("#2B1E0C")
+    /** The Galaxy colours, or the black and amber ones that go with the classic home screen. */
+    @Volatile var galaxy = true
+    private class Shade(stars: String, classic: String) {
+        private val stars = Color.parseColor(stars)
+        private val classic = Color.parseColor(classic)
+        val now get() = if (galaxy) stars else classic
+    }
+    private val bg = Shade("#04050F", "#000000")
+    val BG get() = bg.now
+    private val surface = Shade("#0F1020", "#0E0E11")
+    val SURFACE get() = surface.now
+    private val surface2 = Shade("#191A30", "#17171C")
+    val SURFACE2 get() = surface2.now
+    private val line = Shade("#272940", "#1F1F25")
+    val LINE get() = line.now
+    private val text = Shade("#FFFFFF", "#F2F2F5")
+    val TEXT get() = text.now
+    private val text2 = Shade("#C6C8E0", "#C8C8D0")
+    val TEXT2 get() = text2.now
+    private val dim = Shade("#A9ACC8", "#A8A8B3")
+    val DIM get() = dim.now
+    private val faint = Shade("#8F92B0", "#8E8E99")
+    val FAINT get() = faint.now
+    private val accent = Shade("#8E7BFF", "#FFB347")
+    val ACCENT get() = accent.now
+    private val accent_soft = Shade("#B9A6FF", "#FFC77A")
+    val ACCENT_SOFT get() = accent_soft.now
+    private val on_bg = Shade("#201C46", "#2B1E0C")
+    val ON_BG get() = on_bg.now
     val OK = Color.parseColor("#6FDDB0")
     val AMBER = Color.parseColor("#FF9457")
     val SUN = Color.parseColor("#FFD46B")
@@ -66,6 +84,9 @@ object Ui {
         text = s; textSize = size; setTextColor(color); typeface = face; includeFontPadding = false
         setLineSpacing(0f, 1.15f)
     }
+
+    /** The name of a page, at the top of it. */
+    fun heading(ctx: Context, s: String) = if (galaxy) text(ctx, s, 38f, TEXT, MEDIUM).apply { letterSpacing = -.04f } else text(ctx, s, 30f, TEXT, LIGHT)
 
     fun icon(ctx: Context, res: Int, sizeDp: Int, tint: Int? = null) = ImageView(ctx).apply {
         setImageResource(res)

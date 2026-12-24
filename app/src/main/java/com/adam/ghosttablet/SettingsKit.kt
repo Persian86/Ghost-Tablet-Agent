@@ -8,40 +8,58 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
 
 /**
- * A proper settings screen: grouped cards with icons, real on/off switches,
- * permission rows whose switch shows whether Android has allowed it, choice
- * rows (segmented buttons) and links. Call refresh() when the screen comes
- * back (e.g. from Android's own settings) so every switch shows the truth.
+ * The settings screen: Ghost and how much he moves on the left, everything you can change on the right, in clear glass
+ * cards with real on/off switches, permission rows whose switch shows whether Android has allowed it, choices and links.
+ * On a narrow screen it's one column. Call refresh() when the screen comes back (e.g. from Android's own settings) so
+ * every switch shows the truth.
  */
 class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) {
     private fun dp(v: Int) = Ui.dp(ctx, v)
     private val refreshers = mutableListOf<() -> Unit>()
     private val categories=title=="Settings"
+    private val wide=ctx.resources.displayMetrics.let {it.widthPixels>it.heightPixels && it.widthPixels>=Ui.dp(ctx,840)}
     private val categoryList=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL}
+    private val menu=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;background=glass();setPadding(dp(20),dp(6),dp(20),dp(6))}
     private var activeCategory:View?=null
-    private val headerTitle=Ui.text(ctx,title,24f,Ui.TEXT,Ui.LIGHT).apply {setPadding(dp(12),0,0,0)}
+    private val headerTitle=Ui.text(ctx,title,if(wide)40f else 30f,Color.WHITE,Ui.MEDIUM).apply {letterSpacing=-.04f}
+    private fun glass()=GalaxyGlass.of(dp(28).toFloat())
 
-    val root: LinearLayout = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundColor(Ui.BG)
-        setPadding(dp(18), dp(40), dp(18), 0)
-    }
-    private val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(36)) }
-    val scroll = ScrollView(ctx).apply { addView(body); isVerticalScrollBarEnabled = false }
+    private val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(if(wide)40 else 8), 0, dp(36)) }
+    private val scroll = ScrollView(ctx).apply { addView(body); isVerticalScrollBarEnabled = false }
+    /** Ghost stands beside the settings, or up in the corner when there's no room for that. */
+    private val stars = GalaxyStars(ctx, GalaxySpot(246f, 370f, 1.05f, 335f, 84f, .3f))
+    val root = FrameLayout(ctx).apply { setBackgroundColor(GalaxyHome.SKY); addView(stars, FrameLayout.LayoutParams(-1, -1)) }
 
     init {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.iconButton(ctx, R.drawable.ic_back, "Back") { if(!backToCategories())onBack() })
-        head.addView(headerTitle,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f))
+        head.addView(Ui.iconButton(ctx, R.drawable.ic_back, "Back", 48, GalaxyGlass.FILL, Color.WHITE) { if(!backToCategories())onBack() })
+        head.addView(headerTitle,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f).apply {leftMargin=dp(14)})
+        val movement=if(!categories)null else LinearLayout(ctx).apply {
+            orientation=LinearLayout.VERTICAL
+            addView(Ui.text(ctx,"Movement",17f,Color.WHITE,Ui.MEDIUM).apply {setPadding(dp(4),0,0,dp(10))})
+            addView(segments("Movement",GalaxyMotion.CHOICES,{GalaxyMotion.get(ctx)}) {GalaxyMotion.set(ctx,it);stars.field.motion(GalaxyMotion.speed(ctx))})
+        }
         if(categories)body.addView(categoryList)
-        root.addView(head)
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        if(wide) {
+            val across=ctx.resources.displayMetrics.widthPixels;val left=(across*.4f).toInt()
+            root.addView(head,FrameLayout.LayoutParams(left-dp(56),-2).apply {setMargins(dp(36),dp(36),0,0)})
+            movement?.let {root.addView(it,FrameLayout.LayoutParams(left-dp(100),-2,Gravity.BOTTOM or Gravity.START).apply {setMargins(dp(44),0,0,dp(44))})}
+            root.addView(scroll,FrameLayout.LayoutParams(-1,-1).apply {setMargins(left,0,dp(44),0)})
+        }else {
+            val column=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(40),dp(18),0)}
+            column.addView(head,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(18);rightMargin=dp(96)})
+            movement?.let {categoryList.addView(it,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(18)})}
+            column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(column,FrameLayout.LayoutParams(-1,-1))
+        }
+        if(categories)categoryList.addView(menu)
     }
 
     fun refresh() = refreshers.forEach { it() }
@@ -51,37 +69,77 @@ class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) 
         headerTitle.text="Settings";scroll.scrollTo(0,0);return true
     }
 
-    /** A titled card of rows; [hint] is a short line under the card ("Try: …"). */
-    fun section(title: String, hint: String? = null, build: Group.() -> Unit) {
+    /** A few things people change often, above everything else. */
+    fun quick(build:Group.()->Unit) {
+        val card=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;background=glass();setPadding(dp(4),dp(6),dp(4),dp(6))}
+        Group(card).build()
+        categoryList.addView(card,categoryList.indexOfChild(menu),LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(20)})
+    }
+
+    /** A titled card of rows; [hint] is a short line under the card ("Try: …"). [value] shows beside its name in the list. */
+    fun section(title: String, hint: String? = null, value: (() -> String?)? = null, build: Group.() -> Unit) {
         val content=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL}
-        content.addView(Ui.text(ctx,title.uppercase(),12f,Ui.ACCENT_SOFT,Ui.MEDIUM).apply {letterSpacing=.06f;setPadding(dp(6),dp(18),0,dp(8))})
-        val card=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;background=Ui.card(ctx,18)}
-        content.addView(card);Group(card).build()
-        if(hint!=null)content.addView(Ui.text(ctx,hint,13f,Ui.FAINT).apply {setPadding(dp(8),dp(8),dp(8),0)})
+        // Opened from the list, the name is already at the top of the page.
+        if(!categories)content.addView(Ui.text(ctx,title,17f,Color.WHITE,Ui.MEDIUM).apply {setPadding(dp(6),dp(20),0,dp(10))})
+        val card=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;background=glass();setPadding(dp(4),dp(6),dp(4),dp(6))}
+        content.addView(card);val group=Group(card).apply(build)
+        if(hint!=null)content.addView(Ui.text(ctx,hint,14f,Ui.TEXT2).apply {setPadding(dp(20),dp(12),dp(20),0)})
         body.addView(content)
         if(categories) {
             content.visibility=View.GONE
-            val category=LinearLayout(ctx).apply {
-                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(76)
-                setPadding(dp(18),dp(12),dp(18),dp(12));background=Ui.card(ctx,18);isClickable=true;isFocusable=true
-                contentDescription="$title settings, open category"
-                addView(Ui.text(ctx,title,18f,Ui.TEXT,Ui.MEDIUM),LinearLayout.LayoutParams(0,-2,1f))
-                addView(Ui.icon(ctx,R.drawable.ic_chevron,20,Ui.ACCENT_SOFT))
+            val now=Ui.text(ctx,"",15f,Ui.TEXT2).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END;gravity=Gravity.END}
+            menu.addView(LinearLayout(ctx).apply {
+                orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;minimumHeight=dp(58);isClickable=true;isFocusable=true
+                addView(Ui.icon(ctx,group.picture ?: R.drawable.ic_settings,22,GalaxyCards.VIOLET),LinearLayout.LayoutParams(dp(22),dp(22)).apply {rightMargin=dp(16)})
+                addView(Ui.text(ctx,title,18f,Color.WHITE,Ui.MEDIUM))
+                addView(now,LinearLayout.LayoutParams(0,-2,1f).apply {leftMargin=dp(16);rightMargin=dp(10)})
+                addView(Ui.icon(ctx,R.drawable.ic_chevron,18,Ui.TEXT2))
+                val say={contentDescription="$title settings"+(value?.invoke()?.let {", $it"} ?: "")}
+                refreshers+={now.text=value?.invoke().orEmpty();say()};refreshers.last()()
                 setOnClickListener {
                     activeCategory?.visibility=View.GONE;activeCategory=content
                     categoryList.visibility=View.GONE;content.visibility=View.VISIBLE;headerTitle.text=title
                     scroll.scrollTo(0,0);refresh();headerTitle.announceForAccessibility(title+" settings")
                 }
-            }
-            categoryList.addView(category,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(10)})
+            })
         }
     }
 
+    /** One of a few values, side by side. */
+    private fun segments(title:String,options:List<Pair<String,String>>,get:()->String,set:(String)->Unit):View {
+        val seg = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GalaxyGlass.of(dp(26).toFloat())
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+        }
+        val buttons = options.map { (value, label) ->
+            TextView(ctx).apply {
+                text = label; textSize = 15f; gravity = Gravity.CENTER; typeface = Ui.MEDIUM; maxLines = 2
+                isClickable = true; isFocusable = true
+                setOnClickListener { set(value); refresh() }
+                seg.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f))
+            }
+        }
+        refreshers += {
+            val cur = get()
+            options.forEachIndexed { i, (value, label) ->
+                val on = value == cur
+                buttons[i].background = if (on) Ui.round(Color.WHITE, dp(22).toFloat()) else null
+                buttons[i].setTextColor(if (on) Color.rgb(11, 10, 28) else Color.WHITE)
+                buttons[i].contentDescription = "$title: $label" + if (on) ", selected" else ""
+            }
+        }
+        refreshers.last()()
+        return seg
+    }
+
     inner class Group(private val card: LinearLayout) {
+        /** Its first row's picture stands for the whole group in the list. */
+        internal var picture: Int? = null
+            private set
 
         private fun row(icon: Int?, title: String, danger: Boolean = false): Triple<LinearLayout, TextView, TextView> {
-            if (card.childCount > 0) card.addView(View(ctx).apply { setBackgroundColor(Ui.LINE) },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { leftMargin = dp(if (icon != null) 56 else 16) })
+            if (picture == null) picture = icon
             val r = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(64)
@@ -90,11 +148,11 @@ class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) 
                 background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Color.parseColor("#22B8A6FF")), null,
                     android.graphics.drawable.ColorDrawable(Color.WHITE))
             }
-            if (icon != null) r.addView(Ui.icon(ctx, icon, 22, if (danger) Ui.END else Ui.ACCENT_SOFT),
+            if (icon != null) r.addView(Ui.icon(ctx, icon, 22, if (danger) Ui.END else GalaxyCards.VIOLET),
                 LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(18) })
             val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            val t = Ui.text(ctx, title, 16f, if (danger) Ui.END else Ui.TEXT, Ui.REGULAR)
-            val sub = Ui.text(ctx, "", 13f, Ui.DIM).apply { setPadding(0, dp(3), 0, 0); visibility = View.GONE }
+            val t = Ui.text(ctx, title, 17f, if (danger) Ui.END else Ui.TEXT, Ui.REGULAR)
+            val sub = Ui.text(ctx, "", 13f, Ui.DIM).apply { setPadding(0, dp(4), 0, 0); visibility = View.GONE }
             words.addView(t); words.addView(sub)
             r.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             card.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -110,7 +168,7 @@ class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) 
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf())
             thumbTintList = ColorStateList(states, intArrayOf(Color.parseColor("#4A4560"), Color.WHITE, Color.parseColor("#CFC9E6")))
-            trackTintList = ColorStateList(states, intArrayOf(Color.parseColor("#2A2639"), Ui.ACCENT, Color.parseColor("#3A3550")))
+            trackTintList = ColorStateList(states, intArrayOf(Color.parseColor("#2A2639"), Color.parseColor("#8E7BFF"), Color.parseColor("#3A3B52")))
         }
 
         /** Screen readers hear "<title>, switch, on/off". */
@@ -173,32 +231,8 @@ class SettingsPage(private val ctx: Context, title: String, onBack: () -> Unit) 
             val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             while (r.childCount > 0) { val c = r.getChildAt(0); r.removeViewAt(0); header.addView(c) }
             r.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            val seg = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = Ui.round(Ui.BG, dp(22).toFloat(), Ui.LINE, dp(1))
-                setPadding(dp(3), dp(3), dp(3), dp(3))
-            }
-            val buttons = options.map { (value, label) ->
-                TextView(ctx).apply {
-                    text = label; textSize = 14f; gravity = Gravity.CENTER; typeface = Ui.REGULAR
-                    isClickable = true; isFocusable = true
-                    setOnClickListener { set(value); refresh() }
-                    seg.addView(this, LinearLayout.LayoutParams(0, dp(40), 1f))
-                }
-            }
-            r.addView(seg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            r.addView(segments(title, options, get, set), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(12); leftMargin = dp(40) })
-            refreshers += {
-                val cur = get()
-                options.forEachIndexed { i, (value, label) ->
-                    val on = value == cur
-                    buttons[i].background = if (on) Ui.round(Ui.ON_BG, dp(19).toFloat()) else null
-                    buttons[i].setTextColor(if (on) Ui.TEXT else Ui.DIM)
-                    buttons[i].typeface = if (on) Ui.MEDIUM else Ui.REGULAR
-                    buttons[i].contentDescription = "$title: $label" + if (on) ", selected" else ""
-                }
-            }
-            refreshers.last()()
         }
 
         /** Opens something: a sub-page, a dialog or Android's own settings. Shows its current value. */

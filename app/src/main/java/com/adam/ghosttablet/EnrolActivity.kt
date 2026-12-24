@@ -58,7 +58,7 @@ class EnrolActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             setBackgroundColor(Ui.BG); setPadding(dp(24), dp(24), dp(24), dp(24))
         }
-        title = Ui.text(this, "Add a person", 30f, Ui.TEXT, Ui.LIGHT)
+        title = Ui.heading(this, "Add a person")
         hint = Ui.text(this, "", 18f, Ui.DIM).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(16)) }
         root.addView(title); root.addView(hint)
         val frame = FrameLayout(this).apply {

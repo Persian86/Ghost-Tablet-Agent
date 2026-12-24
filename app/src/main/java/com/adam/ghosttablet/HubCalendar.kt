@@ -38,7 +38,7 @@ internal class HubCalendar(
     private var data: JSONObject? = null
     private var loadedKey = ""
     private var members = listOf<Pair<String, Int>>()
-    private val title = Ui.text(context, "", 30f, Ui.TEXT, Ui.LIGHT)
+    private val title = Ui.heading(context, "")
     private val modeChips = linkedMapOf<View3, TextView>()
     private val memberRow = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val body = FrameLayout(context)

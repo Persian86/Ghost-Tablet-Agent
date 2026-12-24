@@ -50,9 +50,9 @@ import kotlin.math.min
  */
 class MainActivity : AppCompatActivity() {
 
-    private val BG = Color.parseColor("#07060D")
+    private val BG = Color.parseColor("#04050F")
     private val PANEL = Color.parseColor("#14111F")
-    private val ACCENT = Ui.ACCENT
+    private val ACCENT get() = Ui.ACCENT
     private val TEXT = Color.parseColor("#E6E0FF")
     private val DIM = Color.parseColor("#8A82A8")
 
@@ -79,6 +79,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.galaxy = HubPrefs.galaxy(this)
         window.statusBarColor = BG
         window.navigationBarColor = BG
         // Ghost Hub: once paired, the always-on hub screen is home. This screen is the console
@@ -433,6 +434,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(page.root)
     }
 
+    private fun wakeWord(on: Boolean) {
+        Prefs.setWakeWord(this, on)
+        if (on && !hasMic()) micPermission.launch(Manifest.permission.RECORD_AUDIO) else GhostService.syncWake(this)
+    }
+
     private fun showSettings() = HubLock.guard(this, { showSettingsUnlocked() }, { leaveSettings() })
 
     private fun showSettingsUnlocked() {
@@ -447,6 +453,11 @@ class MainActivity : AppCompatActivity() {
         val page = SettingsPage(this, "Settings") { leaveSettings() }
         settingsPage = page
 
+        page.quick {
+            toggle(R.drawable.ic_mic, "Say “Hey Ghost” to talk", isOn = { Prefs.wakeWord(ctx) }) { wakeWord(it) }
+            toggle(R.drawable.ic_moon, "Dim at night", isOn = { HubPrefs.nightMode(ctx) }) { HubPrefs.setNightMode(ctx, it) }
+            link(R.drawable.ic_calendar, "Quiet hours", { Quiet.snap(ctx).optJSONObject("house")?.optString("schedule_text").orEmpty().ifBlank { "Off" } }) { pickSchedule("house") }
+        }
         page.section("Ghost Home", "Make Ghost the tablet’s main screen. Android will ask you to choose. You can switch back to One UI Home at any time.") {
             info(R.drawable.ic_house, "Home app", {GhostHome.status(ctx)})
             link(R.drawable.ic_house, "Use Ghost as Home", {"Choose Ghost Hub in the Android prompt"}) {GhostHome.request(ctx)}
@@ -461,7 +472,7 @@ class MainActivity : AppCompatActivity() {
             toggle(R.drawable.ic_ghost_line, "Conversation captions", "Show what you and Ghost said; turn off for a larger, quieter character view", isOn={CompanionPrefs.captions(ctx)}) {CompanionPrefs.set(ctx,"captions",it)}
         }
 
-        page.section("App updates", "New versions arrive from Ghost Server once they're approved on the admin page (or automatic updates are on).") {
+        page.section("App updates", "New versions arrive from Ghost Server once they're approved on the admin page (or automatic updates are on).", { "Build ${BuildConfig.VERSION_CODE}" }) {
             var updateText = "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
             var checking = false
             link(R.drawable.ic_settings, "Check for updates", { updateText }) {
@@ -478,7 +489,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        page.section("Privacy") {
+        page.section("Privacy", value = { if (Prefs.wakeWord(ctx)) "Listening for its name" else "Microphone rests" }) {
             link(R.drawable.ic_settings,"Privacy Centre",{"Microphone, camera, recognition and server data"}) {showPrivacyCentre()}
         }
         lifecycleScope.launch {
@@ -558,10 +569,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(ctx,VoiceEnrolActivity::class.java))
             }
             toggle(R.drawable.ic_mic, "“Hey Ghost” wake word", "Anyone in the room can talk to Ghost hands-free",
-                isOn = { Prefs.wakeWord(ctx) }) { on ->
-                Prefs.setWakeWord(ctx, on)
-                if (on && !hasMic()) micPermission.launch(Manifest.permission.RECORD_AUDIO) else GhostService.syncWake(ctx)
-            }
+                isOn = { Prefs.wakeWord(ctx) }) { wakeWord(it) }
             toggle(R.drawable.ic_ghost_line, "Also wake on just “Ghost”", "Handier, but the TV can set it off",
                 isOn = { Prefs.bareGhost(ctx) }, enabled = { Prefs.wakeWord(ctx) }) { on ->
                 Prefs.setBareGhost(ctx, on)
