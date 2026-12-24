@@ -244,7 +244,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         val front=i==orbit.front(cards.size);val mine=c.id=="favourites"
         val at=orbit.place(i,cards.size,layout);field.look(at.x,at.y,visit=mine && front)
         if(!front){orbit.bring(i,cards.size);turnedAt=touchedAt;return}
-        if(mine)GalaxyFavourites.show(activity){update()} else host.open(c.id)
+        if(mine)GalaxyFavourites.show(activity){update()} else if(c.id=="health")GalaxyHealth.show(activity) else host.open(c.id)
     }
 
     /** Whether the favourites are on or off, looked up twice a minute while this can be seen. */

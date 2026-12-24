@@ -111,6 +111,7 @@ class ServerApi(private val ctx: Context) {
     fun marqueeLaunch():JSONObject = exec(auth(Request.Builder().url("$base/api/v1/marquee/launch")).get().build())
 
     /** Everything that can be a favourite, and what the chosen ones are doing now. */
+    fun houseHealth(fresh: Boolean): JSONObject = get("/api/v1/house-health" + if (fresh) "?fresh=1" else "")
     fun homeEntities(): JSONObject = get("/api/v1/home/entities")
     fun homeTiles(ids: List<String>): JSONObject =
         get("/api/v1/home/tiles?ids=" + java.net.URLEncoder.encode(ids.joinToString(","), "UTF-8"))

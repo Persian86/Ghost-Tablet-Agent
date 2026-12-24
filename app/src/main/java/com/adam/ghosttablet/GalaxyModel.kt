@@ -15,7 +15,7 @@ import kotlin.math.sin
 /** The Galaxy home screen's arithmetic, with no Android in it so it can be tested on its own. */
 
 /** What the points of light can turn into. */
-internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, STAR, SUN, CAMERA, MUSIC, LOCK, PLAY, FILM, HOUSE, NOTE, PIN, FLAME }
+internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, STAR, SUN, CAMERA, MUSIC, LOCK, PLAY, FILM, HOUSE, NOTE, PIN, FLAME, HEART }
 
 /** [id] says what a tap opens. A [door] only leads to a page: it has no news of its own. */
 internal data class GalaxyCard(
@@ -55,7 +55,8 @@ internal object GalaxyCards {
     val LIVE=listOf(GalaxyCard("favourites","","Favourites",R.drawable.ic_star,YELLOW,GalaxyShape.STAR),GalaxyCard("timer","","Running timer",R.drawable.ic_timer,AMBER,GalaxyShape.TEXT),
         GalaxyCard("cameras","","Cameras",R.drawable.ic_camera,VIOLET,GalaxyShape.CAMERA),GalaxyCard("music","","Playing now",R.drawable.ic_music,PINK,GalaxyShape.MUSIC),
         GalaxyCard("weather","","Weather",R.drawable.ic_wx_sun,SKY,GalaxyShape.SUN),GalaxyCard("calendar","","Calendar",R.drawable.ic_calendar,PINK,GalaxyShape.TEXT),
-        GalaxyCard("shopping","","Shopping",R.drawable.ic_cart,GREEN,GalaxyShape.TEXT))
+        GalaxyCard("shopping","","Shopping",R.drawable.ic_cart,GREEN,GalaxyShape.TEXT),
+        GalaxyCard("health","","Health",R.drawable.ic_heart,GREEN,GalaxyShape.HEART))
 
     /** The person's own order, without what they've hidden. Someone at the door can't be hidden, and there's always something. */
     fun arrange(cards:List<GalaxyCard>,order:List<String>,hidden:Set<String>):List<GalaxyCard> {
@@ -68,6 +69,10 @@ internal object GalaxyCards {
     fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,favourites:GalaxyCard,visitor:GalaxyCard?,doors:List<GalaxyCard>,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
         val out=ArrayList<GalaxyCard>()
         visitor?.let {out+=it}
+        val health=dash?.optJSONObject("health")
+        val down=health?.optInt("problems") ?: 0
+        if(down>0)out+=GalaxyCard("health",if(down==1)"${health?.optString("first")} isn't responding" else "Things that need a look",
+            if(down==1)"Check" else "$down out",R.drawable.ic_heart,CORAL,GalaxyShape.HEART)
         soonest(timers,remaining)?.let {t->
             val left=clock(remaining(t))
             out+=GalaxyCard("timer",nice(t.optString("label")).ifBlank {"Timer"},left,R.drawable.ic_timer,AMBER,GalaxyShape.TEXT,left)
@@ -92,7 +97,9 @@ internal object GalaxyCards {
         val left=objects(shopping).count {!done(it)}
         out+=GalaxyCard("shopping","Shopping",if(left==0)"All done" else if(left==1)"1 thing" else "$left things",R.drawable.ic_cart,GREEN,
             GalaxyShape.TEXT,left.toString(),door=left==0)
-        return out+doors
+        out+=doors
+        if(down==0)out+=GalaxyCard("health",if(health==null)"Is everything working?" else "Everything's working","Health",R.drawable.ic_heart,GREEN,GalaxyShape.HEART,door=true)
+        return out
     }
 }
 

@@ -463,7 +463,8 @@ class GhostService : Service() {
             "quiet" -> Quiet.apply(this, msg)
             // security alerts and other server notices: always shown, Do Not Disturb or not
             "notify" -> {
-                Quiet.urgentNotify(this, msg.optString("title", "Ghost"), msg.optString("text"))
+                if (msg.optString("level") == "health") caps.notify(msg.optString("title", "Ghost"), msg.optString("text"))
+                else Quiet.urgentNotify(this, msg.optString("title", "Ghost"), msg.optString("text"))
                 Bus.post(Bus.Event.Log("🔒 " + msg.optString("text")))
             }
             "say" -> if (msg.optBoolean("safety")) safetyAlert(msg)

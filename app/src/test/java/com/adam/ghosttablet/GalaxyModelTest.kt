@@ -14,7 +14,7 @@ class GalaxyModelTest {
 
     @Test fun worksWithNothingFromTheServer() {
         val c=GalaxyCards.build(null,JSONArray(),null,null,null,GalaxyCards.favourites(0,JSONArray()),null,emptyList(),{0}) {0}
-        assertEquals(listOf("favourites","cameras","shopping"),c.map {it.id});assertEquals("All done",c[2].value)
+        assertEquals(listOf("favourites","cameras","shopping","health"),c.map {it.id});assertEquals("All done",c[2].value)
     }
     @Test fun showsTheSoonestTimerButNotAlarmsOrOnesAlreadyRinging() {
         val c=build(timers="""[{"kind":"alarm","remaining":5},{"kind":"timer","status":"ringing","remaining":0},
@@ -33,15 +33,15 @@ class GalaxyModelTest {
         assertTrue(c.none {it.title=="Heater"});assertEquals("favourites",c.first().id)
     }
     @Test fun searchingFavouritesTakesWordsInAnyOrder() {
-        val all=listOf("fan.a" to "Zoey Heater  ·  Fan","light.lounge" to "Lounge lamp  ·  Light")
-        assertEquals(listOf("fan.a"),GalaxyFavourites.find(all,"heater zoey").map {it.first});assertEquals(2,GalaxyFavourites.find(all," ").size);assertTrue(GalaxyFavourites.find(all,"garage").isEmpty())
+        val all=listOf("fan.a" to "Nursery Heater  ·  Fan","light.lounge" to "Lounge lamp  ·  Light")
+        assertEquals(listOf("fan.a"),GalaxyFavourites.find(all,"heater nursery").map {it.first});assertEquals(2,GalaxyFavourites.find(all," ").size);assertTrue(GalaxyFavourites.find(all,"garage").isEmpty())
     }
     @Test fun onlyARealAlarmInterrupts() {
         fun state(s:String)=HubSecurity.urgent(JSONObject().put("status",JSONObject().put("state",s)))
         assertTrue(state("triggered"));assertTrue(state("pending"));assertFalse(state("armed_home"));assertFalse(state("disarmed"));assertFalse(HubSecurity.urgent(JSONObject()))
     }
     @Test fun countsOnlyWhatIsLeftToBuy() {
-        val c=build(shopping="""[{"done":0},{"done":1},{"done":0}]""").last()
+        val c=build(shopping="""[{"done":0},{"done":1},{"done":0}]""").first {it.id=="shopping"}
         assertEquals("2 things",c.value);assertEquals("2",c.text);assertEquals("shopping",c.id)
     }
     @Test fun rainShowsTheTemperatureInsteadOfASun() {
@@ -53,8 +53,8 @@ class GalaxyModelTest {
     @Test fun theDoorsToOtherPagesComeAfterTheNewsAndNothingAppearsTwice() {
         val c=build("""{"weather":{"temp":1},"calendar":{"today":[{"title":"Swimming","time":"4:00 pm"}]}}""",
             """[{"remaining":5}]""","""[{"done":0}]""",playing="Song",doors=listOf(door("youtube"),door("marquee")))
-        assertEquals(listOf("youtube","marquee"),c.takeLast(2).map {it.id});assertEquals("favourites",c[1].id)
-        assertEquals(c.size,c.map {it.id}.distinct().size);assertEquals(2,c.count {it.door})
+        assertEquals(listOf("youtube","marquee","health"),c.takeLast(3).map {it.id});assertEquals("favourites",c[1].id)
+        assertEquals(c.size,c.map {it.id}.distinct().size);assertEquals(3,c.count {it.door})
     }
     @Test fun anEmptyDayStillHasACalendarButNotWithoutOne() {
         val c=build("""{"calendar":{"connected":true,"today":[]}}""").first {it.id=="calendar"}
@@ -135,5 +135,12 @@ class GalaxyModelTest {
     @Test fun aHeaterThatHasNoTargetYetStartsFromTheRoom() {
         val unit=JSONObject("""{"current":20.6,"target":null,"min":16,"max":30,"step":1}""")
         assertEquals(22.0,GalaxyControls.step(unit.optDouble("target"),1,unit),.001);assertEquals("–",GalaxyControls.degrees(unit.optDouble("target")))
+    }
+    @Test fun healthComesForwardOnlyWhenSomethingIsOut() {
+        val fine=build("""{"health":{"problems":0}}""").last();assertEquals("health",fine.id);assertTrue(fine.door);assertEquals("Everything's working",fine.title)
+        val one=build("""{"health":{"problems":1,"first":"Side Gate"}}""").first();assertEquals("Side Gate isn't responding",one.title);assertFalse(one.door)
+        assertEquals("3 out",build("""{"health":{"problems":3,"first":"x"}}""").first().value)
+        assertEquals(1,build("""{"health":{"problems":3}}""").count {it.id=="health"})
+        assertEquals("1 thing needs a look",GalaxyHealth.headline(1));assertEquals("5 min ago",GalaxyHealth.ago(301))
     }
 }
