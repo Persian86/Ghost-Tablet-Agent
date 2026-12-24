@@ -245,6 +245,7 @@ class HubActivity : AppCompatActivity() {
             "pages"->hubPages.showNavigation()
             "weather"->hubPages.select(HubNavigation.Page.NEWS)
             "timer"->showUtilities()
+            "door"->GalaxyMoments.door?.camera?.takeIf {it.isNotBlank()}?.let {openCamera(it)} ?: hubPages.select(HubNavigation.Page.CAMERAS)
             "music"->if(MusicLive.state.playing)MusicSheet(this@HubActivity).show() else showUtilities()
             "people"->showPeople();"fires"->showFires()
             else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
@@ -624,7 +625,7 @@ class HubActivity : AppCompatActivity() {
                     done(r.getOrNull(),r.exceptionOrNull()?.message)
                 }
             },galaxy=if(HubPrefs.galaxy(this))galaxyHome() else null,editWidgets={
-                HubWidgetEditor.show(this) {}
+                hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
                 if(!dashboardRefreshing){ui.removeCallbacks(refresh);refresh.run()}

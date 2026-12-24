@@ -49,6 +49,10 @@ internal object GalaxyFavourites {
         return true
     }
 
+    private fun replace(now:JSONObject) {
+        for(i in 0 until tiles.length())if(tiles.optJSONObject(i)?.optString("entity_id")==now.optString("entity_id"))tiles.put(i,now)
+    }
+
     // ── the panel ────────────────────────────────────────────────────────────
     fun show(a:AppCompatActivity,changed:()->Unit) {
         fun dp(v:Int)=Ui.dp(a,v)
@@ -68,19 +72,21 @@ internal object GalaxyFavourites {
                 busy=null
                 val now=r.optJSONObject("tile")
                 if(!r.optBoolean("ok"))Toast.makeText(a,r.optString("error").ifBlank {"Didn't work"},Toast.LENGTH_SHORT).show()
-                else if(now!=null)for(i in 0 until tiles.length())if(tiles.optJSONObject(i)?.optString("entity_id")==id)tiles.put(i,now)
+                else if(now!=null)replace(now)
                 draw();changed()
             }
         }
+        fun finer(t:JSONObject)=GalaxyControls.show(a,t){replace(it);draw();changed()}
         fun tile(t:JSONObject):View {
             val id=t.optString("entity_id");val kind=id.substringBefore('.');val on=GalaxyCards.on(t)
             val gone=t.optString("state")=="unavailable"
             val says=when {
                 busy==id->"One moment…";gone->"Not responding";kind=="scene" || kind=="script"->"Tap to run"
                 kind=="light" && on && t.has("brightness")->"On, ${t.optInt("brightness")}%"
+                kind=="climate"->GalaxyControls.says(t)
                 else->t.optString("state").replace('_',' ').replaceFirstChar {it.uppercase()}
             }
-            val icon=when(kind){"light"->R.drawable.ic_bulb;"fan"->R.drawable.ic_fan;"scene","script"->R.drawable.ic_scene;"media_player"->R.drawable.ic_tv;else->R.drawable.ic_power}
+            val icon=when(kind){"light"->R.drawable.ic_bulb;"fan"->R.drawable.ic_fan;"scene","script"->R.drawable.ic_scene;"media_player"->R.drawable.ic_tv;"climate"->R.drawable.ic_thermo;else->R.drawable.ic_power}
             return LinearLayout(a).apply {
                 orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(14),dp(16),dp(14));alpha=if(gone).5f else 1f
                 background=GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -91,19 +97,21 @@ internal object GalaxyFavourites {
                 addView(Ui.text(a,t.optString("name"),15f,Ui.TEXT,Ui.MEDIUM).apply {maxLines=2;ellipsize=TextUtils.TruncateAt.END})
                 addView(Ui.text(a,says,13f,if(on)Color.WHITE else Ui.TEXT2).apply {setPadding(0,dp(4),0,0);maxLines=1;ellipsize=TextUtils.TruncateAt.END})
                 contentDescription="${t.optString("name")}, $says"
-                isFocusable=true;setOnClickListener {if(gone)Toast.makeText(a,"It isn't responding to Home Assistant.",Toast.LENGTH_SHORT).show() else switch(id)}
+                isFocusable=true;setOnClickListener {if(gone)Toast.makeText(a,"It isn't responding to Home Assistant.",Toast.LENGTH_SHORT).show() else if(kind=="climate")finer(t) else switch(id)}
+                if(t.optBoolean("dimmable") && !gone)setOnLongClickListener {finer(t);true}
             }
         }
         draw={
             grid.removeAllViews()
             val list=(0 until tiles.length()).mapNotNull {tiles.optJSONObject(it)}
-            note.text=if(ids(a).isEmpty())"Nothing here yet. Tap Add or remove and pick the lights, switches, fans, scenes and TVs you use most." else "Can't reach the house right now."
+            note.text=if(ids(a).isEmpty())"Nothing here yet. Tap Add or remove and pick the lights, switches, heaters, scenes and TVs you use most." else "Can't reach the house right now."
             note.visibility=if(list.isEmpty())View.VISIBLE else View.GONE
             for(row in list.chunked(columns))grid.addView(LinearLayout(a).apply {
                 orientation=LinearLayout.HORIZONTAL
                 for(k in 0 until columns)addView(row.getOrNull(k)?.let {tile(it)} ?: View(a),
                     LinearLayout.LayoutParams(0,dp(124),1f).apply {setMargins(dp(5),dp(5),dp(5),dp(5))})
             },LinearLayout.LayoutParams(-1,-2))
+            if(list.any {it.optBoolean("dimmable")})grid.addView(Ui.text(a,"Hold a light to dim it.",13f,Ui.DIM).apply {setPadding(dp(8),dp(8),0,0)})
         }
 
         val head=LinearLayout(a).apply {orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),0,0,dp(10))}
@@ -169,7 +177,7 @@ internal object GalaxyFavourites {
                     android.graphics.drawable.InsetDrawable(Ui.round(Color.rgb(20,19,42),dp(28).toFloat(),0x33FFFFFF,dp(1)),dp(16)))
         }
     }
-    private fun kind(domain:String)=when(domain){"light"->"Light";"fan"->"Fan";"scene"->"Scene";"script"->"Routine";"media_player"->"Speaker or TV";else->"Switch"}
+    private fun kind(domain:String)=when(domain){"light"->"Light";"fan"->"Fan";"scene"->"Scene";"script"->"Routine";"media_player"->"Speaker or TV";"climate"->"Heater or aircon";else->"Switch"}
     /** Every word has to be in the name somewhere, in any order. */
     fun find(all:List<Pair<String,String>>,words:String):List<Pair<String,String>> {
         val want=words.lowercase().split(' ').filter {it.isNotBlank()}

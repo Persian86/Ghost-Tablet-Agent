@@ -8,12 +8,12 @@ import kotlin.math.abs
 
 class GalaxyModelTest {
     private val wide=GalaxyLayout(1280f,800f)
-    private fun build(dash:String="{}",timers:String="[]",shopping:String="[]",cameras:Int?=2,playing:String?=null,doors:List<GalaxyCard> =emptyList())=
-        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,GalaxyCards.favourites(0,JSONArray()),doors,{0}) {it.optInt("remaining")}
+    private fun build(dash:String="{}",timers:String="[]",shopping:String="[]",cameras:Int?=2,playing:String?=null,doors:List<GalaxyCard> =emptyList(),visitor:GalaxyCard?=null)=
+        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,GalaxyCards.favourites(0,JSONArray()),visitor,doors,{0}) {it.optInt("remaining")}
     private fun settle(o:GalaxyOrbit){repeat(600) {o.step(1)};assertTrue(o.settled)}
 
     @Test fun worksWithNothingFromTheServer() {
-        val c=GalaxyCards.build(null,JSONArray(),null,null,null,GalaxyCards.favourites(0,JSONArray()),emptyList(),{0}) {0}
+        val c=GalaxyCards.build(null,JSONArray(),null,null,null,GalaxyCards.favourites(0,JSONArray()),null,emptyList(),{0}) {0}
         assertEquals(listOf("favourites","cameras","shopping"),c.map {it.id});assertEquals("All done",c[2].value)
     }
     @Test fun showsTheSoonestTimerButNotAlarmsOrOnesAlreadyRinging() {
@@ -111,5 +111,29 @@ class GalaxyModelTest {
         for(i in 1..150)p.drawn(i*1_000_000_000L/60)?.let {got=it}
         assertEquals(60.0,got!!.toDouble(),1.0)
         assertEquals("smooth",GalaxyPace.verdict(58));assertEquals("a little slow",GalaxyPace.verdict(40));assertEquals("too slow",GalaxyPace.verdict(20))
+    }
+    @Test fun yourOwnOrderAndWhatYouHid() {
+        val c=listOf("favourites","cameras","weather","youtube").map(::door);fun ids(o:List<String>,h:Set<String>)=GalaxyCards.arrange(c,o,h).map {it.id}
+        assertEquals(listOf("favourites","cameras","weather","youtube"),ids(emptyList(),emptySet()))
+        assertEquals(listOf("youtube","weather","favourites","cameras"),ids(listOf("youtube","weather","favourites","cameras"),emptySet()))
+        assertEquals(listOf("youtube","favourites","cameras"),ids(listOf("youtube"),setOf("weather")))          // a new page goes to the end
+        assertEquals(4,ids(emptyList(),setOf("favourites","cameras","weather","youtube")).size)                  // never an empty ring
+        assertEquals("door",GalaxyCards.arrange(c+door("door"),listOf("youtube"),setOf("door")).first().id)
+    }
+    @Test fun someoneAtTheDoorIsFirstForTenMinutes() {
+        val d=GalaxyMoments.Door("delivery","Front Door",1_000_000)
+        val c=GalaxyMoments.visitor(d,1_000_000+3*60_000)!!;assertEquals("Parcel",c.value);assertEquals("Front Door, 3 min ago",c.title)
+        assertNull(GalaxyMoments.visitor(d,1_000_000+GalaxyMoments.DOOR_FOR+1));assertNull(GalaxyMoments.visitor(null,5))
+        assertEquals("door",build(timers="""[{"remaining":5}]""",visitor=c).first().id)
+    }
+    @Test fun aHeaterStopsAtItsOwnLimits() {
+        val unit=JSONObject("""{"current":24.5,"target":29.5,"min":16,"max":30,"step":0.5,"modes":["off","heat"]}""")
+        assertEquals(30.0,GalaxyControls.step(29.5,1,unit),.001);assertEquals(30.0,GalaxyControls.step(30.0,1,unit),.001);assertEquals(16.0,GalaxyControls.step(16.0,-1,unit),.001)
+        val t=JSONObject().put("state","heat").put("climate",unit);assertEquals("Heat to 29.5°, room 24.5°",GalaxyControls.says(t))
+        assertEquals("Off, room 24.5°",GalaxyControls.says(t.put("state","off")))
+    }
+    @Test fun aHeaterThatHasNoTargetYetStartsFromTheRoom() {
+        val unit=JSONObject("""{"current":20.6,"target":null,"min":16,"max":30,"step":1}""")
+        assertEquals(22.0,GalaxyControls.step(unit.optDouble("target"),1,unit),.001);assertEquals("–",GalaxyControls.degrees(unit.optDouble("target")))
     }
 }

@@ -39,7 +39,7 @@ internal object GalaxyCards {
     fun remaining(t:JSONObject,arrived:Long,now:Long)=(t.optInt("remaining")-((now-arrived)/1000).toInt()).coerceAtLeast(0)
 
     /** On, open or running: worth lighting up. */
-    fun on(tile:JSONObject)=tile.optString("state") in setOf("on","playing","open","heat","cool","heat_cool")
+    fun on(tile:JSONObject)=tile.optString("state") in setOf("on","playing","open","heat","cool","heat_cool","auto","dry","fan_only")
     /** One card for everything the person has pinned. The star is bright while any of it is on. */
     fun favourites(chosen:Int,tiles:JSONArray):GalaxyCard {
         val lit=objects(tiles).filter(::on)
@@ -48,10 +48,27 @@ internal object GalaxyCards {
             level=if(lit.isEmpty()).35f else 1f)
     }
 
+    fun soonest(timers:JSONArray,remaining:(JSONObject)->Int)=
+        objects(timers).filter {it.optString("kind","timer")=="timer" && it.optString("status")!="ringing"}.minByOrNull(remaining)
+
+    /** The live cards, by the names people know them by, for arranging them while they aren't there. */
+    val LIVE=listOf(GalaxyCard("favourites","","Favourites",R.drawable.ic_star,YELLOW,GalaxyShape.STAR),GalaxyCard("timer","","Running timer",R.drawable.ic_timer,AMBER,GalaxyShape.TEXT),
+        GalaxyCard("cameras","","Cameras",R.drawable.ic_camera,VIOLET,GalaxyShape.CAMERA),GalaxyCard("music","","Playing now",R.drawable.ic_music,PINK,GalaxyShape.MUSIC),
+        GalaxyCard("weather","","Weather",R.drawable.ic_wx_sun,SKY,GalaxyShape.SUN),GalaxyCard("calendar","","Calendar",R.drawable.ic_calendar,PINK,GalaxyShape.TEXT),
+        GalaxyCard("shopping","","Shopping",R.drawable.ic_cart,GREEN,GalaxyShape.TEXT))
+
+    /** The person's own order, without what they've hidden. Someone at the door can't be hidden, and there's always something. */
+    fun arrange(cards:List<GalaxyCard>,order:List<String>,hidden:Set<String>):List<GalaxyCard> {
+        val kept=cards.filter {it.id=="door" || it.id !in hidden}.ifEmpty {cards}
+        if(order.isEmpty())return kept
+        return kept.sortedBy {if(it.id=="door")-1 else order.indexOf(it.id).let {i->if(i<0)Int.MAX_VALUE else i}}
+    }
+
     /** What's happening now comes first, then the [doors] to the other pages. [remaining] gives the seconds left on a timer. */
-    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,favourites:GalaxyCard,doors:List<GalaxyCard>,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
+    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,favourites:GalaxyCard,visitor:GalaxyCard?,doors:List<GalaxyCard>,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
         val out=ArrayList<GalaxyCard>()
-        objects(timers).filter {it.optString("kind","timer")=="timer" && it.optString("status")!="ringing"}.minByOrNull(remaining)?.let {t->
+        visitor?.let {out+=it}
+        soonest(timers,remaining)?.let {t->
             val left=clock(remaining(t))
             out+=GalaxyCard("timer",nice(t.optString("label")).ifBlank {"Timer"},left,R.drawable.ic_timer,AMBER,GalaxyShape.TEXT,left)
         }
@@ -77,6 +94,23 @@ internal object GalaxyCards {
             GalaxyShape.TEXT,left.toString(),door=left==0)
         return out+doors
     }
+}
+
+/** Things that bring a card to the front by themselves. */
+internal object GalaxyMoments {
+    class Door(val kind:String,val camera:String,val at:Long)
+    /** The last time someone was at the door. Set as the message arrives; the screen looks here. */
+    @Volatile var door:Door?=null
+    const val DOOR_FOR=10*60_000L
+
+    fun visitor(d:Door?,now:Long):GalaxyCard? {
+        if(d==null || now-d.at !in 0..DOOR_FOR)return null
+        val ago=((now-d.at)/60_000).toInt()
+        return GalaxyCard("door",d.camera.ifBlank {"Front door"}+if(ago==0)", just now" else ", $ago min ago",
+            when(d.kind){"delivery"->"Parcel";"visitor"->"Visitor";else->"Doorbell"},R.drawable.ic_bell,GalaxyCards.CORAL,GalaxyShape.CAMERA)
+    }
+    /** The card to rest on when nobody has touched the screen for a while. */
+    fun resting(hour:Int)=when(hour){in 5..9->"weather";in 17..21->"favourites";else->null}
 }
 
 /** Where things sit, for any screen size. Drawn at 1280x800 on its side and 390x844 upright, then scaled to fit. */
