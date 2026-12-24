@@ -110,6 +110,11 @@ class ServerApi(private val ctx: Context) {
     fun dashboard(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/dashboard?partial=true")).get().build())
     fun marqueeLaunch():JSONObject = exec(auth(Request.Builder().url("$base/api/v1/marquee/launch")).get().build())
 
+    /** Everything that can be a favourite, and what the chosen ones are doing now. */
+    fun homeEntities(): JSONObject = get("/api/v1/home/entities")
+    fun homeTiles(ids: List<String>): JSONObject =
+        get("/api/v1/home/tiles?ids=" + java.net.URLEncoder.encode(ids.joinToString(","), "UTF-8"))
+
     /** A tap on a home tile. Returns {ok, tile} or {ok:false, error}. */
     fun homeSwitch(entityId: String, action: String = "toggle"): JSONObject {
         val body = JSONObject().put("entity_id", entityId).put("action", action).toString().toRequestBody(json)

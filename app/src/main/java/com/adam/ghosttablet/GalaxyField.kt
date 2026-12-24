@@ -220,7 +220,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             lit+=((if(shape==GalaxyShape.GHOST)0f else 1f)-lit)*if(still)1f else min(1f,.07f*n)
             levelNow+=(level-levelNow)*min(1f,.08f*n)
             val l=layout;val s=l.shape;val beat=.35f+.65f*loud
-            val rot=when(shape){GalaxyShape.SUN->t*.18f;GalaxyShape.FAN->t*1.9f;else->0f};val cr=cos(rot);val sr=sin(rot)
+            val rot=if(shape==GalaxyShape.SUN)t*.18f else 0f;val cr=cos(rot);val sr=sin(rot)
             val amp=26+60*beat*abs(sin(t*2.1f)*sin(t*5.3f)).coerceAtLeast(.25f)
             val strength=if(shape==GalaxyShape.TEXT)2.2f else 1.25f
             for(i in 0 until N) {
@@ -230,7 +230,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
                         px=l.cx+u*min(l.cx-14,380*l.s);py=l.cy+sin(u*(5+j)+t*(2.2f+j*.5f)+j)*(amp-j*5)*cos(u*1.5f).pow(2)*s+(rand[i]-.5f)*12*l.s}
                     GalaxyShape.RING->{val a=phase[i]+t*(1.5f+rand[i]*1.2f);val d=(196+(rand[i]-.5f)*44+sin(a*3+t*2)*12)*s;px=l.cx+cos(a)*d;py=l.cy+sin(a)*d}
                     GalaxyShape.MUSIC->{val b=((tx[i]+150)/42).toInt();val lift=.28f+.72f*abs(sin(t*(1.7f+(b*37%5)*.32f)+b*1.9f));py=l.cy+(120-(120-ty[i])*lift)*s}
-                    GalaxyShape.SUN,GalaxyShape.FAN->{px=l.cx+(tx[i]*cr-ty[i]*sr)*s;py=l.cy+(tx[i]*sr+ty[i]*cr)*s}
+                    GalaxyShape.SUN->{px=l.cx+(tx[i]*cr-ty[i]*sr)*s;py=l.cy+(tx[i]*sr+ty[i]*cr)*s}
                     else->{}
                 }
                 px+=sin(t*1.7f+phase[i])*1.4f*l.s;py+=cos(t*1.4f+phase[i])*1.4f*l.s
@@ -252,7 +252,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
                 val a=ringA[i]+ringAngle*TAU/6+t*.08f*ringOwn[i];val d=cos(a);val near=((d+1)/2).pow(1.6f);val sx=sin(a)
                 put(l.cx+sx*(l.rx+ringOff[i]*l.s),l.orbitY+d*(l.ry+ringOff[i]*.5f*l.s)+l.drop*near,ringSize[i]*(.6f+(d+1)*.45f)*rush*2*l.s,.2f+(d+1)*.28f,(sx+1)/2,0f)
             }
-            val dim=if(shape==GalaxyShape.BULB).2f+.8f*levelNow else 1f
+            val dim=if(shape==GalaxyShape.STAR).2f+.8f*levelNow else 1f
             if(lit>.01f)for(i in 0 until N)put(x[i],y[i],size[i]*2.1f*l.shape,(.62f+.25f*sin(t*2+phase[i]))*dim*lit,
                 ((x[i]-l.cx)/(300*l.shape)+(y[i]-l.cy)/(420*l.shape)+.5f+sin(t*.5f)*.12f).coerceIn(0f,1f),rand[i])
             return at/STRIDE
@@ -264,7 +264,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             glUseProgram(glow)
             glUniform2f(glGetUniformLocation(glow,"uView"),layout.width,layout.height)
             glUniform3f(glGetUniformLocation(glow,"uAt"),layout.cx,layout.cy,520*layout.shape)
-            glUniform4f(glGetUniformLocation(glow,"uTint"),tint[0],tint[1],tint[2],.3f*(if(shape==GalaxyShape.BULB).3f+.7f*levelNow else 1f))
+            glUniform4f(glGetUniformLocation(glow,"uTint"),tint[0],tint[1],tint[2],.3f*(if(shape==GalaxyShape.STAR).3f+.7f*levelNow else 1f))
             val p=glGetAttribLocation(glow,"aAt")
             quad.position(0);glVertexAttribPointer(p,2,GL_FLOAT,false,0,quad);glEnableVertexAttribArray(p)
             glDrawArrays(GL_TRIANGLE_STRIP,0,4);glDisableVertexAttribArray(p)
@@ -281,14 +281,14 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             GalaxyShape.GHOST->rgb("#6BE7FF","#8E7BFF","#FF7AC6")
             GalaxyShape.WAVE->rgb("#FF5FA8","#FF8A5C","#FFD36B")
             GalaxyShape.RING->rgb("#6BE7FF","#8E7BFF","#6BE7FF");GalaxyShape.TEXT->rgb("#FFE08A","#FFB13D","#FF7A3D")
-            GalaxyShape.BULB->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.SUN,GalaxyShape.FAN->rgb("#D8F6FF","#58CCFF","#5B7CFF")
+            GalaxyShape.STAR->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.SUN->rgb("#D8F6FF","#58CCFF","#5B7CFF")
             GalaxyShape.CAMERA->rgb("#8FE3FF","#B9A6FF","#E07BFF");GalaxyShape.MUSIC->rgb("#FFB08A","#FF6FA8","#B66BFF")
             GalaxyShape.LOCK->rgb("#C9FFD8","#4FE6A4","#3FC4E0")
             GalaxyShape.PLAY,GalaxyShape.FLAME->rgb("#FFD08A","#FF7A5C","#FF4F8B");GalaxyShape.FILM,GalaxyShape.HOUSE->rgb("#8FE3FF","#8E7BFF","#E07BFF")
             GalaxyShape.NOTE->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.PIN->rgb("#C9FFD8","#4FE6A4","#3FC4E0")
         }
         val GLOW=mapOf(GalaxyShape.GHOST to rgb("#7B6BFF"),GalaxyShape.WAVE to rgb("#FF6482"),GalaxyShape.RING to rgb("#6E96FF"),
-            GalaxyShape.TEXT to rgb("#FFA032"),GalaxyShape.BULB to rgb("#FFD750"),GalaxyShape.SUN to rgb("#46BEFF"),GalaxyShape.FAN to rgb("#46BEFF"),
+            GalaxyShape.TEXT to rgb("#FFA032"),GalaxyShape.STAR to rgb("#FFD750"),GalaxyShape.SUN to rgb("#46BEFF"),
             GalaxyShape.CAMERA to rgb("#AF96FF"),GalaxyShape.MUSIC to rgb("#FF64A0"),GalaxyShape.LOCK to rgb("#46E19B"),
             GalaxyShape.PLAY to rgb("#FF6E5A"),GalaxyShape.FLAME to rgb("#FF6E5A"),GalaxyShape.FILM to rgb("#9A86FF"),GalaxyShape.HOUSE to rgb("#9A86FF"),
             GalaxyShape.NOTE to rgb("#FFD750"),GalaxyShape.PIN to rgb("#46E19B"))
@@ -366,12 +366,10 @@ internal object GalaxyShapes {
     private fun Paint.solid()=apply {style=Paint.Style.FILL}
 
     private fun paint(s:GalaxyShape,c:Canvas,p:Paint,cut:Paint) {when(s) {
-        GalaxyShape.BULB->{
-            val glass=Path().apply {addCircle(150f,105f,82f,Path.Direction.CW)}
-            val neck=Path().apply {moveTo(93f,164f);quadTo(118f,190f,120f,212f);lineTo(180f,212f);quadTo(182f,190f,207f,164f);close()}
-            c.drawPath(glass,p.solid());c.drawPath(neck,p)
-            c.drawRect(120f,224f,180f,233f,p);c.drawRect(126f,241f,174f,250f,p);c.drawRect(138f,258f,162f,266f,p)
-        }
+        GalaxyShape.STAR->c.drawPath(Path().apply {
+            for(i in 0 until 10){val a=(i*36-90)*PI.toFloat()/180;val r=if(i%2==0)136f else 62f;val px=150+cos(a)*r;val py=158+sin(a)*r;if(i==0)moveTo(px,py) else lineTo(px,py)}
+            close()
+        },p.solid())
         GalaxyShape.SUN->{
             c.drawCircle(150f,150f,66f,p.solid());p.line(13f)
             for(i in 0 until 12){val a=i*PI.toFloat()/6;val far=if(i%2==1)116f else 134f
@@ -388,15 +386,6 @@ internal object GalaxyShapes {
             c.drawPath(Path().apply {moveTo(96f,140f);lineTo(96f,88f);arcTo(RectF(96f,34f,204f,142f),180f,180f,false);lineTo(204f,140f)},p.line(26f))
             c.drawRoundRect(RectF(54f,132f,246f,278f),32f,32f,p.solid())
             c.drawCircle(150f,192f,19f,cut.solid());c.drawRect(142f,200f,158f,242f,cut)
-        }
-        GalaxyShape.FAN->{
-            p.solid()
-            for(i in 0 until 4) {
-                c.save();c.rotate(i*90f,150f,150f)
-                c.drawPath(Path().apply {moveTo(150f,140f);cubicTo(80f,110f,96f,18f,150f,18f);cubicTo(196f,18f,190f,92f,150f,140f);close()},p)
-                c.restore()
-            }
-            c.drawCircle(150f,150f,30f,cut.solid());c.drawCircle(150f,150f,20f,p)
         }
         GalaxyShape.PLAY->{
             c.drawCircle(150f,150f,122f,p.line(18f))

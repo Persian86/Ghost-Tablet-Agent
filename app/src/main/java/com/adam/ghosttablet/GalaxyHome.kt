@@ -18,12 +18,9 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -48,11 +45,9 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         fun doors():List<GalaxyCard>
         fun remaining(timer:JSONObject):Int
         fun playing():String?
-        /** A card, or a key, was tapped: a page's name, "weather", "timer", "music", "pages" or a device. */
+        /** A card, or a key, was tapped: a page's name, "weather", "timer", "music" or "pages". */
         fun open(id:String)
         fun talk()
-        /** Something was switched, so what's shown is out of date. */
-        fun changed()
         /** The graphics chip can't draw this. */
         fun failed()
     }
@@ -75,7 +70,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     private var openedAt=0L
     private var saidUntil=0L
     private var frame=0
-    private var switching=false
+    private var favouritesAt=0L
     private var turning=false
     private var quick=false                                      // a screen that refreshes faster than it needs to
 
@@ -150,6 +145,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         clock.text=SimpleDateFormat("h:mm",Locale.getDefault()).format(now)
         date.text=SimpleDateFormat("EEEE\nd MMMM",Locale.getDefault()).format(now)
         val t=SystemClock.elapsedRealtime()
+        if(running)checkFavourites(t)
         if(saidUntil in 1 until t){saidUntil=0;said.text=""}
         if(voice=="idle" && !still && !dragging && orbit.settled && t-turnedAt>TURN_EVERY && t-touchedAt>TURN_EVERY)turnToNews(t)
         update()
@@ -166,7 +162,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     fun update() {
         if(!ready)return
         val playing=host.playing()
-        val next=GalaxyCards.build(dash,host.timers,host.shopping,cameras,playing,host.doors(),Ui::weatherIcon,host::remaining)
+        val next=GalaxyCards.build(dash,host.timers,host.shopping,cameras,playing,GalaxyFavourites.card(activity),host.doors(),Ui::weatherIcon,host::remaining)
         if(next.map {it.id}!=cards.map {it.id}) {
             val front=cards.getOrNull(orbit.front(cards.size))?.id
             cards=next
@@ -222,16 +218,17 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     private fun tap(i:Int) {
         touchedAt=SystemClock.elapsedRealtime()
         val c=cards.getOrNull(i) ?: return
-        val at=orbit.place(i,cards.size,layout);field.look(at.x,at.y,visit=c.entity!=null && i==orbit.front(cards.size))
-        if(i!=orbit.front(cards.size)){orbit.bring(i,cards.size);turnedAt=touchedAt;return}
-        val id=c.entity ?: run {host.open(c.id);return}
-        if(switching)return
-        switching=true
-        activity.lifecycleScope.launch {
-            val r=withContext(Dispatchers.IO) {try {ServerApi(activity).homeSwitch(id)}catch(e:Exception){JSONObject().put("ok",false).put("error",e.message)}}
-            switching=false
-            if(r.optBoolean("ok"))host.changed() else Toast.makeText(activity,r.optString("error","Didn't work"),Toast.LENGTH_SHORT).show()
-        }
+        val front=i==orbit.front(cards.size);val mine=c.id=="favourites"
+        val at=orbit.place(i,cards.size,layout);field.look(at.x,at.y,visit=mine && front)
+        if(!front){orbit.bring(i,cards.size);turnedAt=touchedAt;return}
+        if(mine)GalaxyFavourites.show(activity){update()} else host.open(c.id)
+    }
+
+    /** Whether the favourites are on or off, looked up twice a minute while this can be seen. */
+    private fun checkFavourites(now:Long) {
+        if(favouritesAt!=0L && now-favouritesAt<30_000)return
+        favouritesAt=now
+        activity.lifecycleScope.launch {if(GalaxyFavourites.load(activity))update()}
     }
 
     // ── the screen ───────────────────────────────────────────────────────────

@@ -3,9 +3,10 @@
   "source_path": "shared/android-avatar",
   "schema": 1,
   "sha256": {
-    "GalaxyField.kt": "4cbb3495e9af19b298068248f631f72a85db3c96e7747f129c4e7d1a97679091",
-    "GalaxyHome.kt": "be388f4c961a3a8811962551de745f2529c0ae007e324f012c6b04a6b92479f2",
-    "GalaxyModel.kt": "a4815c6e018fdd8202e4fcd913e14d2104cc6adf0ba033441e14eb1da3f5fa0d",
+    "GalaxyFavourites.kt": "91a849ad6a0d0b7fd8a5987a3e4e9e1e8e82fc4b1c933a7d97ad45a62e9cc5d0",
+    "GalaxyField.kt": "75d56e108a653a8bc40547f9a22d8771696ce2d83100dfc655dc14fbe083e455",
+    "GalaxyHome.kt": "38e97568cce345f61656bcd06808e6215a2a2e387c562a7c42f341c11bb2fe4e",
+    "GalaxyModel.kt": "fa3a3c5a3f69bffd0321607ff0455c413f8f18900b90f70541c2e09ff5a6e555",
     "GhostActing.kt": "3c978041c2fba0dd364b941de9ba3ddc9a59789d5572c33f62c8c1d5d88c33c9",
     "GhostFaceMotion.kt": "4fdf8560b2ad95a69e226a92b8f2b952ea9ffe25edef298914d8acded32cde5b",
     "GhostFrameCadence.kt": "d72e90270167a45d90b955110b92befef27d1799d3e54ca4c4d6e2cdd73e2c2f",
