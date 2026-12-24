@@ -150,7 +150,7 @@ internal object GalaxyFavourites {
             }
             list.setOnItemClickListener {_,_,i,_->val id=shown[i].first;if(!chosen.remove(id))chosen+=id}
             val search=EditText(a).apply {
-                hint="Search: heater, lounge, TV…";maxLines=1;isSingleLine=true
+                hint="Search: heater, lounge, TV…";setHintTextColor(Ui.DIM);setTextColor(Ui.TEXT);maxLines=1;isSingleLine=true
                 addTextChangedListener(object:TextWatcher {
                     override fun beforeTextChanged(s:CharSequence?,b:Int,c:Int,d:Int){}
                     override fun onTextChanged(s:CharSequence?,b:Int,c:Int,d:Int){}
@@ -165,7 +165,8 @@ internal object GalaxyFavourites {
             AlertDialog.Builder(a).setTitle("Choose favourites").setView(body)
                 .setPositiveButton("Save") {_,_->save(a,chosen);done()}
                 .setNeutralButton("Remove all") {_,_->save(a,emptyList());done()}
-                .setNegativeButton("Cancel",null).show()
+                .setNegativeButton("Cancel",null).show().window?.setBackgroundDrawable(
+                    android.graphics.drawable.InsetDrawable(Ui.round(Color.rgb(20,19,42),dp(28).toFloat(),0x33FFFFFF,dp(1)),dp(16)))
         }
     }
     private fun kind(domain:String)=when(domain){"light"->"Light";"fan"->"Fan";"scene"->"Scene";"script"->"Routine";"media_player"->"Speaker or TV";else->"Switch"}

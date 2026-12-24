@@ -3,7 +3,7 @@
   "source_path": "shared/android-avatar",
   "schema": 1,
   "sha256": {
-    "GalaxyFavourites.kt": "3c2e0f55e35254998b816f8984568d7beda5a1c7958494e432abc125b1061adf",
+    "GalaxyFavourites.kt": "91a849ad6a0d0b7fd8a5987a3e4e9e1e8e82fc4b1c933a7d97ad45a62e9cc5d0",
     "GalaxyField.kt": "75d56e108a653a8bc40547f9a22d8771696ce2d83100dfc655dc14fbe083e455",
     "GalaxyHome.kt": "38e97568cce345f61656bcd06808e6215a2a2e387c562a7c42f341c11bb2fe4e",
     "GalaxyModel.kt": "306cf742b93f7594980235ba677761a7744b6036a6a61cf3301865e2c4ddfb07",
