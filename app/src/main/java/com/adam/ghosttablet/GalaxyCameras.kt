@@ -50,6 +50,8 @@ internal class GalaxyCameras(private val a:AppCompatActivity,keys:List<GalaxyKey
         fun open(camera:String?)
         fun seenToday()
         fun speak()
+        /** Having Ghost watch a camera, and what he noticed; null where that isn't offered. */
+        val watch:(()->Unit)? get()=null
     }
     private var names=listOf<String>()
     private var door=""
@@ -90,6 +92,7 @@ internal class GalaxyCameras(private val a:AppCompatActivity,keys:List<GalaxyKey
         fun add(v:View)=buttons.addView(v,LinearLayout.LayoutParams(-2,px(48f)).apply {rightMargin=px(10f)})
         speak=pill("Speak",icon=R.drawable.ic_mic) {host.speak()}.also(::add)
         save=pill("Save clip",icon=R.drawable.ic_play) {saveClip()}.also(::add)
+        host.watch?.let {go->add(pill("Watch",icon=R.drawable.ic_eye) {go()})}
         put(buttons,left,under,-2f,48f)
         note=words("",15f,SOFT).apply {maxLines=3;accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE}
         rows=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL}

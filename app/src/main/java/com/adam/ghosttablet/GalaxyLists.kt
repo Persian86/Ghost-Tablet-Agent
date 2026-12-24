@@ -77,6 +77,7 @@ internal class GalaxyLists(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
         val pantry:(()->Unit)?
         /** Opens the notes, or null where there are none. */
         val notes:(()->Unit)?
+        val notesTitle get()=GalaxyListModel.Tab.NOTES.title
     }
 
     private var tab=GalaxyListModel.Tab.SHOPPING
@@ -92,7 +93,7 @@ internal class GalaxyLists(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
     override fun furnish() {
         tabs.clear()
         val bar=LinearLayout(context).apply {orientation=if(wide)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL}
-        for(t in GalaxyListModel.Tab.values().filter {it!=GalaxyListModel.Tab.NOTES || host.notes!=null})bar.addView(words(t.title,if(wide)20f else 15f,Color.WHITE,true).apply {
+        for(t in GalaxyListModel.Tab.values().filter {it!=GalaxyListModel.Tab.NOTES || host.notes!=null})bar.addView(words(if(t==GalaxyListModel.Tab.NOTES)host.notesTitle else t.title,if(wide)20f else 15f,Color.WHITE,true).apply {
             gravity=Gravity.CENTER_VERTICAL;val side=px(if(wide)26f else 13f);setPadding(side,0,side,0);isFocusable=true
             setOnClickListener {if(t==GalaxyListModel.Tab.NOTES)host.notes?.invoke() else if(t!=tab){tab=t;ticked.clear();render(true)}}
             tabs[t]=this
