@@ -48,6 +48,18 @@ jobs:
           adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 8; shot 9-upright
           adb shell pidof com.adam.ghosttablet && echo STILL_RUNNING
           adb logcat -d | grep -E "AndroidRuntime|FATAL|ghosttablet.*(E |Exception)|GLSL|shader" | head -40 | tee out/log.txt
-      - uses: actions/upload-artifact@v4
+      - name: Print small pictures
         if: always()
-        with: { name: galaxy-look, path: out, retention-days: 1 }
+        run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          import glob,base64,io
+          from PIL import Image
+          fs=sorted(glob.glob('out/*.png'))
+          for part,pick in (('A',fs[:6]),('B',fs[6:])):
+              o=Image.new('RGB',(1440,450*((len(pick)+1)//2)))
+              for k,f in enumerate(pick):
+                  i=Image.open(f).convert('RGB'); i.thumbnail((720,450)); o.paste(i,(720*(k%2),450*(k//2)))
+              b=io.BytesIO(); o.save(b,'JPEG',quality=72); d=base64.b64encode(b.getvalue()).decode()
+              for n in range(0,len(d),4000): print('PIC'+part+':'+d[n:n+4000])
+          PY
