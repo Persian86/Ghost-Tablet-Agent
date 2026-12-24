@@ -12,36 +12,42 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** The Galaxy test screen's arithmetic, with no Android in it so it can be tested on its own. */
+/** The Galaxy home screen's arithmetic, with no Android in it so it can be tested on its own. */
 
 /** What the points of light can turn into. */
-internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, BULB, SUN, CAMERA, MUSIC, LOCK, FAN }
+internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, BULB, SUN, CAMERA, MUSIC, LOCK, FAN, PLAY, FILM, HOUSE, NOTE, PIN, FLAME }
 
+/** [id] says what a tap opens, unless [entity] is a device it can switch. A [door] only leads to a page: it has no news of its own. */
 internal data class GalaxyCard(
     val id:String, val title:String, val value:String, val icon:Int, val color:Int,
-    val shape:GalaxyShape, val text:String="", val level:Float=1f, val open:HubNavigation.Page?=null, val entity:String?=null)
+    val shape:GalaxyShape, val text:String="", val level:Float=1f, val entity:String?=null, val door:Boolean=false)
 
 internal object GalaxyCards {
-    const val MOST=8
-    private const val AMBER=0xFFFFB13D.toInt(); private const val YELLOW=0xFFFFE25C.toInt(); private const val VIOLET=0xFFB9A6FF.toInt()
-    private const val PINK=0xFFFF6FA8.toInt(); private const val SKY=0xFF58CCFF.toInt(); private const val GREEN=0xFF4FE6A4.toInt()
+    const val AMBER=0xFFFFB13D.toInt(); const val YELLOW=0xFFFFE25C.toInt(); const val VIOLET=0xFFB9A6FF.toInt()
+    const val PINK=0xFFFF6FA8.toInt(); const val SKY=0xFF58CCFF.toInt(); const val GREEN=0xFF4FE6A4.toInt(); const val CORAL=0xFFFF7A5C.toInt()
 
     private fun objects(a:JSONArray?)=(0 until (a?.length() ?: 0)).mapNotNull {a?.optJSONObject(it)}
     private fun nice(s:String)=s.trim().replaceFirstChar {if(it.isLowerCase())it.titlecase(Locale.getDefault()) else it.toString()}
+    /** The server says 0 and 1; older ones said false and true. */
+    private fun done(item:JSONObject)=item.optBoolean("done") || item.optInt("done")!=0
 
-    /** True once the house alarm is going off, or about to. */
-    fun urgent(alarm:JSONObject)=alarm.optJSONObject("status")?.optString("state") in setOf("triggered","pending")
+    fun clock(seconds:Int):String {
+        val h=seconds/3600;val m=seconds/60%60;val s=seconds%60
+        return if(h>0)"%d:%02d:%02d".format(h,m,s) else "%d:%02d".format(m,s)
+    }
+    /** Seconds left, counting down from when the list of timers arrived. */
+    fun remaining(t:JSONObject,arrived:Long,now:Long)=(t.optInt("remaining")-((now-arrived)/1000).toInt()).coerceAtLeast(0)
 
-    /** [remaining] gives the seconds left on a timer. Cameras and shopping are always there, so the ring is never empty. */
-    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
+    /** What's happening now comes first, then the [doors] to the other pages. [remaining] gives the seconds left on a timer. */
+    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,doors:List<GalaxyCard>,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
         val out=ArrayList<GalaxyCard>()
         objects(timers).filter {it.optString("kind","timer")=="timer" && it.optString("status")!="ringing"}.minByOrNull(remaining)?.let {t->
-            val left=House.clock(remaining(t))
+            val left=clock(remaining(t))
             out+=GalaxyCard("timer",nice(t.optString("label")).ifBlank {"Timer"},left,R.drawable.ic_timer,AMBER,GalaxyShape.TEXT,left)
         }
         val tiles=objects(dash?.optJSONObject("home")?.optJSONArray("tiles"))
         fun on(t:JSONObject)=t.optString("state") in setOf("on","playing","open","unlocked","heat","cool","heat_cool")
-        // Lights that are on come first, then locks and fans; anything else stays on the normal home screen.
+        // Lights that are on come first, then locks and fans; every other device is on the controls page.
         val shown=tiles.filter {it.optString("entity_id").substringBefore('.') in setOf("light","lock","fan")}
             .sortedBy {when {it.optString("entity_id").startsWith("light.") && on(it)->0;it.optString("entity_id").startsWith("lock.")->1;on(it)->2;else->3}}
         for(t in shown.take(3)) {
@@ -55,8 +61,7 @@ internal object GalaxyCards {
                 level=if(domain!="light")1f else if(!on(t)).18f else (bright ?: 100)/100f*.8f+.2f,
                 entity=t.optString("entity_id").takeIf {t.optBoolean("switchable") && domain!="lock"})
         }
-        out+=GalaxyCard("cameras","Cameras",when(cameras) {null->"Open";0->"None yet";else->"$cameras live"},R.drawable.ic_camera,VIOLET,
-            GalaxyShape.CAMERA,open=HubNavigation.Page.CAMERAS)
+        out+=GalaxyCard("cameras","Cameras",when(cameras) {null->"Open";0->"None yet";else->"$cameras live"},R.drawable.ic_camera,VIOLET,GalaxyShape.CAMERA)
         playing?.takeIf {it.isNotBlank()}?.let {out+=GalaxyCard("music","Playing now",it,R.drawable.ic_music,PINK,GalaxyShape.MUSIC)}
         dash?.optJSONObject("weather")?.takeIf {it.has("temp")}?.let {w->
             val high=objects(w.optJSONArray("days")).firstOrNull()?.takeIf {it.has("max")}?.optInt("max")
@@ -65,17 +70,17 @@ internal object GalaxyCards {
             out+=GalaxyCard("weather",nice(w.optString("desc")).ifBlank {"Weather"}+(high?.let {", high $it°"} ?: ""),text,sky(w.optInt("code")),SKY,
                 if(clear)GalaxyShape.SUN else GalaxyShape.TEXT,text)
         }
-        objects(dash?.optJSONObject("calendar")?.optJSONArray("today")).firstOrNull()?.let {e->
-            val time=e.optString("time").ifBlank {"Today"}
-            out+=GalaxyCard("calendar",e.optString("title").ifBlank {"Today"},time,R.drawable.ic_calendar,PINK,GalaxyShape.TEXT,
-                time.takeWhile {it.isDigit() || it==':'}.ifBlank {"!"},open=HubNavigation.Page.CALENDAR)
-        }
-        val left=objects(shopping).count {it.optInt("done")==0}
+        val calendar=dash?.optJSONObject("calendar")
+        val event=objects(calendar?.optJSONArray("today")).firstOrNull()
+        if(event!=null) {
+            val time=event.optString("time").ifBlank {"Today"}
+            out+=GalaxyCard("calendar",event.optString("title").ifBlank {"Today"},time,R.drawable.ic_calendar,PINK,GalaxyShape.TEXT,
+                time.takeWhile {it.isDigit() || it==':'}.ifBlank {"!"})
+        }else if(calendar?.optBoolean("connected")==true)out+=GalaxyCard("calendar","Nothing else today","Free",R.drawable.ic_calendar,PINK,GalaxyShape.TEXT,"0",door=true)
+        val left=objects(shopping).count {!done(it)}
         out+=GalaxyCard("shopping","Shopping",if(left==0)"All done" else if(left==1)"1 thing" else "$left things",R.drawable.ic_cart,GREEN,
-            GalaxyShape.TEXT,left.toString(),open=HubNavigation.Page.SHOPPING)
-        // On a full day the least useful home device gives up its place, never a whole kind of card.
-        while(out.size>MOST){val i=out.indexOfLast {'.' in it.id};if(i<0)break;out.removeAt(i)}
-        return out
+            GalaxyShape.TEXT,left.toString(),door=left==0)
+        return out+doors
     }
 }
 
@@ -98,14 +103,16 @@ internal class GalaxyLayout(val width:Float,val height:Float) {
 
 internal data class GalaxyPlace(val x:Float,val y:Float,val scale:Float,val alpha:Float,val depth:Float,val turn:Float)
 
-/** Cards on a tilted ring. [angle] counts cards: at 0 card 0 is in front, at -1 card 1 is. */
+/**
+ * Cards on a tilted ring. [angle] counts cards: at 0 card 0 is in front, at -1 card 1 is.
+ * There's room for eight. With more, the rest wait out of sight behind Ghost and come round as it turns.
+ */
 internal class GalaxyOrbit {
     var angle=.7f;private set
     var target=0f;private set
     var speed=0f;private set
     val settled get()=abs(target-angle)<.004f && abs(speed)<.0008f
 
-    fun next() {target=target.roundToInt()-1f}
     fun drag(from:Float,cards:Float) {target=from+cards}
     fun release() {target=target.roundToInt().toFloat()}
     fun front(count:Int)=if(count<=0)0 else ((-target.roundToInt())%count+count)%count
@@ -123,11 +130,15 @@ internal class GalaxyOrbit {
     fun step(steps:Int) {repeat(steps) {speed+=(target-angle)*.016f;speed*=.86f;angle+=speed};if(settled)jump()}
 
     fun place(i:Int,count:Int,l:GalaxyLayout):GalaxyPlace {
-        val slots=count.coerceAtLeast(3)
-        val a=(i+angle)*2*PI.toFloat()/slots
+        val slots=count.coerceIn(3,ROOM)
+        val round=count.coerceAtLeast(1)
+        var from=(i+angle)%round                                 // how many cards round from the front, the short way
+        if(from>round/2f)from-=round else if(from< -round/2f)from+=round
+        val a=from.coerceIn(-slots/2f,slots/2f)*2*PI.toFloat()/slots
         val d=cos(a);val u=(d+1)/2;val near=u.pow(1.6f)
         return GalaxyPlace(l.cx+sin(a)*l.rx,l.orbitY+d*l.ry+l.drop*near,.36f+.64f*near,((d+.82f)*4).coerceIn(0f,1f)*(.55f+.45f*u),d,sin(a)*-34f-speed*60f)
     }
+    private companion object { const val ROOM=8 }
 }
 
 /** Keeps movement the same speed on every screen, and measures how smooth it really is. */

@@ -8,12 +8,12 @@ import kotlin.math.abs
 
 class GalaxyModelTest {
     private val wide=GalaxyLayout(1280f,800f)
-    private fun build(dash:String="{}",timers:String="[]",shopping:String="[]",cameras:Int?=2,playing:String?=null)=
-        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,{0}) {it.optInt("remaining")}
+    private fun build(dash:String="{}",timers:String="[]",shopping:String="[]",cameras:Int?=2,playing:String?=null,doors:List<GalaxyCard> =emptyList())=
+        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,doors,{0}) {it.optInt("remaining")}
     private fun settle(o:GalaxyOrbit){repeat(600) {o.step(1)};assertTrue(o.settled)}
 
     @Test fun worksWithNothingFromTheServer() {
-        val c=GalaxyCards.build(null,JSONArray(),null,null,null,{0}) {0}
+        val c=GalaxyCards.build(null,JSONArray(),null,null,null,emptyList(),{0}) {0}
         assertEquals(listOf("cameras","shopping"),c.map {it.id});assertEquals("All done",c[1].value)
     }
     @Test fun showsTheSoonestTimerButNotAlarmsOrOnesAlreadyRinging() {
@@ -29,26 +29,49 @@ class GalaxyModelTest {
         assertEquals("light.lounge",light.entity);assertEquals("40%",light.value);assertEquals("light.lounge",c.first().id)
     }
     @Test fun onlyARealAlarmInterrupts() {
-        fun state(s:String)=GalaxyCards.urgent(JSONObject().put("status",JSONObject().put("state",s)))
-        assertTrue(state("triggered"));assertTrue(state("pending"));assertFalse(state("armed_home"));assertFalse(state("disarmed"));assertFalse(GalaxyCards.urgent(JSONObject()))
+        fun state(s:String)=HubSecurity.urgent(JSONObject().put("status",JSONObject().put("state",s)))
+        assertTrue(state("triggered"));assertTrue(state("pending"));assertFalse(state("armed_home"));assertFalse(state("disarmed"));assertFalse(HubSecurity.urgent(JSONObject()))
     }
     @Test fun countsOnlyWhatIsLeftToBuy() {
         val c=build(shopping="""[{"done":0},{"done":1},{"done":0}]""").last()
-        assertEquals("2 things",c.value);assertEquals("2",c.text);assertEquals(HubNavigation.Page.SHOPPING,c.open)
+        assertEquals("2 things",c.value);assertEquals("2",c.text);assertEquals("shopping",c.id)
     }
     @Test fun rainShowsTheTemperatureInsteadOfASun() {
         fun shape(code:Int,day:Boolean)=build("""{"weather":{"temp":27,"desc":"clear","code":$code,"is_day":$day,"days":[{"max":31}]}}""").first {it.id=="weather"}
         assertEquals(GalaxyShape.SUN,shape(0,true).shape);assertEquals("Clear, high 31°",shape(0,true).title)
         assertEquals(GalaxyShape.TEXT,shape(61,true).shape);assertEquals(GalaxyShape.TEXT,shape(0,false).shape)
     }
-    @Test fun neverMoreCardsThanFitOnTheRing() {
+    private fun door(id:String)=GalaxyCard(id,id,id,0,0,GalaxyShape.HOUSE,door=true)
+    @Test fun theDoorsToOtherPagesComeAfterTheNewsAndNothingAppearsTwice() {
         val tiles=(1..9).joinToString(",") {"""{"entity_id":"light.l$it","name":"L$it","state":"on"}"""}
         val c=build("""{"weather":{"temp":1},"calendar":{"today":[{"title":"Swimming","time":"4:00 pm"}]},"home":{"tiles":[$tiles]}}""",
-            """[{"remaining":5}]""",playing="Song")
-        assertTrue(c.size<=GalaxyCards.MOST);assertEquals(c.size,c.map {it.id}.distinct().size);assertTrue(c.any {it.id=="shopping"})
+            """[{"remaining":5}]""","""[{"done":0}]""",playing="Song",doors=listOf(door("youtube"),door("marquee")))
+        assertEquals(listOf("youtube","marquee"),c.takeLast(2).map {it.id});assertEquals(3,c.count {it.id.startsWith("light.")})
+        assertEquals(c.size,c.map {it.id}.distinct().size);assertEquals(2,c.count {it.door})
+    }
+    @Test fun anEmptyDayStillHasACalendarButNotWithoutOne() {
+        val c=build("""{"calendar":{"connected":true,"today":[]}}""").first {it.id=="calendar"}
+        assertEquals("Free",c.value);assertTrue(c.door);assertTrue(build("""{"calendar":{"connected":false}}""").none {it.id=="calendar"})
+    }
+    @Test fun aFullRingShowsAFewAndHidesTheRestBehindGhost() {
+        for(count in listOf(9,12,17)) {
+            val o=GalaxyOrbit();o.reset(0)
+            repeat(count*2) {n->
+                val p=(0 until count).map {o.place(it,count,wide)};val front=o.front(count)
+                assertEquals(wide.cx,p[front].x,.5f);assertEquals(1f,p[front].scale,.01f);assertEquals(7,p.count {it.alpha>.01f})
+                assertTrue(p[(front+1)%count].x>wide.cx && p[(front+count-1)%count].x<wide.cx)
+                o.bring((front+1)%count,count);settle(o);assertEquals("$count $n",(front+1)%count,o.front(count))
+            }
+        }
+    }
+    @Test fun cardsGlideInAndOutWithoutPopping() {
+        val o=GalaxyOrbit();o.reset(0);var before=(0 until 12).map {o.place(it,12,wide)};o.bring(3,12)
+        repeat(300) {o.step(1);val now=(0 until 12).map {i->o.place(i,12,wide)}
+            for(i in 0 until 12)if(before[i].alpha>.05f || now[i].alpha>.05f)assertTrue(abs(before[i].x-now[i].x)<60 && abs(before[i].alpha-now[i].alpha)<.5f)
+            before=now}
     }
     @Test fun tappingACardBringsItToTheFrontTheShortWay() {
-        for(count in 1..8)for(start in 0 until count)for(i in 0 until count) {
+        for(count in 1..17)for(start in 0 until count)for(i in 0 until count) {
             val o=GalaxyOrbit();o.reset(start);val before=o.target;o.bring(i,count)
             assertEquals(i,o.front(count));assertTrue(abs(o.target-before)<=count/2f)
         }
@@ -61,7 +84,7 @@ class GalaxyModelTest {
     @Test fun aSmallDragSpringsBackAndABigOneTurns() {
         val o=GalaxyOrbit();o.reset(0);o.drag(0f,.3f);o.release();settle(o);assertEquals(0,o.front(6))
         o.drag(0f,-.8f);o.release();settle(o);assertEquals(1,o.front(6))
-        o.next();settle(o);assertEquals(2,o.front(6))
+        o.bring(2,6);settle(o);assertEquals(2,o.front(6))
     }
     @Test fun everythingFitsOnBothWaysRound() {
         for((w,h) in listOf(1280f to 800f,2000f to 1200f,2560f to 1600f,800f to 1280f,1200f to 2000f)) {

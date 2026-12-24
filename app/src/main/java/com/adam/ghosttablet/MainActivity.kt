@@ -505,7 +505,9 @@ class MainActivity : AppCompatActivity() {
         }
         page.section("Home widgets & layout") {
             link(R.drawable.ic_layers,"Arrange widgets and Ghost size",{"Show, hide, resize and reorder Home widgets"}) {HubWidgetEditor.show(ctx) {}}
-            link(R.drawable.ic_ghost_line,"Try the Galaxy screen (test)",{"A new look for Home. Your normal Home stays as it is"}) {startActivity(Intent(ctx,GalaxyActivity::class.java))}
+            toggle(R.drawable.ic_ghost_line,"Galaxy home screen","Ghost among the stars, with a card for every page. Off brings back the classic Home"+
+                GalaxyHome.framesASecond.let {if(it>0)". Last measured at $it frames a second" else ""},
+                isOn={HubPrefs.galaxy(ctx)}) {HubPrefs.setGalaxy(ctx,it)}
         }
         page.section("Hub screen", "Pick which lights and switches show as tiles on the server admin page → Ghost Hub tablet.") {
             toggle(R.drawable.ic_moon, "Night mode", "Just a dim clock from ${HubPrefs.nightStart(ctx)} to ${HubPrefs.nightEnd(ctx)} — a touch wakes it",
