@@ -43,6 +43,7 @@ jobs:
           adb logcat -c
           S="adb shell am start -W -n com.adam.ghosttablet/.GalaxyActivity"
           shot(){ adb exec-out screencap -p > out/$1.png; }
+          adb shell settings put secure immersive_mode_confirmations confirmed
           $S; sleep 9; shot 1; sleep 3; shot 2
           adb shell pidof com.adam.ghosttablet && echo STILL_RUNNING
           adb logcat -d | grep -E "AndroidRuntime|FATAL|ghosttablet.*(E |Exception)|GLSL|shader" | head -40 | tee out/log.txt
