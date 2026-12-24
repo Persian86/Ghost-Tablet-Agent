@@ -192,7 +192,7 @@ internal class HubPages(
         pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.YOUTUBE]=youtube
         pages[HubNavigation.Page.SPOTIFY]=MusicView(context,page=true,close=null)
-        pages[HubNavigation.Page.ROOMS]=floorPlan
+        pages[HubNavigation.Page.ROOMS]=framed(floorPlan,"rooms")
         pages[HubNavigation.Page.CALENDAR]=calendarPage?.let {framed(it,"calendar")} ?: scroll(calendarRows)
         pages[HubNavigation.Page.NOTES]=notesPage?.let {framed(it,"shopping")} ?: scroll(LinearLayout(context))
         pages[HubNavigation.Page.SHOPPING]=shoppingPage ?: scroll(LinearLayout(context))

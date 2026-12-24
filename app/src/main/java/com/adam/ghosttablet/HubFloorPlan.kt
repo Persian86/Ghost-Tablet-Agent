@@ -63,9 +63,9 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     private fun target()=if(showingRooms)HubFloorPlanSettings.roomsUrl(context) else HubFloorPlanSettings.url(context)
     /** Rooms ⇄ Floor plan, bottom-right, only when both dashboards exist. */
     private val swap=android.widget.TextView(context).apply {
-        textSize=15f;setTextColor(Ui.ACCENT_SOFT);typeface=Ui.MEDIUM;gravity=Gravity.CENTER
+        textSize=15f;setTextColor(Ui.TEXT);typeface=Ui.MEDIUM;gravity=Gravity.CENTER
         setPadding(Ui.dp(context,18),0,Ui.dp(context,18),0);minHeight=Ui.dp(context,48)
-        background=Ui.round(android.graphics.Color.argb(215,14,14,17),Ui.dp(context,24).toFloat(),android.graphics.Color.parseColor("#3A2A14"),Ui.dp(context,1))
+        background=GalaxyGlass.of(Ui.dp(context,24).toFloat())
         isClickable=true;isFocusable=true;elevation=Ui.dp(context,6).toFloat();visibility=View.GONE
         setOnClickListener {HubFloorPlanSettings.setPage(context,if(showingRooms)"floorplan" else "rooms");setActive(true)}
     }
@@ -91,7 +91,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     }
     init {
         addView(empty,LayoutParams(-1,-1))
-        addView(swap,LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT,Gravity.BOTTOM or Gravity.END).apply {setMargins(0,0,Ui.dp(context,96),Ui.dp(context,20))})
+        addView(swap,LayoutParams(LayoutParams.WRAP_CONTENT,LayoutParams.WRAP_CONTENT,Gravity.BOTTOM or Gravity.END).apply {setMargins(0,0,Ui.dp(context,if(Ui.galaxy)20 else 96),Ui.dp(context,20))})
     }
     fun setActive(value:Boolean) {
         val entering=value && !active
@@ -118,6 +118,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
                     return target.scheme!=origin.scheme || target.host!=origin.host || target.port!=origin.port || target.userInfo!=null
                 }
             }
+            v.setBackgroundColor(GalaxyHome.SKY)      // no white flash while Home Assistant opens
             web=v;addView(v,0,LayoutParams(-1,-1))
         }
         view.visibility=View.VISIBLE;view.onResume()

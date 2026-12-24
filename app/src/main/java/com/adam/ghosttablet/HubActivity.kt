@@ -698,7 +698,7 @@ class HubActivity : AppCompatActivity() {
             },galaxy=if(hubNavigation.galaxy)galaxyHome() else null,
             doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,
             camerasPage=if(hubNavigation.galaxy)camerasPage() else null,
-            framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,galaxyKeys,here,::openGalaxy) else page},editWidgets={
+            framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,galaxyKeys,here,edge=here=="rooms",go=::openGalaxy) else page},editWidgets={
                 hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
@@ -1318,7 +1318,7 @@ class HubActivity : AppCompatActivity() {
         // The margin kept clear for Android's own swipes is the colour of the sky, so the stars reach the edges.
         root.background=if(Ui.galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
         // These have buttons of their own along the bottom, where the bar would sit.
-        val buttons=Ui.galaxy && hubNavigation.page in setOf(HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR)
+        val buttons=Ui.galaxy && hubNavigation.page in setOf(HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR,HubNavigation.Page.ROOMS)
         musicBar?.visibility=if(galaxy || buttons || hubNavigation.page==HubNavigation.Page.SPOTIFY)View.GONE else View.VISIBLE
         if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
