@@ -29,8 +29,11 @@ internal object GalaxyCards {
     private fun objects(a:JSONArray?)=(0 until (a?.length() ?: 0)).mapNotNull {a?.optJSONObject(it)}
     private fun nice(s:String)=s.trim().replaceFirstChar {if(it.isLowerCase())it.titlecase(Locale.getDefault()) else it.toString()}
 
+    /** True once the house alarm is going off, or about to. */
+    fun urgent(alarm:JSONObject)=alarm.optJSONObject("status")?.optString("state") in setOf("triggered","pending")
+
     /** [remaining] gives the seconds left on a timer. Cameras and shopping are always there, so the ring is never empty. */
-    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,remaining:(JSONObject)->Int):List<GalaxyCard> {
+    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
         val out=ArrayList<GalaxyCard>()
         objects(timers).filter {it.optString("kind","timer")=="timer" && it.optString("status")!="ringing"}.minByOrNull(remaining)?.let {t->
             val left=House.clock(remaining(t))
@@ -59,7 +62,7 @@ internal object GalaxyCards {
             val high=objects(w.optJSONArray("days")).firstOrNull()?.takeIf {it.has("max")}?.optInt("max")
             val text="${w.optInt("temp")}°"
             val clear=w.optInt("code",3) in 0..1 && w.optBoolean("is_day",true)
-            out+=GalaxyCard("weather",nice(w.optString("desc")).ifBlank {"Weather"}+(high?.let {", high $it°"} ?: ""),text,Ui.weatherIcon(w.optInt("code")),SKY,
+            out+=GalaxyCard("weather",nice(w.optString("desc")).ifBlank {"Weather"}+(high?.let {", high $it°"} ?: ""),text,sky(w.optInt("code")),SKY,
                 if(clear)GalaxyShape.SUN else GalaxyShape.TEXT,text)
         }
         objects(dash?.optJSONObject("calendar")?.optJSONArray("today")).firstOrNull()?.let {e->

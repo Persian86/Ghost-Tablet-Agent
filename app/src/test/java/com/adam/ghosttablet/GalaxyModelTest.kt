@@ -9,11 +9,11 @@ import kotlin.math.abs
 class GalaxyModelTest {
     private val wide=GalaxyLayout(1280f,800f)
     private fun build(dash:String="{}",timers:String="[]",shopping:String="[]",cameras:Int?=2,playing:String?=null)=
-        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing) {it.optInt("remaining")}
+        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,{0}) {it.optInt("remaining")}
     private fun settle(o:GalaxyOrbit){repeat(600) {o.step(1)};assertTrue(o.settled)}
 
     @Test fun worksWithNothingFromTheServer() {
-        val c=GalaxyCards.build(null,JSONArray(),null,null,null) {0}
+        val c=GalaxyCards.build(null,JSONArray(),null,null,null,{0}) {0}
         assertEquals(listOf("cameras","shopping"),c.map {it.id});assertEquals("All done",c[1].value)
     }
     @Test fun showsTheSoonestTimerButNotAlarmsOrOnesAlreadyRinging() {
@@ -27,6 +27,10 @@ class GalaxyModelTest {
         assertNull(c.first {it.id=="lock.front"}.entity)
         val light=c.first {it.id=="light.lounge"}
         assertEquals("light.lounge",light.entity);assertEquals("40%",light.value);assertEquals("light.lounge",c.first().id)
+    }
+    @Test fun onlyARealAlarmInterrupts() {
+        fun state(s:String)=GalaxyCards.urgent(JSONObject().put("status",JSONObject().put("state",s)))
+        assertTrue(state("triggered"));assertTrue(state("pending"));assertFalse(state("armed_home"));assertFalse(state("disarmed"));assertFalse(GalaxyCards.urgent(JSONObject()))
     }
     @Test fun countsOnlyWhatIsLeftToBuy() {
         val c=build(shopping="""[{"done":0},{"done":1},{"done":0}]""").last()

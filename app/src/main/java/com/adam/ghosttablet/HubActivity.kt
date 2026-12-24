@@ -217,7 +217,7 @@ class HubActivity : AppCompatActivity() {
     private fun openAskedPage(intent:Intent) {
         val page=intent.getStringExtra(GalaxyActivity.OPEN_PAGE) ?: return
         intent.removeExtra(GalaxyActivity.OPEN_PAGE)
-        listOf(HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.CALENDAR).firstOrNull {it.name==page}?.let {hubPages.select(it)}
+        listOf(HubNavigation.Page.SECURITY,HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.CALENDAR).firstOrNull {it.name==page}?.let {hubPages.select(it)}
     }
 
     override fun onNewIntent(intent: Intent) {

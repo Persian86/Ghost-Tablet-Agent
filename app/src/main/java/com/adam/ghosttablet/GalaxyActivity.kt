@@ -72,6 +72,7 @@ class GalaxyActivity:AppCompatActivity() {
     private var frame=0
     private var polling:Job?=null
     private var switching=false
+    private var turning=false
 
     private class Tile(val box:LinearLayout,val title:TextView,val value:TextView,val icon:ImageView)
 
@@ -145,7 +146,7 @@ class GalaxyActivity:AppCompatActivity() {
     private fun update() {
         if(!stage.ready)return
         val playing=NowPlayingSource.active(this)?.takeIf {NowPlayingSource.isPlaying(this,it.packageName)}?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        val next=GalaxyCards.build(dash,House.timers,House.lists.optJSONArray("shopping"),cameras,playing,House::remaining)
+        val next=GalaxyCards.build(dash,House.timers,House.lists.optJSONArray("shopping"),cameras,playing,Ui::weatherIcon,House::remaining)
         if(next.map {it.id}!=cards.map {it.id}) {
             val front=cards.getOrNull(orbit.front(cards.size))?.id
             cards=next
@@ -178,7 +179,7 @@ class GalaxyActivity:AppCompatActivity() {
             Choreographer.getInstance().postFrameCallback(this)
             val steps=pace.steps(nanos)
             if(still){if(!orbit.settled){orbit.jump();stage.place();light()}}
-            else if(!orbit.settled){orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();stage.place()}
+            else if(!orbit.settled){if(!turning){turning=true;light()};orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();stage.place()}else turning=false
             field.ring(orbit.angle,orbit.speed)
             // Full speed while someone is using it, half speed while it's only decoration.
             val busy=voice!="idle" || !orbit.settled || stage.dragging || SystemClock.elapsedRealtime()-touchedAt<BUSY_FOR
@@ -222,7 +223,8 @@ class GalaxyActivity:AppCompatActivity() {
         is Bus.Event.Said->say(e.text)
         is Bus.Event.Announce->say(e.text)
         is Bus.Event.Timers,is Bus.Event.Lists->update()
-        is Bus.Event.TimerRing,is Bus.Event.Alarm->home()
+        is Bus.Event.TimerRing->home()
+        is Bus.Event.Alarm->if(GalaxyCards.urgent(e.msg))home(HubNavigation.Page.SECURITY)
         is Bus.Event.Camera->if(e.on)startActivity(Intent(this,MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_CONSOLE,true).putExtra("camera",true).putExtra("front",true))
         else->{}
