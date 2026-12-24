@@ -36,7 +36,6 @@ object HubLock {
         BiometricManager.from(ctx).canAuthenticate(BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
 
     @Volatile private var unlockedUntil = 0L
-    fun relock() { unlockedUntil = 0L }
 
     // ── PIN storage ──────────────────────────────────────────────────────────
     private fun hash(pin: String, salt: ByteArray): ByteArray =

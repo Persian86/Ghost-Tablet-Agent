@@ -47,24 +47,14 @@ object Prefs {
 
     /** Say "Hayley is calling" when a call comes in. */
     fun announceCalls(ctx: Context): Boolean = sp(ctx).getBoolean("announce_calls", false)
-    fun setAnnounceCalls(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("announce_calls", on).apply() }
 
     /** Read new messages aloud — only while headphones or the car are connected. */
     fun announceMessages(ctx: Context): Boolean = sp(ctx).getBoolean("announce_messages", false)
-    fun setAnnounceMessages(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("announce_messages", on).apply() }
 
     /** Morning briefing when the first alarm of the morning is dismissed. */
     fun morningBriefing(ctx: Context): Boolean = sp(ctx).getBoolean("morning_briefing", false)
-    fun setMorningBriefing(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("morning_briefing", on).apply() }
     fun lastBriefingDay(ctx: Context): String = sp(ctx).getString("briefing_day", "") ?: ""
     fun setLastBriefingDay(ctx: Context, d: String) { sp(ctx).edit().putString("briefing_day", d).apply() }
-
-    /** Car mode: when the phone connects to the car's Bluetooth, Ghost starts a short drive briefing. */
-    fun carMode(ctx: Context): Boolean = sp(ctx).getBoolean("car_mode", false)
-    fun setCarMode(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("car_mode", on).apply() }
-    /** Bluetooth names the user marked as their car (in addition to devices that say they're car kits). */
-    fun carNames(ctx: Context): Set<String> = sp(ctx).getStringSet("car_names", emptySet()) ?: emptySet()
-    fun setCarNames(ctx: Context, names: Set<String>) { sp(ctx).edit().putStringSet("car_names", names).apply() }
 
     /** Also wake on the single word "Ghost" (quicker, more false wakes). */
     fun wakeSensitivity(ctx:Context)=WakeSensitivity.normalise(sp(ctx).getString("wake_sensitivity","balanced"))
@@ -258,12 +248,6 @@ class ServerApi(private val ctx: Context) {
     fun familyMap(): JSONObject = post("/api/v1/people/map", JSONObject())
     /** VicEmergency warnings and fires near home, most serious first. */
     fun fires(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/fires")).get().build(), SLOW)
-
-    /** Like event(), but throws if the server can't be reached (so the caller can retry later). */
-    fun eventOrThrow(type: String, data: JSONObject) {
-        exec(auth(Request.Builder().url("$base/api/v1/events"))
-            .post(JSONObject().put("type", type).put("data", data).toString().toRequestBody(json)).build())
-    }
 
     // ── household: timers, lists, notes ─────────────────────────────────────
     private fun post(path: String, body: JSONObject, client: OkHttpClient = HTTP): JSONObject =

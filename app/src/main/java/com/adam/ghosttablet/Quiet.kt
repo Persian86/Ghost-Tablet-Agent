@@ -39,7 +39,6 @@ object Quiet {
     }
 
     fun active(ctx: Context) = snap(ctx).optBoolean("active")
-    fun meActive(ctx: Context) = snap(ctx).optJSONObject("me")?.optBoolean("active") ?: false
     fun houseActive(ctx: Context) = snap(ctx).optJSONObject("house")?.optBoolean("active") ?: false
     fun androidSync(ctx: Context) = snap(ctx).optBoolean("android_sync", true)
 
@@ -120,18 +119,6 @@ object Quiet {
         } catch (_: SecurityException) { }
     }
 
-    /**
-     * Android's Do Not Disturb was switched by the user (quick settings, a routine…):
-     * returns the Ghost change to make — true (turn on), false (off) — or null for none.
-     */
-    fun androidChanged(ctx: Context): Boolean? {
-        if (System.currentTimeMillis() < ignoreFilterUntil || !androidSync(ctx)) return null
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val androidOn = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-        if (!androidOn) sp(ctx).edit().putBoolean("android_by_ghost", false).apply()
-        return if (androidOn != meActive(ctx)) androidOn else null
-    }
-
     // ── things that get through ──────────────────────────────────────────────
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -169,13 +156,4 @@ object Quiet {
         try { nm.notify((System.currentTimeMillis() % 100000).toInt() + 500_000, n) } catch (_: SecurityException) { }
     }
 
-    /** The phone's starred contacts — they're favourites too (Android lets them ring through). */
-    fun starredContacts(ctx: Context): List<String> {
-        return try {
-            ctx.contentResolver.query(ContactsContract.Contacts.CONTENT_URI,
-                arrayOf(ContactsContract.Contacts.DISPLAY_NAME), "${ContactsContract.Contacts.STARRED}=1", null, null)
-                ?.use { c -> buildList { while (c.moveToNext()) c.getString(0)?.let { if (it.isNotBlank()) add(it) } } }
-                ?: emptyList()
-        } catch (_: SecurityException) { emptyList() }
-    }
 }

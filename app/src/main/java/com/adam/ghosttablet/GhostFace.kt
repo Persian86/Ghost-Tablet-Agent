@@ -194,10 +194,6 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         if(paused || !isShown || renderer?.requestGreeting()!=true)return false
         surface?.requestFrame();return true
     }
-    fun performSwoop():Boolean {
-        if(paused || !isShown || renderer?.requestSwoop()!=true)return false
-        surface?.requestFrame();return true
-    }
     fun performGesture(name:String):Boolean {
         if(paused || !isShown || state !in setOf("idle","ready") || renderer?.requestGesture(name)!=true)return false
         surface?.requestFrame();return true

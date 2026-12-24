@@ -670,23 +670,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── section 5: tile, widget, briefing ────────────────────────────────────
-    private fun shortcutsHelp() {
-        val b = AlertDialog.Builder(this)
-            .setTitle("One-tap Ghost")
-            .setMessage("• Quick tile: pull down the notification shade, tap ✎ (edit), drag “Ghost” into your tiles. " +
-                    "One tap talks; tap again to stop.\n\n• Widget: long-press the home screen → Widgets → Ghost. " +
-                    "It has Talk and Look (camera) buttons.\n\n• Morning briefing: when you turn off your morning alarm, " +
-                    "Ghost says good morning with the weather, your calendar and the news.")
-            .setNegativeButton("Done", null)
-        if (Build.VERSION.SDK_INT >= 33) {
-            b.setPositiveButton("Add the tile now") { _, _ ->
-                val sbm = getSystemService(android.app.StatusBarManager::class.java)
-                sbm.requestAddTileService(ComponentName(this, GhostTileService::class.java), "Ghost",
-                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat_ghost), mainExecutor) { }
-            }
-        }
-        b.show()
-    }
 
     // ── section 4: camera & send to PC ───────────────────────────────────────
     private var camera: CameraPane? = null
@@ -740,46 +723,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── section 3: location, home & car ──────────────────────────────────────
-    private val backgroundLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) Places.registerAll(this)
-        else toast("Without “Allow all the time”, Ghost can't notice you leaving or getting home.")
-    }
-    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
-            Places.registerAll(this)
-            // Android asks for "all the time" separately, after the normal location permission
-            AlertDialog.Builder(this)
-                .setMessage("To notice when you leave and get home, Ghost needs location “Allow all the time”. " +
-                        "On the next screen, choose that option.")
-                .setPositiveButton("OK") { _, _ -> backgroundLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
-                .setNegativeButton("Not now", null).show()
-        }
-    }
-    private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) pickCar()
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun pickCar() {
-        val bt = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
-        val names = try { bt?.bondedDevices?.mapNotNull { it.name }?.sorted() } catch (_: SecurityException) { null }
-        if (names.isNullOrEmpty()) { toast("No paired Bluetooth devices found."); return }
-        val chosen = BooleanArray(names.size) { names[it] in Prefs.carNames(this) }
-        AlertDialog.Builder(this)
-            .setTitle("Which is your car?")
-            .setMultiChoiceItems(names.toTypedArray(), chosen) { _, i, on -> chosen[i] = on }
-            .setPositiveButton("Save") { _, _ ->
-                Prefs.setCarNames(this, names.filterIndexed { i, _ -> chosen[i] }.toSet())
-            }
-            .setNegativeButton("Cancel", null).show()
-    }
 
     // ── section 2: music & phone modes ───────────────────────────────────────
     // ── section 1: messages & calls ──────────────────────────────────────────
-    private val multiPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        val denied = r.filterValues { !it }.keys.map { it.substringAfterLast('.').lowercase().replace('_', ' ') }
-        if (denied.isNotEmpty()) toast("Not allowed: ${denied.joinToString()}. You can change this in Android Settings → Apps → Ghost.")
-    }
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 

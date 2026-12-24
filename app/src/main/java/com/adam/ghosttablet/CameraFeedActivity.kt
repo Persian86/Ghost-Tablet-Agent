@@ -47,6 +47,7 @@ class CameraFeedActivity : AppCompatActivity() {
         web = WebView(this).apply {
             settings.javaScriptEnabled = true            // the page reconnects dropped feeds and handles taps
             settings.mediaPlaybackRequiresUserGesture = false
+            settings.allowFileAccess = false; settings.allowContentAccess = false
             setBackgroundColor(Color.BLACK)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest): Boolean {
@@ -61,7 +62,8 @@ class CameraFeedActivity : AppCompatActivity() {
                 override fun onReceivedSslError(view: WebView, handler: android.webkit.SslErrorHandler,
                                                 error: android.net.http.SslError) {
                     val x = if (Build.VERSION.SDK_INT >= 29) error.certificate.x509Certificate else null
-                    if (x != null && Tls.on() && Tls.sha256(x) == Tls.pin) handler.proceed() else handler.cancel()
+                    if (x != null && Tls.on() && Tls.sha256(x) == Tls.pin &&
+                        HubCameraLink.sameOrigin(Prefs.server(this@CameraFeedActivity), error.url)) handler.proceed() else handler.cancel()
                 }
             }
         }
