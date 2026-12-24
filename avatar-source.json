@@ -3,6 +3,7 @@
   "source_path": "shared/android-avatar",
   "schema": 1,
   "sha256": {
+    "GalaxyField.kt": "e588945e5c5c2e570c3defe3488ef86ad487c4d27afa73613e5e194987101e6e",
     "GhostActing.kt": "3c978041c2fba0dd364b941de9ba3ddc9a59789d5572c33f62c8c1d5d88c33c9",
     "GhostFaceMotion.kt": "4fdf8560b2ad95a69e226a92b8f2b952ea9ffe25edef298914d8acded32cde5b",
     "GhostFrameCadence.kt": "d72e90270167a45d90b955110b92befef27d1799d3e54ca4c4d6e2cdd73e2c2f",
@@ -12,7 +13,9 @@
     "GhostMind.kt": "4cea06447beab55a382de4230995c91b7b52803ef9976149f89a580ef910509b",
     "GhostMotion.kt": "ccd9fd3461564124d14635c695cfb2e24f1f6fc52496e50dec282ea3cef0346f",
     "GhostRecovery.kt": "9abd7700852a3b78ee8697e53f04f7ee637ab7b05a46d2c361b77f84024b1324",
-    "GhostRenderer.kt": "ab15859c88326c04e4e14b1dc8e702e07c0013826223af87c68f369266cfc275",
-    "GhostSoftMotion.kt": "3ec821174a99ccb3a4a1b8e28dd3171d7deffaea78b376e54af36cbc13244275"
+    "GhostRenderer.kt": "acfbcf85df90dccc3188e7f1a42f9015f8666e6f850c69070d7ae29a382743d2",
+    "GhostSoftMotion.kt": "3ec821174a99ccb3a4a1b8e28dd3171d7deffaea78b376e54af36cbc13244275",
+    "GlassArt.kt": "6384693eab4ba37ef49833416e9c65dff19d8b80adfe716b43e13d6c0079cd24",
+    "GlassSoul.kt": "6ce8f2ae22c3b83dcca6ff7c9b732ad18a623c0800bebb5fdce65922385dff02"
   }
 }

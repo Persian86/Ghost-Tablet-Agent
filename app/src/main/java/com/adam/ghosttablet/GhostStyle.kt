@@ -14,9 +14,9 @@ internal object GhostModes {
 
 internal object GhostStyle {
     private val hats=listOf("auto","none","witch_hat","santa_hat","party_hat","beanie")
-    private val palettes=setOf("classic","pink","mint","glow")
+    private val palettes=setOf("galaxy","classic","pink","mint","glow")
     private fun prefs(c:Context)=c.getSharedPreferences("ghost_character",Context.MODE_PRIVATE)
-    fun palette(c:Context)=prefs(c).getString("palette","classic").orEmpty().takeIf { it in palettes }?:"classic"
+    fun palette(c:Context)=prefs(c).getString("palette","galaxy").orEmpty().takeIf { it in palettes }?:"galaxy"
     fun accessory(c:Context,seasonal:String):String {
         // Security Guard dresses Ghost first: a guard's cap on duty.
         if(GhostModes.guard) return "guard_cap"
@@ -32,8 +32,8 @@ internal object GhostStyle {
     fun temperament(c:Context)=prefs(c).getString("temperament","playful").takeIf{it in listOf("playful","calm","quiet")}?:"playful"
     fun menu(c:Context,anchor:View):Boolean {
         val p=PopupMenu(c,anchor)
-        val keys=listOf("classic","pink","mint","glow")
-        listOf("Classic / seasonal accent","Rose pink","Soft mint","Glow in the dark").forEachIndexed { i,label ->
+        val keys=listOf("galaxy","classic","pink","mint","glow")
+        listOf("Galaxy glass","White sheet / seasonal accent","Rose pink","Soft mint","Glow in the dark").forEachIndexed { i,label ->
             p.menu.add(0,i, i,label).apply { isCheckable=true;isChecked=palette(c)==keys[i] }
         }
         p.menu.add(0,10,10,"Trailing wisp").apply { isCheckable=true;isChecked=wisp(c) }
@@ -55,7 +55,7 @@ internal object GhostStyle {
                 return@setOnMenuItemClickListener true
             }
             val e=prefs(c).edit()
-            when(item.itemId) { in 40..42 -> e.putString("temperament",listOf("playful","calm","quiet")[item.itemId-40]); in 0..3 -> e.putString("palette",keys[item.itemId]);10 -> e.putBoolean("wisp",!wisp(c));11 -> e.putBoolean("translucent",!translucent(c));12 -> e.putBoolean("glasses",!glasses(c));13 -> e.putBoolean("bowTie",!bowTie(c));in 20..25 -> e.putString("hat",hats[item.itemId-20]) }
+            when(item.itemId) { in 40..42 -> e.putString("temperament",listOf("playful","calm","quiet")[item.itemId-40]); in 0..4 -> e.putString("palette",keys[item.itemId]);10 -> e.putBoolean("wisp",!wisp(c));11 -> e.putBoolean("translucent",!translucent(c));12 -> e.putBoolean("glasses",!glasses(c));13 -> e.putBoolean("bowTie",!bowTie(c));in 20..25 -> e.putString("hat",hats[item.itemId-20]) }
             e.apply();revision++;true
         }
         p.show();return true

@@ -245,6 +245,9 @@ private class GhostLoadingFace(context: Context) : View(context) {
     private val shading=LinearGradient(10f,20f,90f,85f,
         intArrayOf(Color.WHITE,Color.rgb(247,246,251),Color.rgb(202,201,217)),
         floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+    private val glass=LinearGradient(12f,8f,86f,96f,
+        intArrayOf(Color.rgb(58,64,140),Color.rgb(28,25,66),Color.rgb(92,36,104)),
+        floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
     private val cloth=Path().apply {
         moveTo(18f,78f)
         cubicTo(9f,70f,0f,64f,8f,59f)
@@ -287,9 +290,14 @@ private class GhostLoadingFace(context: Context) : View(context) {
         canvas.scale(size/100f,size/100f)
         paint.style=Paint.Style.FILL
         paint.color=Color.WHITE
-        paint.shader=shading
+        val galaxy=GhostStyle.palette(context)=="galaxy"
+        paint.shader=if(galaxy)glass else shading
         canvas.drawPath(cloth,paint)
         paint.shader=null
+        if(galaxy) {
+            paint.style=Paint.Style.STROKE;paint.strokeWidth=1.1f;paint.color=Color.rgb(150,150,214)
+            canvas.drawPath(cloth,paint);paint.style=Paint.Style.FILL
+        }
         paint.color=Color.rgb(222,220,233)
         canvas.drawOval(32f,32f,47f,50f,paint)
         canvas.drawOval(53f,32f,68f,50f,paint)
