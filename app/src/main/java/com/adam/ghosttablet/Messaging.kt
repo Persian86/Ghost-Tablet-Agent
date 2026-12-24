@@ -35,7 +35,7 @@ class Messaging(private val ctx: Context) : PhoneSkill {
             "confirmed" to b("true only after the user confirmed the exact wording"),
             required = listOf("to", "text", "confirmed"))
         d.add("find_contact", "Look up a contact's phone numbers on this phone by name.",
-            "name" to s("Contact name, e.g. Hayley or Mum"), required = listOf("name"))
+            "name" to s("Contact name, e.g. Jane or Mum"), required = listOf("name"))
         d.add("send_text", "Send an SMS from this phone to a contact name or number. For WhatsApp etc. use " +
                 "reply_to_message. Read it back and get a clear yes first.",
             "to" to s("Contact name or phone number"), "text" to s("The message"),
@@ -116,7 +116,7 @@ class Messaging(private val ctx: Context) : PhoneSkill {
         return list.joinToString("\n") { "${it.name} — ${it.label}: ${it.number}" }
     }
 
-    /** "Hayley" → a number, or an explanation. A number is passed straight through. */
+    /** "Jane" → a number, or an explanation. A number is passed straight through. */
     fun resolve(to: String): Pair<String?, String> {
         val digits = to.filter { it.isDigit() || it == '+' }
         if (digits.length >= 6 && digits.length >= to.count { it.isLetterOrDigit() } - 1) return digits to to

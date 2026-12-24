@@ -55,7 +55,7 @@ class GhostNotificationListener : NotificationListenerService() {
             return flat.split(":").any { it == me }
         }
 
-        /** Best match for "reply to Hayley": newest reply-able message whose sender/chat contains the name. */
+        /** Best match for "reply to Jane": newest reply-able message whose sender/chat contains the name. */
         fun findReplyable(to: String, app: String?): Msg? {
             val n = to.lowercase().trim()
             val a = app?.lowercase()?.trim().orEmpty()
@@ -102,7 +102,7 @@ class GhostNotificationListener : NotificationListenerService() {
             return
         }
 
-        // ── incoming call → "Hayley is calling" ──
+        // ── incoming call → "Jane is calling" ──
         if (n.category == Notification.CATEGORY_CALL) {
             if (title.isNotBlank() && Prefs.announceCalls(this) && (!Quiet.active(this) || Quiet.isFavourite(this, title)) &&
                 once("call:$title", 45_000)) {

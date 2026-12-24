@@ -37,7 +37,7 @@ class CompanionAttentionTest {
         assertTrue(after>=0 && after<=before)
     }
     @Test fun finalTranscriptsChooseOnlyUnambiguousCards() {
-        assertEquals(ResponseTopic.Topic.WEATHER,ResponseTopic.from("Will it rain in Sunbury?"))
+        assertEquals(ResponseTopic.Topic.WEATHER,ResponseTopic.from("Will it rain in Richmond?"))
         assertEquals(ResponseTopic.Topic.TIMERS,ResponseTopic.from("Set a pasta timer for ten minutes"))
         assertEquals(ResponseTopic.Topic.CALENDAR,ResponseTopic.from("What's on my calendar?"))
         assertNull(ResponseTopic.from("Tell me a joke"))
