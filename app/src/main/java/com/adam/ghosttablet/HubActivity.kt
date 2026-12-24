@@ -207,14 +207,23 @@ class HubActivity : AppCompatActivity() {
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        intent?.let {openAskedPage(it)}
         if(intent?.getBooleanExtra("open_marquee",false)==true)hubPages.openMarqueePage()
         if(intent?.getBooleanExtra("open_youtube",false)==true)openYouTube(intent)
         if (intent?.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent)) ui.postDelayed({ toggleTalk() }, 500)
     }
 
+    /** The Galaxy test screen sends people here for these pages. Other apps can't open anything else this way. */
+    private fun openAskedPage(intent:Intent) {
+        val page=intent.getStringExtra(GalaxyActivity.OPEN_PAGE) ?: return
+        intent.removeExtra(GalaxyActivity.OPEN_PAGE)
+        listOf(HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.CALENDAR).firstOrNull {it.name==page}?.let {hubPages.select(it)}
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openAskedPage(intent)
         if(intent.getBooleanExtra("open_marquee",false))hubPages.openMarqueePage()
         if(intent.getBooleanExtra("open_youtube",false))openYouTube(intent)
         if(GhostHome.isHomeIntent(intent)) {

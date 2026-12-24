@@ -505,6 +505,7 @@ class MainActivity : AppCompatActivity() {
         }
         page.section("Home widgets & layout") {
             link(R.drawable.ic_layers,"Arrange widgets and Ghost size",{"Show, hide, resize and reorder Home widgets"}) {HubWidgetEditor.show(ctx) {}}
+            link(R.drawable.ic_ghost_line,"Try the Galaxy screen (test)",{"A new look for Home. Your normal Home stays as it is"}) {startActivity(Intent(ctx,GalaxyActivity::class.java))}
         }
         page.section("Hub screen", "Pick which lights and switches show as tiles on the server admin page → Ghost Hub tablet.") {
             toggle(R.drawable.ic_moon, "Night mode", "Just a dim clock from ${HubPrefs.nightStart(ctx)} to ${HubPrefs.nightEnd(ctx)} — a touch wakes it",
