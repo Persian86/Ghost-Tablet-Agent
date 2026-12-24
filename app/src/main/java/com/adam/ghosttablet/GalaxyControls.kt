@@ -84,7 +84,7 @@ internal object GalaxyControls {
                 addView(big(degrees(now)),LinearLayout.LayoutParams(dp(150),-2))
                 addView(button("+",false,30f,"Warmer"){nudge(1)},LinearLayout.LayoutParams(dp(64),dp(64)))
             })
-            c.optDouble("current").let {if(!it.isNaN())body.addView(Ui.text(a,"The room is ${degrees(it)}",15f,Ui.TEXT2).apply {setPadding(0,dp(10),0,0)})}
+            c.optDouble("current").let {if(!it.isNaN())body.addView(Ui.text(a,"The room is ${degrees(it)}",15f,Ui.TEXT2).apply {gravity=Gravity.CENTER;setPadding(0,dp(10),0,0)},LinearLayout.LayoutParams(-1,-2))}
             val modes=c.optJSONArray("modes");val every=(0 until (modes?.length() ?: 0)).map {modes!!.optString(it)}
             for(row in every.chunked(4))body.addView(LinearLayout(a).apply {
                 orientation=LinearLayout.HORIZONTAL
