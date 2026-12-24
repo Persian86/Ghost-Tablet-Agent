@@ -63,7 +63,7 @@ object Season {
     fun name() = if (active()) cur.optString("name") else ""
     fun emoji() = if (active()) cur.optString("emoji") else ""
     fun greeting() = if (active()) cur.optString("greeting") else ""
-    /** a birthday greeting already has the name in it ("Happy birthday, Zoey") */
+    /** a birthday greeting already has the name in it ("Happy birthday, Mia") */
     fun greetingHasName() = id() == "birthday" && cur.optString("for").isNotBlank()
     fun accessory() = if (active()) cur.optString("accessory", "none") else "none"
     fun particles(): String =

@@ -45,7 +45,7 @@ object Prefs {
     fun wakeWord(ctx: Context): Boolean = sp(ctx).getBoolean("wake_word", true)
     fun setWakeWord(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("wake_word", on).apply() }
 
-    /** Say "Hayley is calling" when a call comes in. */
+    /** Say "Jane is calling" when a call comes in. */
     fun announceCalls(ctx: Context): Boolean = sp(ctx).getBoolean("announce_calls", false)
 
     /** Read new messages aloud — only while headphones or the car are connected. */
