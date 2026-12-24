@@ -9,24 +9,32 @@ import kotlin.math.abs
 class GalaxyModelTest {
     private val wide=GalaxyLayout(1280f,800f)
     private fun build(dash:String="{}",timers:String="[]",shopping:String="[]",cameras:Int?=2,playing:String?=null,doors:List<GalaxyCard> =emptyList())=
-        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,doors,{0}) {it.optInt("remaining")}
+        GalaxyCards.build(JSONObject(dash),JSONArray(timers),JSONArray(shopping),cameras,playing,GalaxyCards.favourites(0,JSONArray()),doors,{0}) {it.optInt("remaining")}
     private fun settle(o:GalaxyOrbit){repeat(600) {o.step(1)};assertTrue(o.settled)}
 
     @Test fun worksWithNothingFromTheServer() {
-        val c=GalaxyCards.build(null,JSONArray(),null,null,null,emptyList(),{0}) {0}
-        assertEquals(listOf("cameras","shopping"),c.map {it.id});assertEquals("All done",c[1].value)
+        val c=GalaxyCards.build(null,JSONArray(),null,null,null,GalaxyCards.favourites(0,JSONArray()),emptyList(),{0}) {0}
+        assertEquals(listOf("favourites","cameras","shopping"),c.map {it.id});assertEquals("All done",c[2].value)
     }
     @Test fun showsTheSoonestTimerButNotAlarmsOrOnesAlreadyRinging() {
         val c=build(timers="""[{"kind":"alarm","remaining":5},{"kind":"timer","status":"ringing","remaining":0},
             {"kind":"timer","label":"roast","remaining":4000},{"kind":"timer","label":"eggs","remaining":252}]""").first()
         assertEquals("Eggs",c.title);assertEquals("4:12",c.value);assertEquals("4:12",c.text)
     }
-    @Test fun aLockCanNeverBeSwitchedFromACard() {
-        val c=build("""{"home":{"tiles":[{"entity_id":"lock.front","name":"Front door","state":"locked","switchable":true},
-            {"entity_id":"light.lounge","name":"Lounge","state":"on","brightness":40,"switchable":true}]}}""")
-        assertNull(c.first {it.id=="lock.front"}.entity)
-        val light=c.first {it.id=="light.lounge"}
-        assertEquals("light.lounge",light.entity);assertEquals("40%",light.value);assertEquals("light.lounge",c.first().id)
+    @Test fun favouritesAreOneCardThatSaysHowManyAreOn() {
+        fun card(chosen:Int,tiles:String)=GalaxyCards.favourites(chosen,JSONArray(tiles))
+        assertEquals("Add yours",card(0,"[]").value);assertEquals("Open",card(2,"[]").value)      // chosen, but the house can't be reached
+        assertEquals("All off",card(1,"""[{"state":"off"}]""").value);assertTrue(card(1,"""[{"state":"off"}]""").level<1f)
+        val one=card(2,"""[{"name":"Heater","state":"on"},{"name":"Lamp","state":"off"}]""");assertEquals("Heater",one.title);assertEquals("1 on",one.value)
+        val two=card(2,"""[{"name":"Heater","state":"on"},{"name":"TV","state":"playing"}]""");assertEquals("Favourites",two.title);assertEquals("2 on",two.value)
+    }
+    @Test fun devicesNobodyChoseGetNoCard() {
+        val c=build("""{"home":{"tiles":[{"entity_id":"fan.heater","name":"Heater","state":"on","switchable":true}]}}""")
+        assertTrue(c.none {it.title=="Heater"});assertEquals("favourites",c.first().id)
+    }
+    @Test fun searchingFavouritesTakesWordsInAnyOrder() {
+        val all=listOf("fan.a" to "Zoey Heater  ·  Fan","light.lounge" to "Lounge lamp  ·  Light")
+        assertEquals(listOf("fan.a"),GalaxyFavourites.find(all,"heater zoey").map {it.first});assertEquals(2,GalaxyFavourites.find(all," ").size);assertTrue(GalaxyFavourites.find(all,"garage").isEmpty())
     }
     @Test fun onlyARealAlarmInterrupts() {
         fun state(s:String)=HubSecurity.urgent(JSONObject().put("status",JSONObject().put("state",s)))
@@ -43,10 +51,9 @@ class GalaxyModelTest {
     }
     private fun door(id:String)=GalaxyCard(id,id,id,0,0,GalaxyShape.HOUSE,door=true)
     @Test fun theDoorsToOtherPagesComeAfterTheNewsAndNothingAppearsTwice() {
-        val tiles=(1..9).joinToString(",") {"""{"entity_id":"light.l$it","name":"L$it","state":"on"}"""}
-        val c=build("""{"weather":{"temp":1},"calendar":{"today":[{"title":"Swimming","time":"4:00 pm"}]},"home":{"tiles":[$tiles]}}""",
+        val c=build("""{"weather":{"temp":1},"calendar":{"today":[{"title":"Swimming","time":"4:00 pm"}]}}""",
             """[{"remaining":5}]""","""[{"done":0}]""",playing="Song",doors=listOf(door("youtube"),door("marquee")))
-        assertEquals(listOf("youtube","marquee"),c.takeLast(2).map {it.id});assertEquals(3,c.count {it.id.startsWith("light.")})
+        assertEquals(listOf("youtube","marquee"),c.takeLast(2).map {it.id});assertEquals("favourites",c[1].id)
         assertEquals(c.size,c.map {it.id}.distinct().size);assertEquals(2,c.count {it.door})
     }
     @Test fun anEmptyDayStillHasACalendarButNotWithoutOne() {

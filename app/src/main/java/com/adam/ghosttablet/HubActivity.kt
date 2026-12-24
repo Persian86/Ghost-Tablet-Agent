@@ -247,11 +247,9 @@ class HubActivity : AppCompatActivity() {
             "timer"->showUtilities()
             "music"->if(MusicLive.state.playing)MusicSheet(this@HubActivity).show() else showUtilities()
             "people"->showPeople();"fires"->showFires()
-            // A device that can't be switched from its card opens the controls.
             else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
         }}
         override fun talk()=toggleTalk()
-        override fun changed() {ui.removeCallbacks(refresh);refresh.run()}
         override fun failed() {
             HubPrefs.setGalaxy(this@HubActivity,false)
             android.widget.Toast.makeText(this@HubActivity,"This tablet couldn't draw the Galaxy screen, so the classic Home is back.",android.widget.Toast.LENGTH_LONG).show()

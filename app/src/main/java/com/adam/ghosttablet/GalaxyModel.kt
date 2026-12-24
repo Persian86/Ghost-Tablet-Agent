@@ -15,12 +15,12 @@ import kotlin.math.sin
 /** The Galaxy home screen's arithmetic, with no Android in it so it can be tested on its own. */
 
 /** What the points of light can turn into. */
-internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, BULB, SUN, CAMERA, MUSIC, LOCK, FAN, PLAY, FILM, HOUSE, NOTE, PIN, FLAME }
+internal enum class GalaxyShape { GHOST, WAVE, RING, TEXT, STAR, SUN, CAMERA, MUSIC, LOCK, PLAY, FILM, HOUSE, NOTE, PIN, FLAME }
 
-/** [id] says what a tap opens, unless [entity] is a device it can switch. A [door] only leads to a page: it has no news of its own. */
+/** [id] says what a tap opens. A [door] only leads to a page: it has no news of its own. */
 internal data class GalaxyCard(
     val id:String, val title:String, val value:String, val icon:Int, val color:Int,
-    val shape:GalaxyShape, val text:String="", val level:Float=1f, val entity:String?=null, val door:Boolean=false)
+    val shape:GalaxyShape, val text:String="", val level:Float=1f, val door:Boolean=false)
 
 internal object GalaxyCards {
     const val AMBER=0xFFFFB13D.toInt(); const val YELLOW=0xFFFFE25C.toInt(); const val VIOLET=0xFFB9A6FF.toInt()
@@ -38,29 +38,24 @@ internal object GalaxyCards {
     /** Seconds left, counting down from when the list of timers arrived. */
     fun remaining(t:JSONObject,arrived:Long,now:Long)=(t.optInt("remaining")-((now-arrived)/1000).toInt()).coerceAtLeast(0)
 
+    /** On, open or running: worth lighting up. */
+    fun on(tile:JSONObject)=tile.optString("state") in setOf("on","playing","open","heat","cool","heat_cool")
+    /** One card for everything the person has pinned. The star is bright while any of it is on. */
+    fun favourites(chosen:Int,tiles:JSONArray):GalaxyCard {
+        val lit=objects(tiles).filter(::on)
+        val value=if(chosen==0)"Add yours" else if(tiles.length()==0)"Open" else if(lit.isEmpty())"All off" else "${lit.size} on"
+        return GalaxyCard("favourites",lit.singleOrNull()?.optString("name")?.ifBlank {null} ?: "Favourites",value,R.drawable.ic_star,YELLOW,GalaxyShape.STAR,
+            level=if(lit.isEmpty()).35f else 1f)
+    }
+
     /** What's happening now comes first, then the [doors] to the other pages. [remaining] gives the seconds left on a timer. */
-    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,doors:List<GalaxyCard>,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
+    fun build(dash:JSONObject?,timers:JSONArray,shopping:JSONArray?,cameras:Int?,playing:String?,favourites:GalaxyCard,doors:List<GalaxyCard>,sky:(Int)->Int,remaining:(JSONObject)->Int):List<GalaxyCard> {
         val out=ArrayList<GalaxyCard>()
         objects(timers).filter {it.optString("kind","timer")=="timer" && it.optString("status")!="ringing"}.minByOrNull(remaining)?.let {t->
             val left=clock(remaining(t))
             out+=GalaxyCard("timer",nice(t.optString("label")).ifBlank {"Timer"},left,R.drawable.ic_timer,AMBER,GalaxyShape.TEXT,left)
         }
-        val tiles=objects(dash?.optJSONObject("home")?.optJSONArray("tiles"))
-        fun on(t:JSONObject)=t.optString("state") in setOf("on","playing","open","unlocked","heat","cool","heat_cool")
-        // Lights that are on come first, then locks and fans; every other device is on the controls page.
-        val shown=tiles.filter {it.optString("entity_id").substringBefore('.') in setOf("light","lock","fan")}
-            .sortedBy {when {it.optString("entity_id").startsWith("light.") && on(it)->0;it.optString("entity_id").startsWith("lock.")->1;on(it)->2;else->3}}
-        for(t in shown.take(3)) {
-            val domain=t.optString("entity_id").substringBefore('.')
-            val bright=if(t.has("brightness"))t.optInt("brightness").coerceIn(0,100) else null
-            val value=if(domain=="light" && on(t) && bright!=null)"$bright%" else nice(t.optString("state").replace('_',' '))
-            out+=GalaxyCard(t.optString("entity_id"),t.optString("name"),value,
-                when(domain) {"lock"->R.drawable.ic_lock;"fan"->R.drawable.ic_fan;else->R.drawable.ic_bulb},
-                when(domain) {"lock"->GREEN;"fan"->SKY;else->YELLOW},
-                when(domain) {"lock"->GalaxyShape.LOCK;"fan"->GalaxyShape.FAN;else->GalaxyShape.BULB},
-                level=if(domain!="light")1f else if(!on(t)).18f else (bright ?: 100)/100f*.8f+.2f,
-                entity=t.optString("entity_id").takeIf {t.optBoolean("switchable") && domain!="lock"})
-        }
+        out+=favourites
         out+=GalaxyCard("cameras","Cameras",when(cameras) {null->"Open";0->"None yet";else->"$cameras live"},R.drawable.ic_camera,VIOLET,GalaxyShape.CAMERA)
         playing?.takeIf {it.isNotBlank()}?.let {out+=GalaxyCard("music","Playing now",it,R.drawable.ic_music,PINK,GalaxyShape.MUSIC)}
         dash?.optJSONObject("weather")?.takeIf {it.has("temp")}?.let {w->
