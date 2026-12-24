@@ -61,11 +61,11 @@ class HubPageLayoutTest {
         assertEquals(View.VISIBLE,layout.ghost.visibility);assertEquals(700 to 600,layout.ghost.measured)
     }
 
-    @Test fun onlyOneGhostOnTheGalaxyHomeAndTheClassicOneMovesWithItsPage() {
-        val home=View(28,72,124,140);val layout=Layout(View(0,0,700,600),View(0,600,144,144),home);layout.navigation.galaxy=true
-        layout.onLayout(true,0,0,800,800);assertEquals(View.GONE,layout.ghost.visibility)
-        layout.navigation.select(HubNavigation.Page.NEWS);layout.onLayout(true,0,0,800,800)
-        assertEquals(View.VISIBLE,layout.ghost.visibility);assertEquals(124 to 140,layout.ghost.measured)
+    @Test fun theGalaxyScreenHasAGhostOfItsOwn() {
+        val layout=Layout(View(0,0,700,600),View(0,600,144,144),null);layout.navigation.galaxy=true          // the classic Home isn't there
+        for(page in listOf(HubNavigation.Page.HOME,HubNavigation.Page.DOOR)) {
+            layout.navigation.select(page);layout.onLayout(true,0,0,800,800);assertEquals(View.GONE,layout.ghost.visibility)
+        }
     }
 
     @Test fun portraitLandscapeAndRepeatedPageChangesKeepOneUnclippedAvatar() {

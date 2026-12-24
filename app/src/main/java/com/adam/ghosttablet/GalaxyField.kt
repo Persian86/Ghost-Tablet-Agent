@@ -284,13 +284,13 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             GalaxyShape.STAR->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.SUN->rgb("#D8F6FF","#58CCFF","#5B7CFF")
             GalaxyShape.CAMERA->rgb("#8FE3FF","#B9A6FF","#E07BFF");GalaxyShape.MUSIC->rgb("#FFB08A","#FF6FA8","#B66BFF")
             GalaxyShape.LOCK->rgb("#C9FFD8","#4FE6A4","#3FC4E0")
-            GalaxyShape.PLAY,GalaxyShape.FLAME->rgb("#FFD08A","#FF7A5C","#FF4F8B");GalaxyShape.FILM,GalaxyShape.HOUSE->rgb("#8FE3FF","#8E7BFF","#E07BFF")
+            GalaxyShape.PLAY,GalaxyShape.FLAME,GalaxyShape.HEART->rgb("#FFD08A","#FF7A5C","#FF4F8B");GalaxyShape.FILM,GalaxyShape.HOUSE->rgb("#8FE3FF","#8E7BFF","#E07BFF")
             GalaxyShape.NOTE->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.PIN->rgb("#C9FFD8","#4FE6A4","#3FC4E0")
         }
         val GLOW=mapOf(GalaxyShape.GHOST to rgb("#7B6BFF"),GalaxyShape.WAVE to rgb("#FF6482"),GalaxyShape.RING to rgb("#6E96FF"),
             GalaxyShape.TEXT to rgb("#FFA032"),GalaxyShape.STAR to rgb("#FFD750"),GalaxyShape.SUN to rgb("#46BEFF"),
             GalaxyShape.CAMERA to rgb("#AF96FF"),GalaxyShape.MUSIC to rgb("#FF64A0"),GalaxyShape.LOCK to rgb("#46E19B"),
-            GalaxyShape.PLAY to rgb("#FF6E5A"),GalaxyShape.FLAME to rgb("#FF6E5A"),GalaxyShape.FILM to rgb("#9A86FF"),GalaxyShape.HOUSE to rgb("#9A86FF"),
+            GalaxyShape.PLAY to rgb("#FF6E5A"),GalaxyShape.FLAME to rgb("#FF6E5A"),GalaxyShape.HEART to rgb("#FF5F8A"),GalaxyShape.FILM to rgb("#9A86FF"),GalaxyShape.HOUSE to rgb("#9A86FF"),
             GalaxyShape.NOTE to rgb("#FFD750"),GalaxyShape.PIN to rgb("#46E19B"))
         const val POINT_V="""
             attribute vec4 aPoint; attribute vec2 aLook;
@@ -411,6 +411,10 @@ internal object GalaxyShapes {
             c.drawPath(Path().apply {moveTo(150f,284f);cubicTo(96f,212f,58f,172f,58f,116f);cubicTo(58f,64f,98f,24f,150f,24f);cubicTo(202f,24f,242f,64f,242f,116f);cubicTo(242f,172f,204f,212f,150f,284f);close()},p.solid())
             c.drawCircle(150f,114f,36f,cut.solid())
         }
+        GalaxyShape.HEART->c.drawPath(Path().apply {
+            moveTo(150f,272f);cubicTo(60f,204f,22f,160f,22f,108f);cubicTo(22f,62f,56f,32f,94f,32f);cubicTo(118f,32f,138f,44f,150f,64f)
+            cubicTo(162f,44f,182f,32f,206f,32f);cubicTo(244f,32f,278f,62f,278f,108f);cubicTo(278f,160f,240f,204f,150f,272f);close()
+        },p.solid())
         GalaxyShape.FLAME->{
             c.drawPath(Path().apply {moveTo(158f,18f);cubicTo(170f,84f,246f,112f,246f,190f);cubicTo(246f,246f,204f,284f,150f,284f);cubicTo(96f,284f,54f,246f,54f,190f);cubicTo(54f,150f,80f,128f,92f,98f);cubicTo(106f,116f,110f,128f,118f,138f);cubicTo(142f,104f,148f,62f,158f,18f);close()},p.solid())
             c.drawPath(Path().apply {moveTo(152f,170f);cubicTo(162f,198f,192f,206f,192f,238f);cubicTo(192f,258f,174f,272f,150f,272f);cubicTo(126f,272f,108f,258f,108f,238f);cubicTo(108f,212f,140f,202f,152f,170f);close()},cut.solid())

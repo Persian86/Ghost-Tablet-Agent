@@ -499,6 +499,9 @@ class MainActivity : AppCompatActivity() {
             val m = withContext(Dispatchers.IO) { try { ServerApi(this@MainActivity).modes() } catch (_: Exception) { null } }
             if (m != null) { modeState = m; GhostModes.set(m); settingsPage?.refresh() }
         }
+        page.section("Health") {
+            link(R.drawable.ic_heart,"Is everything working?",{"The server, cameras, tablets, room screens and more"}) {GalaxyHealth.show(this@MainActivity)}
+        }
         page.section("Home Assistant") {
             link(R.drawable.ic_layers,"Rooms dashboard address",{HubFloorPlanSettings.roomsUrl(ctx).let {if(it.isBlank())"Set the floor-plan address first" else if(HubFloorPlanSettings.roomsSet(ctx))it else "$it (automatic)"}}) {HubFloorPlanSettings.editRooms(ctx)}
             link(R.drawable.ic_layers,"Floor-plan dashboard address",{HubFloorPlanSettings.url(ctx).ifBlank {"Not configured"}}) {HubFloorPlanSettings.edit(ctx)}

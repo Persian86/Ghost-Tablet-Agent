@@ -27,7 +27,7 @@ import androidx.core.view.WindowInsetsControllerCompat
  * camera passwords or Home Assistant token ever reach this device.
  * Tap a camera in the grid to see just that one; ✕ or Back closes it.
  * Closes itself after 10 minutes so a forgotten feed doesn't stream all night.
- * Also shows Ghost Server's live family-location map (/track/<token>) for up to an hour.
+ * Also shows Ghost Server's live family-location map (/family/<token>, or /track/<token> for one person) for up to an hour.
  */
 class CameraFeedActivity : AppCompatActivity() {
     private lateinit var web: WebView
@@ -67,12 +67,14 @@ class CameraFeedActivity : AppCompatActivity() {
         }
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val d = resources.displayMetrics.density
+        // a map has its list along the bottom, so its ✕ is at the top
+        val map = HubCameraLink.isMap(intent.getStringExtra(EXTRA_PATH).orEmpty())
         root.addView(TextView(this).apply {
-            text = "✕"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = "✕"; contentDescription = "Close"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#99000000")) }
             setOnClickListener { finish() }
-        }, FrameLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt(), Gravity.BOTTOM or Gravity.END).apply {
-            setMargins(0, 0, (20 * d).toInt(), (20 * d).toInt())
+        }, FrameLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt(), (if (map) Gravity.TOP else Gravity.BOTTOM) or Gravity.END).apply {
+            setMargins(0, (16 * d).toInt(), (16 * d).toInt(), (20 * d).toInt())
         })
         setContentView(root)
         load(intent)

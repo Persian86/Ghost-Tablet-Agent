@@ -111,6 +111,9 @@ class ServerApi(private val ctx: Context) {
     fun marqueeLaunch():JSONObject = exec(auth(Request.Builder().url("$base/api/v1/marquee/launch")).get().build())
 
     /** Everything that can be a favourite, and what the chosen ones are doing now. */
+    fun weatherPage(): JSONObject = get("/api/v1/weather")
+    fun news(section: String): JSONObject = get("/api/v1/news?section=" + java.net.URLEncoder.encode(section, "UTF-8"))
+    fun houseHealth(fresh: Boolean): JSONObject = get("/api/v1/house-health" + if (fresh) "?fresh=1" else "")
     fun homeEntities(): JSONObject = get("/api/v1/home/entities")
     fun homeTiles(ids: List<String>): JSONObject =
         get("/api/v1/home/tiles?ids=" + java.net.URLEncoder.encode(ids.joinToString(","), "UTF-8"))
@@ -251,11 +254,8 @@ class ServerApi(private val ctx: Context) {
     }
 
     /** Family members' locations from Home Assistant (where, moving, distance and drive time home). */
-    fun people(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/people")).get().build(), SLOW)
-    /** A live map link (/track/<token>) for one person — opens in CameraFeedActivity. */
-    fun trackPerson(person: String): JSONObject =
-        exec(auth(Request.Builder().url("$base/api/v1/people/track"))
-            .post(JSONObject().put("person", person).toString().toRequestBody(json)).build(), SLOW)
+    /** A live map link with everyone on it. */
+    fun familyMap(): JSONObject = post("/api/v1/people/map", JSONObject())
     /** VicEmergency warnings and fires near home, most serious first. */
     fun fires(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/fires")).get().build(), SLOW)
 

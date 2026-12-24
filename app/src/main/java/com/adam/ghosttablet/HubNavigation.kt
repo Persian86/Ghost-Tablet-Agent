@@ -2,14 +2,12 @@ package com.adam.ghosttablet
 
 /** Presentation only: navigation never starts/stops a microphone or a voice session. */
 internal class HubNavigation {
-    enum class Page(val title:String) { HOME("Home"), NEWS("Weather & news"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), MARQUEE("Marquee"), YOUTUBE("YouTube"), CALENDAR("Calendar"), NOTES("Notes"), SHOPPING("Shopping"), SECURITY("Security") }
-    /** Home is the Galaxy screen, where Ghost listens and talks, and the classic Home becomes [Page.NEWS]. */
+    enum class Page(val title:String) { HOME("Home"), DOOR("Front door"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), MARQUEE("Marquee"), YOUTUBE("YouTube"), SPOTIFY("Spotify"), CALENDAR("Calendar"), NOTES("Notes"), SHOPPING("Shopping"), SECURITY("Security") }
+    /** Home is the Galaxy screen, where Ghost listens and talks, and the front door has a page of its own. */
     var galaxy=false
-    val ring get()=if(galaxy)listOf(Page.HOME,Page.NEWS)+RING.drop(1) else RING
+    val ring get()=if(galaxy)listOf(Page.HOME,Page.DOOR)+RING.drop(1) else RING
     /** Ghost himself is on the screen, so a conversation can happen right here. */
     val withGhost get()=page==Page.GHOST || (galaxy && page==Page.HOME)
-    /** Where the classic Home is. */
-    val classicPage get()=if(galaxy)Page.NEWS else Page.HOME
     private val ghostPage get()=if(galaxy)Page.HOME else Page.GHOST
     var page=Page.HOME;private set
     var talking=false;private set
@@ -21,7 +19,7 @@ internal class HubNavigation {
     }
     fun openMarquee(){page=Page.MARQUEE;voiceReturn=if(talking)Page.MARQUEE else null}
     fun openYouTube(){page=Page.YOUTUBE;voiceReturn=if(talking)Page.YOUTUBE else null}
-    fun select(value:Page){page=if(value==Page.NEWS && !galaxy)Page.HOME else value;if(value!=Page.GHOST)voiceReturn=null}
+    fun select(value:Page){page=if(value==Page.DOOR && !galaxy)Page.HOME else value;if(value!=Page.GHOST)voiceReturn=null}
     fun home(hasSession:Boolean) {voiceReturn=null;page=if(hasSession)ghostPage else Page.HOME}
     fun swipe(direction:Int) {
         if(direction==0)return
@@ -59,7 +57,7 @@ internal class HubNavigation {
         /** Pages that play video: they stay put while something is playing. */
         val MEDIA=setOf(Page.MARQUEE,Page.YOUTUBE)
         /** The swipe ring, in the order asked for. Security is opened from the pages panel only. */
-        val RING=Page.values().filter {it!=Page.SECURITY && it!=Page.NEWS}
+        val RING=Page.values().filter {it!=Page.SECURITY && it!=Page.DOOR}
         private val ACTIVE=setOf("connecting","listening","thinking","speaking","processing")
         fun stateForSession(state:String,hasSession:Boolean)=if(!hasSession && state in ACTIVE)"idle" else state
     }

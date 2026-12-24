@@ -114,7 +114,7 @@ class Capabilities(private val ctx: Context) {
             "marquee_player" -> MarqueeVoiceBridge.call(args)
             "open_camera_view" -> {
                 val path = args.optString("path")
-                if (!path.startsWith("/cam/") && !path.startsWith("/track/")) "failed: not a camera or map link"
+                if (!path.startsWith("/cam/") && !path.startsWith("/track/") && !path.startsWith("/family/")) "failed: not a camera or map link"
                 else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras")),
                     "Live: " + args.optString("title", "Cameras"))
                     .let { if (it == "done") "showing it on screen" else it }

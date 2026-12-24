@@ -1,16 +1,12 @@
 package com.adam.ghosttablet
 
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.Window
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
-import kotlin.math.min
 
 /** Which tiles go round on the Galaxy screen, and in what order. Kept on this device. */
 internal object GalaxyArrange {
@@ -23,7 +19,7 @@ internal object GalaxyArrange {
 
     fun show(a:AppCompatActivity,all:List<GalaxyCard>,changed:()->Unit) {
         fun dp(v:Int)=Ui.dp(a,v)
-        val dialog=Dialog(a).apply {requestWindowFeature(Window.FEATURE_NO_TITLE)}
+        val dialog=GalaxyPanel(a)
         val rows=LinearLayout(a).apply {orientation=LinearLayout.VERTICAL}
         var order=all.map {it.id};var hidden=setOf<String>();var draw={}
         fun read() {val mine=words(a,"galaxy_order");order=mine.filter {id->all.any {it.id==id}}+all.map {it.id}.filter {it !in mine};hidden=words(a,"galaxy_hidden").toSet()}
@@ -52,12 +48,10 @@ internal object GalaxyArrange {
         head.addView(Ui.text(a,"Arrange tiles",22f,Ui.TEXT,Ui.MEDIUM),LinearLayout.LayoutParams(0,-2,1f))
         head.addView(button("Reset","Put every tile back where it was"){save(a,emptyList(),emptySet());read();draw();changed()})
         head.addView(Ui.iconButton(a,R.drawable.ic_close,"Close",44,Ui.SURFACE2,Ui.TEXT2,border=false) {dialog.dismiss()},LinearLayout.LayoutParams(dp(44),dp(44)).apply {leftMargin=dp(8)})
-        dialog.setContentView(LinearLayout(a).apply {
+        val content=LinearLayout(a).apply {
             orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(16),dp(16),dp(16));background=Ui.round(Color.rgb(12,12,32),dp(28).toFloat(),0x33FFFFFF,dp(1))
             addView(head);addView(ScrollView(a).apply {isVerticalScrollBarEnabled=false;addView(rows)},LinearLayout.LayoutParams(-1,-2,1f))
-        })
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(min((a.resources.displayMetrics.widthPixels*.94f).toInt(),dp(600)),-2)
-        read();draw();dialog.show()
+        }
+        read();draw();dialog.open(content,600)
     }
 }
