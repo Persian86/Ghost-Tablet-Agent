@@ -43,7 +43,7 @@ internal object GalaxyCards {
     /** One card for everything the person has pinned. The star is bright while any of it is on. */
     fun favourites(chosen:Int,tiles:JSONArray):GalaxyCard {
         val lit=objects(tiles).filter(::on)
-        val value=if(chosen==0)"Add yours" else if(tiles.length()==0)"Open" else if(lit.isEmpty())"All off" else "${lit.size} on"
+        val value=if(chosen==0)"Add yours" else if(tiles.length()==0)"Open" else if(lit.isEmpty())"All off" else if(lit.size==1)"On" else "${lit.size} on"
         return GalaxyCard("favourites",lit.singleOrNull()?.optString("name")?.ifBlank {null} ?: "Favourites",value,R.drawable.ic_star,YELLOW,GalaxyShape.STAR,
             level=if(lit.isEmpty()).35f else 1f)
     }

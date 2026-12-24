@@ -25,7 +25,7 @@ class GalaxyModelTest {
         fun card(chosen:Int,tiles:String)=GalaxyCards.favourites(chosen,JSONArray(tiles))
         assertEquals("Add yours",card(0,"[]").value);assertEquals("Open",card(2,"[]").value)      // chosen, but the house can't be reached
         assertEquals("All off",card(1,"""[{"state":"off"}]""").value);assertTrue(card(1,"""[{"state":"off"}]""").level<1f)
-        val one=card(2,"""[{"name":"Heater","state":"on"},{"name":"Lamp","state":"off"}]""");assertEquals("Heater",one.title);assertEquals("1 on",one.value)
+        val one=card(2,"""[{"name":"Heater","state":"on"},{"name":"Lamp","state":"off"}]""");assertEquals("Heater",one.title);assertEquals("On",one.value)
         val two=card(2,"""[{"name":"Heater","state":"on"},{"name":"TV","state":"playing"}]""");assertEquals("Favourites",two.title);assertEquals("2 on",two.value)
     }
     @Test fun devicesNobodyChoseGetNoCard() {
