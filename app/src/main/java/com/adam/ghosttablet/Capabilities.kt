@@ -302,6 +302,6 @@ class Capabilities(private val ctx: Context) {
         /** One text-to-speech engine for the whole app. */
         @Volatile private var tts: TextToSpeech? = null
         /** Capabilities other devices may NOT trigger on this phone. */
-        val NOT_REMOTE: Set<String> = setOf("recent_notifications") + Messaging.PRIVATE + Places.PRIVATE + Vision.PRIVATE
+        val NOT_REMOTE: Set<String> = setOf("recent_notifications") + Messaging.PRIVATE + Vision.PRIVATE
     }
 }

@@ -249,12 +249,6 @@ class ServerApi(private val ctx: Context) {
     /** VicEmergency warnings and fires near home, most serious first. */
     fun fires(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/fires")).get().build(), SLOW)
 
-    /** Like event(), but throws if the server can't be reached (so the caller can retry later). */
-    fun eventOrThrow(type: String, data: JSONObject) {
-        exec(auth(Request.Builder().url("$base/api/v1/events"))
-            .post(JSONObject().put("type", type).put("data", data).toString().toRequestBody(json)).build())
-    }
-
     // ── household: timers, lists, notes ─────────────────────────────────────
     private fun post(path: String, body: JSONObject, client: OkHttpClient = HTTP): JSONObject =
         exec(auth(Request.Builder().url("$base$path")).post(body.toString().toRequestBody(json)).build(), client)

@@ -133,11 +133,6 @@
             </intent-filter>
         </service>
 
-        <!-- Leaving / arriving alerts set up by Places (was missing, so they never arrived) -->
-        <receiver
-            android:name=".PlaceReceiver"
-            android:exported="false" />
-
         <receiver
             android:name=".GhostWidget"
             android:exported="true"
