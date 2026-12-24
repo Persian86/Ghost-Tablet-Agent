@@ -55,7 +55,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
 
     private var speed=GalaxyMotion.speed(activity)
     private val still get()=speed<=0f
-    private val field=GalaxyField(activity,speed,{host.failed()}) {fps->framesASecond=fps}
+    private val field=GalaxyField(activity,speed,null,{host.failed()}) {fps->framesASecond=fps}
     private lateinit var clock:TextView
     private lateinit var date:TextView
     private lateinit var said:TextView

@@ -55,7 +55,7 @@ internal object GalaxyStrip {
 /** The stars, with Ghost standing at his [spot]. They move only while they can be seen; [turned] hears about that. */
 @SuppressLint("ViewConstructor")
 internal class GalaxyStars(ctx:Context,spot:GalaxySpot,private val turned:(Boolean)->Unit={}):FrameLayout(ctx) {
-    val field=GalaxyField(ctx,GalaxyMotion.speed(ctx),{post(::gone)},{},spot)
+    val field=GalaxyField(ctx,GalaxyMotion.speed(ctx),spot,{post {gone()}},{})
     private var on=false
     private var seen=false
     var covered=false

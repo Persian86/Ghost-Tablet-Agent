@@ -34,7 +34,7 @@ import kotlin.random.Random
 /** Ghost himself, and the points of light around him. The graphics chip draws them; this class only moves them. */
 @SuppressLint("ViewConstructor")
 /** With a [spot] he stays there and the ring of cards is left out: a page of its own, not the home screen. */
-internal class GalaxyField(ctx:Context,speed:Float,failed:()->Unit,measured:(Int)->Unit,spot:GalaxySpot?=null):GLSurfaceView(ctx) {
+internal class GalaxyField(ctx:Context,speed:Float,spot:GalaxySpot?,failed:()->Unit,measured:(Int)->Unit):GLSurfaceView(ctx) {
     private val sky=Sky(speed,spot,{GlassArt.load(ctx.assets)},{post(failed)},{fps->post {measured(fps)}})
     init {
         setEGLContextClientVersion(2)
@@ -81,7 +81,7 @@ internal class GalaxyField(ctx:Context,speed:Float,failed:()->Unit,measured:(Int
         }
     }
 
-    private class Sky(@Volatile var speed:Float,private val spot:GalaxySpot?,private val load:()->GlassArt,private val failed:()->Unit,private val measured:(Int)->Unit):Renderer {
+    private class Sky(@Volatile var speed:Float,private val stand:GalaxySpot?,private val load:()->GlassArt,private val failed:()->Unit,private val measured:(Int)->Unit):Renderer {
         @Volatile var ringAngle=0f
         @Volatile var ringSpeed=0f
         @Volatile var loud=0f
@@ -89,7 +89,7 @@ internal class GalaxyField(ctx:Context,speed:Float,failed:()->Unit,measured:(Int
         val still get()=speed<=0f
         private val pace=GalaxyPace()
         private val meter=GalaxyPace()
-        private var layout=GalaxyLayout(1280f,800f,spot)
+        private var layout=GalaxyLayout(1280f,800f,stand)
         private var ready=false
         val soul=GlassSoul();val flight=GlassFlight()
         @Volatile var hat="none"
@@ -185,7 +185,7 @@ internal class GalaxyField(ctx:Context,speed:Float,failed:()->Unit,measured:(Int
                 pace.forget();aim()
             }catch(_:Exception){ready=false;failed()}
         }
-        override fun onSurfaceChanged(gl:GL10?,w:Int,h:Int) {glViewport(0,0,w,h);wide=w;high=h;layout=GalaxyLayout(w.toFloat(),h.toFloat(),spot);flight.reset()}
+        override fun onSurfaceChanged(gl:GL10?,w:Int,h:Int) {glViewport(0,0,w,h);wide=w;high=h;layout=GalaxyLayout(w.toFloat(),h.toFloat(),stand);flight.reset()}
 
         override fun onDrawFrame(gl:GL10?) {
             glClearColor(.016f,.02f,.059f,1f);glDepthMask(true);glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
@@ -205,14 +205,14 @@ internal class GalaxyField(ctx:Context,speed:Float,failed:()->Unit,measured:(Int
 
         private fun moveGhost(dt:Double) {
             val voice=soul.state!="IDLE"
-            flight.step(dt,layout,if(voice || spot!=null)GlassFlight.Mode.CENTRE else if(shape==GalaxyShape.GHOST)GlassFlight.Mode.FREE else GlassFlight.Mode.ASIDE,soul.performing,still)
+            flight.step(dt,layout,if(voice || stand!=null)GlassFlight.Mode.CENTRE else if(shape==GalaxyShape.GHOST)GlassFlight.Mode.FREE else GlassFlight.Mode.ASIDE,soul.performing,still)
             soul.level=loud.toDouble();soul.travelX=flight.speedX;soul.travelY=flight.speedY;soul.tumble=flight.tumble
             soul.advance(if(still)0.0 else dt)
             spot=floatArrayOf(flight.x,flight.y,if(soul.presence<.5)0f else 165*size())
         }
         private fun size()=layout.shape*.92f*flight.scale
         /** With animations off he keeps still, so he makes room for the picture instead of moving aside. */
-        private fun drawGhost(){if(spot!=null){val k=1-lit;if(k>.02f)art?.draw(soul,flight.x,flight.y,size()*k,wide,high,hat)} else if(!still || lit<.5f || soul.state!="IDLE")art?.draw(soul,flight.x,flight.y,size(),wide,high,hat)}
+        private fun drawGhost(){if(stand!=null){val k=1-lit;if(k>.02f)art?.draw(soul,flight.x,flight.y,size()*k,wide,high,hat)} else if(!still || lit<.5f || soul.state!="IDLE")art?.draw(soul,flight.x,flight.y,size(),wide,high,hat)}
 
         private fun drawLight() {
             val count=fill()
@@ -261,7 +261,7 @@ internal class GalaxyField(ctx:Context,speed:Float,failed:()->Unit,measured:(Int
             }
             for(i in 0 until STARS)put(starX[i]*l.width,starY[i]*l.height,(3+i%4)*l.s,.18f+.16f*sin(t*1.4f+i),.2f,0f)
             val rush=1+min(1.5f,abs(ringSpeed)*14)
-            if(spot==null)for(i in 0 until RING) {
+            if(stand==null)for(i in 0 until RING) {
                 val a=ringA[i]+ringAngle*TAU/6+t*.08f*ringOwn[i];val d=cos(a);val near=((d+1)/2).pow(1.6f);val sx=sin(a)
                 put(l.cx+sx*(l.rx+ringOff[i]*l.s),l.orbitY+d*(l.ry+ringOff[i]*.5f*l.s)+l.drop*near,ringSize[i]*(.6f+(d+1)*.45f)*rush*2*l.s,.2f+(d+1)*.28f,(sx+1)/2,0f)
             }
