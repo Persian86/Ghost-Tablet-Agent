@@ -73,7 +73,7 @@ class HubPageLayoutTest {
             val viewport=View(16,48,w-32,h-200);val dock=View(24,h-200,144,144)
             val home=View(28,72,124,140);val layout=Layout(viewport,dock,home)
             repeat(6) {
-                for(page in HubNavigation.Page.values()) {
+                for(page in layout.navigation.ring+HubNavigation.Page.SECURITY) {
                     layout.navigation.select(page);layout.onLayout(true,0,0,w,h)
                     val expected=when(page){HubNavigation.Page.GHOST->viewport;HubNavigation.Page.HOME->home;else->dock}
                     assertEquals(expected.width to expected.height,layout.ghost.measured)
