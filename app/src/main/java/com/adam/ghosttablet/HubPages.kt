@@ -46,7 +46,9 @@ internal class HubPages(
     private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={},
     /** The Galaxy home screen; without it Home is the classic [dashboard]. */
-    val galaxy:GalaxyHome?=null,private val doorPage:View?=null
+    val galaxy:GalaxyHome?=null,private val doorPage:View?=null,
+    /** With Galaxy on: its own Cameras page, and the margins and buttons it gives to ordinary pages. */
+    private val camerasPage:GalaxyPage?=null,private val framed:(View,String)->View={page,_->page}
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -186,13 +188,13 @@ internal class HubPages(
         actions.addView(gestures,LinearLayout.LayoutParams(-2,dp(52)).apply {leftMargin=dp(10)})
         conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
         pages[HubNavigation.Page.GHOST]=conversation
-        pages[HubNavigation.Page.CAMERAS]=liveCameras
+        pages[HubNavigation.Page.CAMERAS]=camerasPage ?: liveCameras
         pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.YOUTUBE]=youtube
         pages[HubNavigation.Page.SPOTIFY]=MusicView(context,page=true,close=null)
         pages[HubNavigation.Page.ROOMS]=floorPlan
-        pages[HubNavigation.Page.CALENDAR]=calendarPage ?: scroll(calendarRows)
-        pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
+        pages[HubNavigation.Page.CALENDAR]=calendarPage?.let {framed(it,"calendar")} ?: scroll(calendarRows)
+        pages[HubNavigation.Page.NOTES]=notesPage?.let {framed(it,"shopping")} ?: scroll(LinearLayout(context))
         pages[HubNavigation.Page.SHOPPING]=shoppingPage ?: scroll(LinearLayout(context))
         pages[HubNavigation.Page.SECURITY]=securityPage ?: scroll(LinearLayout(context))
         pages.values.forEach { host.addView(it,LayoutParams(-1,-1)) }
@@ -387,9 +389,10 @@ internal class HubPages(
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
         val youtubePage=navigation.page==HubNavigation.Page.YOUTUBE
-        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.page==HubNavigation.Page.SPOTIFY || navigation.page==HubNavigation.Page.DOOR || navigation.withGhost)
+        val planning=galaxy!=null && navigation.page in setOf(HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR)
+        fullscreenChanged(planning || floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.page==HubNavigation.Page.SPOTIFY || navigation.page==HubNavigation.Page.DOOR || navigation.withGhost)
         floorPlan.setActive(floorPlanPage)
-        liveCameras.setActive(cameraPage)
+        liveCameras.setActive(cameraPage && camerasPage==null)
         marquee.setActive(mediaPage,navigation.talking && navigation.withGhost)
         youtube.setActive(youtubePage)
         ghost.visibility=View.VISIBLE

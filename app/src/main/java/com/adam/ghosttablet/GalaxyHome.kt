@@ -1,6 +1,5 @@
 package com.adam.ghosttablet
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -54,8 +53,9 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         fun failed()
     }
 
-    private val still=!ValueAnimator.areAnimatorsEnabled()
-    private val field=GalaxyField(activity,still,{host.failed()}) {fps->framesASecond=fps}
+    private var speed=GalaxyMotion.speed(activity)
+    private val still get()=speed<=0f
+    private val field=GalaxyField(activity,speed,null,{host.failed()}) {fps->framesASecond=fps}
     private lateinit var clock:TextView
     private lateinit var date:TextView
     private lateinit var said:TextView
@@ -122,6 +122,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         if(on) {
             if(SystemClock.elapsedRealtime()-touchedAt>AWAY)restingOn=null
             touchedAt=SystemClock.elapsedRealtime();turnedAt=touchedAt;openedAt=touchedAt
+            speed=GalaxyMotion.speed(activity);this.field.motion(speed)
             pace.forget();this.field.onResume()
             quick=(display?.refreshRate ?: 60f)>75
             Choreographer.getInstance().postFrameCallback(tick)
@@ -304,18 +305,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         put(clock,-2,-2,Gravity.TOP or Gravity.START,edge,(if(wide)44 else 36)*s)
         put(date,-2,-2,Gravity.TOP or Gravity.END,edge,(if(wide)48 else 38)*s)
         put(said,((if(wide)640 else 330)*s).toInt(),-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL,0f,(if(wide)40 else 98)*s)
-        val bar=LinearLayout(context).apply {
-            orientation=if(wide)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            background=Ui.round(Color.rgb(18,18,42),40*s,0x33FFFFFF,1);val p=(8*s).toInt();setPadding(p,p,p,p)
-        }
-        val gap=(2*s).toInt();val pad=(17*s).toInt()
-        for(k in keys)bar.addView(ImageView(context).apply {
-            val talk=k.id=="talk"
-            setImageResource(k.icon);contentDescription=k.label;setPadding(pad,pad,pad,pad);isFocusable=true
-            imageTintList=ColorStateList.valueOf(if(talk)Color.rgb(11,10,28) else Color.WHITE)
-            if(talk)background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.parseColor("#6BE7FF"),Color.parseColor("#8E7BFF"),Color.parseColor("#FF7AC6"))).apply {cornerRadius=30*s}
-            setOnClickListener {touchedAt=SystemClock.elapsedRealtime();if(talk)host.talk() else host.open(k.id)}
-        },LinearLayout.LayoutParams((60*s).toInt(),(60*s).toInt()).apply {if(wide)setMargins(0,gap,0,gap) else setMargins(gap,0,gap,0)})
+        val bar=GalaxyStrip.build(context,s,wide,keys) {touchedAt=SystemClock.elapsedRealtime();if(it=="talk")host.talk() else host.open(it)}
         if(wide)put(bar,-2,-2,Gravity.BOTTOM or Gravity.END,32*s,40*s) else put(bar,-2,-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,0f,28*s)
     }
 

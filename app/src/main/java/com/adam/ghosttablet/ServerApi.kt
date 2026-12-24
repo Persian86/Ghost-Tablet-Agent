@@ -243,6 +243,23 @@ class ServerApi(private val ctx: Context) {
         return exec(auth(Request.Builder().url("$base/api/v1/cameras/view")).post(body).build(), SLOW)
     }
 
+    /** The front door: {camera, talk, hear, replies, items}. */
+    fun door(): JSONObject = get("/api/v1/door")
+    /** Says a short recording (WAV) through the doorbell. */
+    fun doorTalk(wav: ByteArray): JSONObject =
+        exec(auth(Request.Builder().url("$base/api/v1/door/talk")).post(wav.toRequestBody("audio/wav".toMediaType())).build(), SLOW)
+    /** Ghost says [text] at the door, or plays one of the doorbell's own quick replies. */
+    fun doorSay(text: String = "", reply: String = ""): JSONObject =
+        post("/api/v1/door/say", JSONObject().apply { if (reply.isBlank()) put("text", text) else put("reply", reply) }, SLOW)
+    /** One camera's picture now, from a link that shows them all. */
+    fun cameraPicture(path: String, index: Int): ByteArray =
+        HTTP.newCall(Request.Builder().url(cameraLink(path) + "/snap/$index").get().build())
+            .execute().use { r -> if (!r.isSuccessful) throw GhostServerException("Ghost Server error ${r.code}"); r.body!!.bytes() }
+    /** "recordings/0" starts a clip and "recording/<id>/stop" ends it. */
+    fun cameraRecord(path: String, what: String): JSONObject =
+        exec(Request.Builder().url(cameraLink(path) + "/" + what).header("X-Ghost-Camera", "1").post(ByteArray(0).toRequestBody(null)).build(), SLOW)
+    private fun cameraLink(path: String) = HubCameraLink.resolve(base, path) ?: throw GhostServerException("That camera link isn't right")
+
     /** Family members' locations from Home Assistant (where, moving, distance and drive time home). */
     /** A live map link with everyone on it. */
     fun familyMap(): JSONObject = post("/api/v1/people/map", JSONObject())
@@ -276,7 +293,7 @@ class ServerApi(private val ctx: Context) {
 
     fun lists(): JSONObject = get("/api/v1/lists")
     fun addToList(list: String, text: String): JSONObject =
-        post("/api/v1/lists", JSONObject().put("list", list).put("text", text))
+        post("/api/v1/lists", JSONObject().put("list", list).put("text", text).put("items", org.json.JSONArray(text.lines().filter { it.isNotBlank() })))
     fun listItem(id: Int, done: Boolean, delete: Boolean = false): JSONObject =
         post("/api/v1/lists/item/$id", JSONObject().put("done", done).put("delete", delete))
 

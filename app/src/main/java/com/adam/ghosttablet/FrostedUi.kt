@@ -43,11 +43,13 @@ internal object FrostedUi {
             rect.set(b.left+.75f,b.top+.75f,b.right-.75f,b.bottom-.75f)
             val h=b.height().coerceAtLeast(1).toFloat()
             fill = LinearGradient(0f,b.top.toFloat(),b.width().toFloat(),b.top+h,
-                if(selected) intArrayOf(0xff33240f.toInt(),0xff2b1e0c.toInt(),0xff22180a.toInt())
+                if(Ui.galaxy) (if(selected) intArrayOf(0xff2d2660.toInt(),0xff272153.toInt(),0xff221d49.toInt()) else intArrayOf(0xff171829.toInt(),0xff131421.toInt(),0xff11121d.toInt()))
+                else if(selected) intArrayOf(0xff33240f.toInt(),0xff2b1e0c.toInt(),0xff22180a.toInt())
                 else intArrayOf(0xff111115.toInt(),0xff0e0e11.toInt(),0xff0c0c0f.toInt()),
                 floatArrayOf(0f,.48f,1f),Shader.TileMode.CLAMP)
             edge=LinearGradient(0f,b.top.toFloat(),b.width().toFloat(),b.top+h,
-                if(selected) intArrayOf(0xccffb347.toInt(),0x66ffb347,0x99ffb347.toInt()) else intArrayOf(0xff26262d.toInt(),0xff1f1f25.toInt(),0xff1f1f25.toInt()),null,Shader.TileMode.CLAMP)
+                if(Ui.galaxy) (if(selected) intArrayOf(0xffb9a6ff.toInt(),0x998e7bff.toInt(),0x998e7bff.toInt()) else intArrayOf(0x3dffffff,0x14ffffff,0x14ffffff))
+                else if(selected) intArrayOf(0xccffb347.toInt(),0x66ffb347,0x99ffb347.toInt()) else intArrayOf(0xff26262d.toInt(),0xff1f1f25.toInt(),0xff1f1f25.toInt()),null,Shader.TileMode.CLAMP)
         }
         override fun draw(c:Canvas) {
             paint.style=Paint.Style.FILL;paint.shader=fill

@@ -40,7 +40,7 @@ internal class HubNotesBoard(
         orientation = VERTICAL
         setPadding(dp(8), dp(4), dp(8), dp(4))
         val head = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(context, "Notes", 30f, Ui.TEXT, Ui.LIGHT), LayoutParams(0, -2, 1f))
+        head.addView(Ui.heading(context, "Notes"), LayoutParams(0, -2, 1f))
         HubComposer.Mode.values().forEach { m ->
             head.addView(Ui.text(context, m.label, 18f, Ui.TEXT).apply {
                 gravity = Gravity.CENTER; setPadding(dp(20), 0, dp(20), 0); isClickable = true; isFocusable = true

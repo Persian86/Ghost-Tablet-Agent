@@ -42,7 +42,7 @@ internal class HubShoppingBoard(
         orientation = VERTICAL
         setPadding(dp(8), dp(4), dp(8), dp(4))
         val head = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(context, "Shopping", 30f, Ui.TEXT, Ui.LIGHT), LayoutParams(0, -2, 1f))
+        head.addView(Ui.heading(context, "Shopping"), LayoutParams(0, -2, 1f))
         fun button(label: String, description: String, click: () -> Unit) = Ui.text(context, label, 18f, Ui.TEXT).apply {
             gravity = Gravity.CENTER; setPadding(dp(20), 0, dp(20), 0); isClickable = true; isFocusable = true
             background = FrostedUi.glass(context, 26); contentDescription = description; setOnClickListener { click() }
@@ -143,7 +143,7 @@ internal class HubPantry(
     fun show() {
         val root = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG); setPadding(dp(28), dp(20), dp(28), dp(20)) }
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(ctx, "Pantry", 30f, Ui.TEXT, Ui.LIGHT), LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(20) })
+        head.addView(Ui.heading(ctx, "Pantry"), LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(20) })
         val search = EditText(ctx).apply {
             hint = "Search…"; textSize = 20f; setSingleLine(); setTextColor(Ui.TEXT); setHintTextColor(Ui.DIM)
             background = Ui.round(Ui.SURFACE2, dp(26).toFloat()); setPadding(dp(20), 0, dp(20), 0)

@@ -197,7 +197,7 @@ class HubActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        hubNavigation.galaxy=HubPrefs.galaxy(this)
+        hubNavigation.galaxy=HubPrefs.galaxy(this);Ui.galaxy=hubNavigation.galaxy
         hubNavigation.restore(if(savedInstanceState?.getBoolean("hub_talking")==true && LiveSession.current==null)
             "HOME" else savedInstanceState?.getString("hub_page"))
         build()
@@ -242,14 +242,7 @@ class HubActivity : AppCompatActivity() {
                 GalaxyCard("news","Headlines","News",R.drawable.ic_news,GalaxyCards.SKY,GalaxyShape.NOTE,door=true),
                 GalaxyCard("ghost","Tricks and chat","Ghost",R.drawable.ic_ghost_line,GalaxyCards.VIOLET,GalaxyShape.GHOST,door=true))
         }
-        override fun open(id:String) {when(id) {
-            "pages"->hubPages.showNavigation()
-            "timer"->showUtilities()
-            "frontdoor"->hubPages.select(HubNavigation.Page.DOOR)
-            "music","spotify"->hubPages.select(HubNavigation.Page.SPOTIFY)
-            "people"->showPeople();"fires"->showFires()
-            else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
-        }}
+        override fun open(id:String)=openGalaxy(id)
         override fun live()=doorbellView {hubPages.select(HubNavigation.Page.DOOR)}
         override fun talk()=toggleTalk()
         override fun failed() {
@@ -258,6 +251,91 @@ class HubActivity : AppCompatActivity() {
             recreate()
         }
     }).also {it.voice(LiveSession.current?.presentationState ?: "idle")}
+
+    private fun openGalaxy(id:String) {when(id) {
+        "pages"->hubPages.showNavigation()
+        "timer"->showUtilities()
+        "talk"->toggleTalk()
+        "frontdoor"->hubPages.select(HubNavigation.Page.DOOR)
+        "music","spotify"->hubPages.select(HubNavigation.Page.SPOTIFY)
+        "people"->showPeople();"fires"->showFires()
+        else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
+    }}
+    /** The buttons beside every page but Home, which has its own. */
+    private val galaxyKeys=listOf(
+        GalaxyKey("home","Home",R.drawable.ic_house),GalaxyKey("cameras","Cameras",R.drawable.ic_camera),GalaxyKey("talk","Talk to Ghost",R.drawable.ic_mic),
+        GalaxyKey("shopping","Lists",R.drawable.ic_cart),GalaxyKey("calendar","Calendar",R.drawable.ic_calendar))
+    private var galaxyCameras:GalaxyCameras?=null
+    private var galaxyLists:GalaxyLists?=null
+
+    private fun camerasPage()=GalaxyCameras(this,galaxyKeys,::openGalaxy,object:GalaxyCameras.Host {
+        override fun live(pick:()->String?):View {
+            lateinit var view:HubLiveCameras
+            view=HubLiveCameras(this@HubActivity,opening="Opening the camera…",renew=true) {
+                pick()?.let {name->lifecycleScope.launch {
+                    val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).cameraView(name).getString("path"))}catch(e:Exception){Result.failure(e)}}
+                    if(name!=pick())return@launch                    // another one was picked meanwhile
+                    r.onSuccess {view.show(it)}.onFailure {view.error("Couldn’t open $name. Tap Retry.")}
+                }}
+            }
+            view.follow=true;view.onTapPicture={pick()?.let(::openCamera)}
+            doorbells+=view;return view
+        }
+        override fun reload(live:View){(live as HubLiveCameras).reload()}
+        override fun open(camera:String?) {
+            if(camera!=null)return openCamera(camera)
+            lifecycleScope.launch {
+                val v=withContext(Dispatchers.IO) {try {ServerApi(this@HubActivity).cameraView("all")}catch(_:Exception){null}}
+                if(v!=null)startActivity(CameraFeedActivity.intent(this@HubActivity,v.getString("path"),"Cameras")) else toast("Couldn’t open the cameras. Check Ghost Server.")
+            }
+        }
+        override fun seenToday()=openSeenToday()
+        override fun speak()=GalaxyDoor.show(this@HubActivity)
+    }).also {galaxyCameras=it}
+
+    private fun listsPage()=GalaxyLists(this,galaxyKeys,::openGalaxy,object:GalaxyLists.Host {
+        override val lists get()=House.lists
+        override val timers get()=House.timers
+        override val aisles get()=HubPantry.ORDER
+        override val pantry={openPantry()}
+        override val notes={hubPages.select(HubNavigation.Page.NOTES)}
+        override fun add(tab:GalaxyListModel.Tab,how:GalaxyLists.How) {
+            val mode=HubComposer.Mode.valueOf(how.name)
+            when(tab) {
+                GalaxyListModel.Tab.TODO->shoppingComposer(mode,"to do")
+                GalaxyListModel.Tab.REMINDERS->reminderComposer(mode)
+                else->shoppingComposer(mode)
+            }
+        }
+        override fun tick(tab:GalaxyListModel.Tab,id:String,done:Boolean) {if(tab==GalaxyListModel.Tab.REMINDERS)endReminder(id) else id.toIntOrNull()?.let {listItem(it,done)}}
+        override fun remove(tab:GalaxyListModel.Tab,id:String) {if(tab==GalaxyListModel.Tab.REMINDERS)endReminder(id) else id.toIntOrNull()?.let {listItem(it,done=false,delete=true)}}
+    }).also {galaxyLists=it}
+    private fun endReminder(id:String) {
+        lifecycleScope.launch {
+            val ok=withContext(Dispatchers.IO) {try {ServerApi(this@HubActivity).timerAction(id,"cancel");true}catch(_:Exception){false}}
+            if(!ok){toast("Couldn’t reach Ghost Server, so that reminder is still set.");galaxyLists?.update()}
+        }
+    }
+    /** In ordinary words: Ghost works out what and when, and answers with what he set. */
+    private fun reminderComposer(mode:HubComposer.Mode) {
+        interacted()
+        HubComposer(this,"What should Ghost remind you about, and when?",forNote=false,names=emptyList(),start=mode,example="Call Mum tomorrow at 5…") {r->
+            val what=r.text.trim().replace(Regex("^remind me (to )?",RegexOption.IGNORE_CASE),"")
+            if(what.isNotBlank())lifecycleScope.launch {
+                toast("Setting it…")
+                val said=withContext(Dispatchers.IO) {try {ServerApi(this@HubActivity).chat("Remind me to $what").optString("text")}catch(e:Exception){e.message.orEmpty()}}
+                toast(said.ifBlank {"Couldn’t set that. Try again."})
+            }
+        }.show()
+    }
+    private fun openSeenToday() {
+        lifecycleScope.launch {
+            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).today())} catch(e:Exception){Result.failure(e)}}
+            val path=r.getOrNull()?.optString("path").orEmpty()
+            if(path.startsWith("/cam/today-"))startActivity(CameraFeedActivity.intent(this@HubActivity,path,"Seen today"))
+            else android.widget.Toast.makeText(this@HubActivity,serverError(r.exceptionOrNull()),android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -432,7 +510,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        root = FrameLayout(this);musicBar=null;doorbells.clear()
+        root = FrameLayout(this);musicBar=null;doorbells.clear();galaxyCameras=null;galaxyLists=null
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
         val masthead=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),0,dp(6),dp(6)) }
         masthead.addView(tv("Ghost",24f,Ui.TEXT,bold=true))
@@ -610,20 +688,17 @@ class HubActivity : AppCompatActivity() {
                     done(r.getOrNull(),r.exceptionOrNull()?.let {serverError(it)})
                 }},
                 cameras={hubPages.select(HubNavigation.Page.CAMERAS)},
-                seenToday={lifecycleScope.launch {
-                    val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).today())} catch(e:Exception){Result.failure(e)}}
-                    val path=r.getOrNull()?.optString("path").orEmpty()
-                    if(path.startsWith("/cam/today-"))startActivity(CameraFeedActivity.intent(this@HubActivity,path,"Seen today"))
-                    else android.widget.Toast.makeText(this@HubActivity,serverError(r.exceptionOrNull()),android.widget.Toast.LENGTH_LONG).show()
-                }},
+                seenToday={openSeenToday()},
                 interacted={lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000}).also {securityPage=it},
-            notesPage=notesBoard,shoppingPage=shoppingBoard,calendarPage=HubCalendar(this) {start,days,done->
+            notesPage=notesBoard,shoppingPage=if(hubNavigation.galaxy)listsPage() else shoppingBoard,calendarPage=HubCalendar(this) {start,days,done->
                 lifecycleScope.launch {
                     val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).calendar(start.toString(),days))} catch(e:Exception){Result.failure(e)}}
                     done(r.getOrNull(),r.exceptionOrNull()?.message)
                 }
             },galaxy=if(hubNavigation.galaxy)galaxyHome() else null,
-            doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,editWidgets={
+            doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,
+            camerasPage=if(hubNavigation.galaxy)camerasPage() else null,
+            framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,galaxyKeys,here,::openGalaxy) else page},editWidgets={
                 hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
@@ -1241,8 +1316,10 @@ class HubActivity : AppCompatActivity() {
     private fun applyAmbientEffects() {
         val galaxy=hubNavigation.galaxy && hubNavigation.page==HubNavigation.Page.HOME
         // The margin kept clear for Android's own swipes is the colour of the sky, so the stars reach the edges.
-        root.background=if(galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
-        musicBar?.visibility=if(galaxy || hubNavigation.page==HubNavigation.Page.SPOTIFY)View.GONE else View.VISIBLE
+        root.background=if(Ui.galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
+        // These have buttons of their own along the bottom, where the bar would sit.
+        val buttons=Ui.galaxy && hubNavigation.page in setOf(HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR)
+        musicBar?.visibility=if(galaxy || buttons || hubNavigation.page==HubNavigation.Page.SPOTIFY)View.GONE else View.VISIBLE
         if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
 
@@ -1280,10 +1357,10 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text);homeSays(e.text) }
             is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
             is Bus.Event.Quiet -> refreshQuiet()
-            is Bus.Event.Timers -> {hubPages.galaxy?.update();drawTimers();hubPages.timersChanged()}
+            is Bus.Event.Timers -> {hubPages.galaxy?.update();galaxyLists?.update();drawTimers();hubPages.timersChanged()}
             is Bus.Event.TimerRing -> showRing(e.timer, e.text)
             is Bus.Event.TimerStopped -> if (House.ringing == null) hideRing()
-            is Bus.Event.Lists -> { hubPages.galaxy?.update(); drawLists() }
+            is Bus.Event.Lists -> { hubPages.galaxy?.update(); galaxyLists?.update(); drawLists() }
             is Bus.Event.Notes -> drawNotes()
             is Bus.Event.Alarm -> {
                 securityPage?.alarmChanged(e.msg)
@@ -1471,25 +1548,28 @@ class HubActivity : AppCompatActivity() {
     }
 
     // ── shopping: type, say, write (pen/finger), pantry ─────────────────────
-    private fun shoppingComposer(mode: HubComposer.Mode) {
+    private fun shoppingComposer(mode: HubComposer.Mode, list: String = "shopping") {
         interacted()
-        HubComposer(this, "Add to the shopping list", forNote = false, names = emptyList(), start = mode) { r ->
-            if (r.ink != null) readShoppingHandwriting(r.ink) else addShopping(HubNotes.items(r.text))
+        val todo = list != "shopping"
+        HubComposer(this, "Add to the $list list", forNote = false, names = emptyList(), start = mode,
+            example = if (todo) "Book the car in…" else "Milk, eggs, bread…") { r ->
+            if (r.ink != null) readShoppingHandwriting(r.ink, list)
+            else addShopping(if (todo) r.text.lines().map { it.trim() }.filter { it.isNotEmpty() } else HubNotes.items(r.text), list)
         }.show()
     }
 
-    private fun addShopping(items: List<String>) {
+    private fun addShopping(items: List<String>, list: String = "shopping") {
         if (items.isEmpty()) return
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
-                try { ServerApi(this@HubActivity).addToList("shopping", items.joinToString("\n")); null } catch (e: Exception) { e.message }
+                try { ServerApi(this@HubActivity).addToList(list, items.joinToString("\n")); null } catch (e: Exception) { e.message }
             }
-            toast(ok ?: "Added ${items.size} to the shopping list")
+            toast(ok ?: "Added ${items.size} to the $list list")
         }
     }
 
     /** Ghost reads the handwriting; the person confirms which lines to add. */
-    private fun readShoppingHandwriting(png: ByteArray) {
+    private fun readShoppingHandwriting(png: ByteArray, list: String) {
         toast("Reading your writing…")
         lifecycleScope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -1500,8 +1580,8 @@ class HubActivity : AppCompatActivity() {
             val keep = BooleanArray(items.size) { true }
             android.app.AlertDialog.Builder(this@HubActivity).setTitle("Add these?")
                 .setMultiChoiceItems(items.toTypedArray(), keep) { _, i, on -> keep[i] = on }
-                .setPositiveButton("Add") { _, _ -> addShopping(items.filterIndexed { i, _ -> keep[i] }) }
-                .setNeutralButton("Write again") { _, _ -> shoppingComposer(HubComposer.Mode.WRITE) }
+                .setPositiveButton("Add") { _, _ -> addShopping(items.filterIndexed { i, _ -> keep[i] }, list) }
+                .setNeutralButton("Write again") { _, _ -> shoppingComposer(HubComposer.Mode.WRITE, list) }
                 .setNegativeButton("Cancel", null).show()
         }
     }
@@ -1712,7 +1792,7 @@ class HubActivity : AppCompatActivity() {
             (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
         if(::sky.isInitialized)sky.covered=covered
         doorbells.forEach {it.covered=covered}
-        if(::hubPages.isInitialized)hubPages.galaxy?.covered=covered
+        if(::hubPages.isInitialized){hubPages.galaxy?.covered=covered;galaxyCameras?.covered=covered;galaxyLists?.covered=covered}
     }
 
     private fun stopPhotos() {
