@@ -254,11 +254,8 @@ class ServerApi(private val ctx: Context) {
     }
 
     /** Family members' locations from Home Assistant (where, moving, distance and drive time home). */
-    fun people(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/people")).get().build(), SLOW)
-    /** A live map link (/track/<token>) for one person — opens in CameraFeedActivity. */
-    fun trackPerson(person: String): JSONObject =
-        exec(auth(Request.Builder().url("$base/api/v1/people/track"))
-            .post(JSONObject().put("person", person).toString().toRequestBody(json)).build(), SLOW)
+    /** A live map link with everyone on it. */
+    fun familyMap(): JSONObject = post("/api/v1/people/map", JSONObject())
     /** VicEmergency warnings and fires near home, most serious first. */
     fun fires(): JSONObject = exec(auth(Request.Builder().url("$base/api/v1/fires")).get().build(), SLOW)
 

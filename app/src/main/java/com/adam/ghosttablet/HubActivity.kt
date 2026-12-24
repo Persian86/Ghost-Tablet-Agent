@@ -948,64 +948,14 @@ class HubActivity : AppCompatActivity() {
     }
 
     /** 📍 Swipe-down panel → where everyone is; tap a person for their live map. */
+    /** Everyone at once on the live map; tapping someone there shows their details. */
     private fun showPeople() {
-        val content=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
-        content.addView(tv("Finding everyone…",16f,Ui.DIM))
-        val dialog=android.app.AlertDialog.Builder(this).setTitle("Family locations")
-            .setView(android.widget.ScrollView(this).apply {addView(content)}).setPositiveButton("Close",null).show()
         lifecycleScope.launch {
-            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).people())} catch(e:Exception){Result.failure(e)}}
-            if(!dialog.isShowing)return@launch
-            content.removeAllViews()
-            val people=r.getOrNull()?.optJSONArray("people")
-            if(people==null){content.addView(tv(r.exceptionOrNull()?.message ?: "Can't reach Ghost Server.",16f,Ui.DIM));return@launch}
-            if(people.length()==0){content.addView(tv("Nobody is set up yet. In Home Assistant add each person (Settings → People) and attach the Home Assistant app on their phone.",15f,Ui.DIM));return@launch}
-            for(k in 0 until people.length()) {
-                val p=people.getJSONObject(k)
-                val home=p.optBoolean("at_home");val hasSpot=!p.isNull("lat")
-                val row=LinearLayout(this@HubActivity).apply {
-                    orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
-                    background=Ui.card(this@HubActivity,18);setPadding(dp(16),dp(14),dp(16),dp(14))
-                    contentDescription=p.optString("text")
-                }
-                row.addView(FrameLayout(this@HubActivity).apply {
-                    background=Ui.round(if(home)0x406FDDB0 else 0x402F7DF6,dp(26).toFloat())
-                    addView(tv(p.optString("name").take(1).uppercase(),20f,Ui.TEXT,true).apply {gravity=Gravity.CENTER},FrameLayout.LayoutParams(-1,-1))
-                },LinearLayout.LayoutParams(dp(52),dp(52)))
-                val words=LinearLayout(this@HubActivity).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(14),0,0,0)}
-                words.addView(tv(p.optString("name"),19f,Ui.TEXT,true))
-                val where=when {
-                    home->"At home"
-                    !p.isNull("zone") && p.optString("zone").isNotBlank()->"At ${p.optString("zone")}"
-                    p.optString("place").isNotBlank()->p.optString("place")
-                    hasSpot->"Out"
-                    else->"Not sharing a location"
-                }
-                words.addView(tv(where,15f,Ui.TEXT2))
-                val bits=mutableListOf<String>()
-                if(p.optBoolean("moving") && !p.isNull("kmh"))bits+="${p.optInt("kmh")} km/h"
-                if(!home && !p.isNull("km"))bits+="${"%.1f".format(p.optDouble("km"))} km away"
-                if(!home && p.optInt("eta_min")>0)bits+="~${p.optInt("eta_min")} min home"
-                if(p.optString("ago").isNotBlank())bits+=p.optString("ago")
-                if(bits.isNotEmpty())words.addView(tv(bits.joinToString(" · "),13f,Ui.DIM))
-                row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
-                if(hasSpot) {
-                    row.addView(tv("Live map ›",15f,Ui.ACCENT_SOFT,true))
-                    row.isClickable=true;row.isFocusable=true
-                    row.setOnClickListener {dialog.dismiss();openPersonMap(p.optString("entity"),p.optString("name"))}
-                }
-                content.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(10)})
-            }
-            content.addView(tv("Tap someone to follow them live. Maps close after an hour, or once they're home.",13f,Ui.DIM))
-        }
-    }
-
-    private fun openPersonMap(entity:String,name:String) {
-        lifecycleScope.launch {
-            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).trackPerson(entity))} catch(e:Exception){Result.failure(e)}}
-            val v=r.getOrNull()
-            if(v!=null && v.has("path"))startActivity(CameraFeedActivity.intent(this@HubActivity,v.getString("path"),v.optString("title",name)))
-            else android.widget.Toast.makeText(this@HubActivity,r.exceptionOrNull()?.message ?: "Couldn't open $name's map.",android.widget.Toast.LENGTH_LONG).show()
+            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).familyMap())} catch(e:Exception){Result.failure(e)}}
+            val path=r.getOrNull()?.optString("path").orEmpty()
+            if(path.isNotBlank()){startActivity(CameraFeedActivity.intent(this@HubActivity,path,"Family"));return@launch}
+            val why=r.exceptionOrNull()?.message.orEmpty()
+            android.widget.Toast.makeText(this@HubActivity,if("404" in why || "405" in why)"The family map arrives with the next Ghost Server update." else why.ifBlank {"Couldn't open the family map."},android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
