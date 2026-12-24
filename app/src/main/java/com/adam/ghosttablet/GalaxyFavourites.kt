@@ -1,17 +1,14 @@
 package com.adam.ghosttablet
 
 import android.app.AlertDialog
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
-import android.view.Window
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -58,7 +55,7 @@ internal object GalaxyFavourites {
         fun dp(v:Int)=Ui.dp(a,v)
         val wide=a.resources.displayMetrics.widthPixels
         val columns=if(wide>dp(700))3 else 2
-        val dialog=Dialog(a).apply {requestWindowFeature(Window.FEATURE_NO_TITLE)}
+        val dialog=GalaxyPanel(a)
         val grid=LinearLayout(a).apply {orientation=LinearLayout.VERTICAL}
         val note=Ui.text(a,"",15f,Ui.TEXT2).apply {gravity=Gravity.CENTER;setPadding(dp(10),dp(28),dp(10),dp(28))}
         var busy:String?=null
@@ -129,13 +126,10 @@ internal object GalaxyFavourites {
             addView(head);addView(note)
             addView(ScrollView(a).apply {isVerticalScrollBarEnabled=false;addView(grid)},LinearLayout.LayoutParams(-1,-2,1f))
         }
-        dialog.setContentView(content)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(min((wide*.94f).toInt(),dp(760)),-2)
         draw()
         val watching:Job=a.lifecycleScope.launch {while(isActive){if(busy==null && load(a) && busy==null){draw();changed()};delay(5_000)}}
         dialog.setOnDismissListener {watching.cancel();changed()}
-        dialog.show()
+        dialog.open(content,760)
     }
 
     // ── choosing ─────────────────────────────────────────────────────────────

@@ -65,11 +65,11 @@ class HubNavigationTest {
         navigation.voice("idle");assertEquals(HubNavigation.Page.HOME,navigation.page)
         navigation.presence(false);assertEquals(HubNavigation.Page.HOME,navigation.page)
     }
-    @Test fun theClassicHomeIsItsOwnPageOnlyWithGalaxy() {
-        val classic=HubNavigation();classic.select(HubNavigation.Page.NEWS);assertEquals(HubNavigation.Page.HOME,classic.page)
-        classic.restore("NEWS");assertEquals(HubNavigation.Page.HOME,classic.page);assertFalse(HubNavigation.Page.NEWS in classic.ring)
-        val galaxy=HubNavigation().apply {galaxy=true};galaxy.swipe(-1);assertEquals(HubNavigation.Page.NEWS,galaxy.page)
-        galaxy.restore("NEWS");assertEquals(HubNavigation.Page.NEWS,galaxy.page);galaxy.swipe(1);assertEquals(HubNavigation.Page.HOME,galaxy.page)
+    @Test fun theFrontDoorIsAPageOnlyWithGalaxy() {
+        val classic=HubNavigation();classic.select(HubNavigation.Page.DOOR);assertEquals(HubNavigation.Page.HOME,classic.page)
+        classic.restore("DOOR");assertEquals(HubNavigation.Page.HOME,classic.page);assertFalse(HubNavigation.Page.DOOR in classic.ring)
+        val galaxy=HubNavigation().apply {galaxy=true};galaxy.swipe(-1);assertEquals(HubNavigation.Page.DOOR,galaxy.page)
+        galaxy.restore("DOOR");assertEquals(HubNavigation.Page.DOOR,galaxy.page);galaxy.swipe(1);assertEquals(HubNavigation.Page.HOME,galaxy.page)
         assertEquals(galaxy.ring.size,galaxy.ring.distinct().size)
     }
 }

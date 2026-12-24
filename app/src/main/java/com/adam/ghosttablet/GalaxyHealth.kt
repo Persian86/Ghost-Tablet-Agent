@@ -1,11 +1,8 @@
 package com.adam.ghosttablet
 
-import android.app.Dialog
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.Window
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
@@ -15,7 +12,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.min
 
 /** Is everything working? The house's own check, problems first, each with what to do about it. */
 internal object GalaxyHealth {
@@ -24,7 +20,7 @@ internal object GalaxyHealth {
 
     fun show(a:AppCompatActivity) {
         fun dp(v:Int)=Ui.dp(a,v)
-        val dialog=Dialog(a).apply {requestWindowFeature(Window.FEATURE_NO_TITLE)}
+        val dialog=GalaxyPanel(a)
         val title=Ui.text(a,"Checking…",22f,Ui.TEXT,Ui.MEDIUM);val at=Ui.text(a,"",13f,Ui.DIM).apply {setPadding(0,dp(3),0,0)}
         val rows=LinearLayout(a).apply {orientation=LinearLayout.VERTICAL}
         var opened=setOf<String>();var report:JSONObject?=null;var asking=false
@@ -78,12 +74,10 @@ internal object GalaxyHealth {
             gravity=Gravity.CENTER;minHeight=dp(44);setPadding(dp(16),0,dp(16),0);background=Ui.round(Ui.SURFACE2,dp(22).toFloat(),Ui.LINE,dp(1));isFocusable=true;setOnClickListener {ask(true)}
         })
         head.addView(Ui.iconButton(a,R.drawable.ic_close,"Close",44,Ui.SURFACE2,Ui.TEXT2,border=false) {dialog.dismiss()},LinearLayout.LayoutParams(dp(44),dp(44)).apply {leftMargin=dp(8)})
-        dialog.setContentView(LinearLayout(a).apply {
+        val content=LinearLayout(a).apply {
             orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(16),dp(16),dp(16));background=Ui.round(Color.rgb(12,12,32),dp(28).toFloat(),0x33FFFFFF,dp(1))
             addView(head);addView(ScrollView(a).apply {isVerticalScrollBarEnabled=false;addView(rows)},LinearLayout.LayoutParams(-1,-2,1f))
-        })
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(min((a.resources.displayMetrics.widthPixels*.94f).toInt(),dp(640)),-2)
-        dialog.show();ask(false)
+        }
+        dialog.open(content,640);ask(false)
     }
 }

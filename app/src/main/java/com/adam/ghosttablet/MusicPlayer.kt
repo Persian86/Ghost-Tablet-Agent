@@ -1,12 +1,10 @@
 package com.adam.ghosttablet
 
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -210,10 +208,24 @@ internal class MusicBar(ctx: Context, private val compact: Boolean = false) : Li
     override fun onDetachedFromWindow() { ui.removeCallbacks(tick); MusicLive.unwatch(listener); super.onDetachedFromWindow() }
 }
 
-/** The full player: art, progress, controls, volume, Play on…, search and playlists. */
+/** The player over whatever is showing, or as the whole Spotify page. */
 internal class MusicSheet(private val ctx: Context) {
+    fun show() = open(false)
+    fun page() = open(true)
+    private fun open(whole: Boolean) {
+        val panel = GalaxyPanel(ctx, whole)
+        panel.open(MusicView(ctx, whole) { panel.dismiss() }, 560)
+    }
+}
+
+/**
+ * The full player: art, progress, controls, volume, Play on…, search and playlists. As a [page] it fills the screen, with
+ * the player on one side and the music on the other when there's room, and covers instead of rows.
+ */
+@android.annotation.SuppressLint("ViewConstructor")
+internal class MusicView(private val ctx: Context, private val page: Boolean, private val close: (() -> Unit)?) : FrameLayout(ctx) {
     private fun dp(v: Int) = Ui.dp(ctx, v)
-    private val dialog = Dialog(ctx)
+    private val wide = page && ctx.resources.displayMetrics.let { it.widthPixels > it.heightPixels && it.widthPixels > dp(700) }
     private val ui = Handler(Looper.getMainLooper())
     private val art = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val note = Ui.icon(ctx, R.drawable.ic_music, 54, Ui.ACCENT_SOFT)
@@ -239,17 +251,13 @@ internal class MusicSheet(private val ctx: Context) {
     private var pendingPlay: JSONObject? = null
     private val listener: (MusicState) -> Unit = { show(it) }
 
-    fun show() {
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val content = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(20))
-            background = Ui.round(Color.parseColor("#F20C0B12"), dp(28).toFloat(), Ui.LINE, dp(1))
-        }
+    init { build() }
+
+    private fun build() {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.icon(ctx, R.drawable.ic_music, 20, Ui.ACCENT))
-        head.addView(Ui.text(ctx, "Music", 18f, Ui.TEXT, Ui.MEDIUM).apply { setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(Ui.iconButton(ctx, R.drawable.ic_close, "Close", 44, Ui.SURFACE2, Ui.TEXT2, border = false) { dialog.dismiss() })
-        content.addView(head)
+        head.addView(Ui.icon(ctx, R.drawable.ic_music, if (page) 26 else 20, if (page) GalaxyCards.GREEN else Ui.ACCENT))
+        head.addView(Ui.text(ctx, if (page) "Spotify" else "Music", if (page) 24f else 18f, Ui.TEXT, Ui.MEDIUM).apply { setPadding(dp(10), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        close?.let { head.addView(Ui.iconButton(ctx, R.drawable.ic_close, "Close", 44, Ui.SURFACE2, Ui.TEXT2, border = false, onClick = it)) }
 
         // ── now playing ──
         val artBox = FrameLayout(ctx).apply {
@@ -258,7 +266,7 @@ internal class MusicSheet(private val ctx: Context) {
             addView(note, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
             addView(art, FrameLayout.LayoutParams(-1, -1))
         }
-        playerBox.addView(artBox, LinearLayout.LayoutParams(dp(210), dp(210)).apply { topMargin = dp(10) })
+        playerBox.addView(artBox, LinearLayout.LayoutParams(dp(if (wide) 290 else 210), dp(if (wide) 290 else 210)).apply { topMargin = dp(10) })
         playerBox.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
         playerBox.addView(sub, LinearLayout.LayoutParams(-1, -2))
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -314,8 +322,6 @@ internal class MusicSheet(private val ctx: Context) {
         playerBox.addView(playOnRow, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
         playerBox.addView(speakerList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         playerBox.addView(message, LinearLayout.LayoutParams(-1, -2))
-        content.addView(playerBox)
-        content.addView(notConnected.apply { visibility = View.GONE })
 
         // ── search & playlists ──
         searchBox.apply {
@@ -327,21 +333,43 @@ internal class MusicSheet(private val ctx: Context) {
                 if (id == EditorInfo.IME_ACTION_SEARCH || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { search(text.toString()); hideKeyboard(); true } else false
             }
         }
-        content.addView(searchBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
-        content.addView(results, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        notConnected.visibility = View.GONE
+        if (wide) {
+            val left = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(28), 0); addView(playerBox); addView(notConnected) }
+            val right = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; addView(searchBox, LinearLayout.LayoutParams(-1, -2))
+                addView(ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+            }
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(26), dp(30), dp(26), dp(14))
+                addView(head)
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(left) }, LinearLayout.LayoutParams(0, -1, 2f))
+                    addView(right, LinearLayout.LayoutParams(0, -1, 3f))
+                }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10) })
+            }, LayoutParams(-1, -1))
+        } else addView(ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(20))
+                addView(head); addView(playerBox); addView(notConnected)
+                addView(searchBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
+                addView(results, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            })
+        }, LayoutParams(-1, if (page) -1 else -2))
+        if (page) setBackgroundColor(GalaxyHome.SKY)
+        else background = Ui.round(Color.parseColor("#F20C0B12"), dp(28).toFloat(), Ui.LINE, dp(1))
+    }
 
-        val scroll = ScrollView(ctx).apply { addView(content); isFillViewport = false }
-        dialog.setContentView(scroll)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            val m = ctx.resources.displayMetrics
-            setLayout((minOf(m.widthPixels * 0.94f, dp(560).toFloat())).toInt(), (m.heightPixels * 0.92f).toInt())
-        }
-        dialog.setOnDismissListener { ui.removeCallbacks(tick); MusicLive.unwatch(listener) }
-        MusicLive.watch(ctx, listener)
-        MusicLive.refresh()
-        loadPlaylists()
-        dialog.show()
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); MusicLive.watch(ctx, listener) }
+    override fun onDetachedFromWindow() { ui.removeCallbacksAndMessages(null); MusicLive.unwatch(listener); super.onDetachedFromWindow() }
+    /** A page that's kept but not showing does nothing until it's looked at. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) { ui.removeCallbacks(tick); return }
+        MusicLive.refresh(); tick.run()
+        if (searchBox.text.isBlank()) loadPlaylists()
     }
 
     private fun small(res: Int, label: String, onClick: () -> Unit) =
@@ -393,7 +421,7 @@ internal class MusicSheet(private val ctx: Context) {
                 pos.text = Music.mmss(now)
             }
             ui.removeCallbacks(this)
-            if (st.playing && dialog.isShowing) ui.postDelayed(this, 500)
+            if (st.playing && isShown) ui.postDelayed(this, 500)
         }
     }
 
@@ -496,7 +524,28 @@ internal class MusicSheet(private val ctx: Context) {
 
     private fun section(name: String, items: List<MusicItem>) {
         results.addView(Ui.text(ctx, name.uppercase(), 12f, Ui.FAINT, Ui.MEDIUM).apply { setPadding(dp(6), dp(14), 0, dp(6)) })
-        items.forEach { results.addView(row(it)) }
+        if (!page || items.all { it.kind == "track" }) { items.forEach { results.addView(row(it)) }; return }
+        val across = if (wide) 4 else 3
+        items.chunked(across).forEach { line -> results.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for (k in 0 until across) addView(line.getOrNull(k)?.let { cover(it) } ?: View(ctx), LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-1, -2)) }
+    }
+
+    /** A playlist, album or artist as its picture. */
+    private fun cover(item: MusicItem) = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(10)); isClickable = true; isFocusable = true
+        contentDescription = "Play ${item.title}"
+        val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        addView(object : FrameLayout(ctx) {
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, w)          // square, whatever the width
+        }.apply {
+            background = Ui.round(Ui.ON_BG, dp(14).toFloat()); clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            addView(img, FrameLayout.LayoutParams(-1, -1))
+        }, LinearLayout.LayoutParams(-1, -2))
+        MusicArt.into(img, item.art)
+        addView(Ui.text(ctx, item.title, 14f, Ui.TEXT, Ui.MEDIUM).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(2), dp(8), 0, 0) })
+        setOnClickListener { playItem(item) }
     }
 
     private fun row(item: MusicItem) = LinearLayout(ctx).apply {

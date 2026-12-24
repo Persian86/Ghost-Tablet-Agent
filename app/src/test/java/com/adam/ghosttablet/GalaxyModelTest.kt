@@ -143,4 +143,16 @@ class GalaxyModelTest {
         assertEquals(1,build("""{"health":{"problems":3}}""").count {it.id=="health"})
         assertEquals("1 thing needs a look",GalaxyHealth.headline(1));assertEquals("5 min ago",GalaxyHealth.ago(301))
     }
+    @Test fun theWeatherPageSaysWhetherItWillRain() {
+        fun hours(vararg rain:Int)=rain.mapIndexed {i,r->JSONObject().put("time","2026-12-25T%02d:00".format(9+i)).put("rain",r)}
+        assertEquals("Dry for the next 12 hours",GalaxyWeather.rain(hours(0,5,10)));assertEquals("Rain likely from about 11 am",GalaxyWeather.rain(hours(0,20,60)))
+        assertEquals("Rain likely until about 10 am",GalaxyWeather.rain(hours(80,10)));assertEquals("",GalaxyWeather.rain(emptyList()))
+        assertEquals("8:42 pm",GalaxyWeather.clock("20:42"));assertEquals("12 am",GalaxyWeather.clock("2026-12-25T00:00"));assertEquals("",GalaxyWeather.clock("soon"))
+        val d=GalaxyWeather.details(JSONObject("""{"humidity":55,"wind":18,"wind_dir":"S"}"""),JSONObject("""{"uv":12,"sunset":"20:42"}"""),null)
+        assertEquals(listOf("Humidity" to "55%","Wind" to "18 km/h S","UV today" to "12, extreme","Sunset" to "8:42 pm"),d)
+    }
+    @Test fun newsSaysHowOldItIs() {
+        val now=java.time.Instant.parse("2026-12-25T10:00:00Z")
+        assertEquals("30 min ago",GalaxyNews.ago("2026-12-25T09:30:00Z",now));assertEquals("5 h ago",GalaxyNews.ago("2026-12-25T05:00:00Z",now));assertEquals("",GalaxyNews.ago("",now))
+    }
 }

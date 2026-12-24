@@ -22,10 +22,11 @@ import org.json.JSONObject
 /** The icon shown for a page in the page list, the edge hints and the peek card. */
 internal fun hubPageIcon(page:HubNavigation.Page)=when(page) {
     HubNavigation.Page.HOME->R.drawable.ic_house;HubNavigation.Page.GHOST->R.drawable.ic_ghost_line
-    HubNavigation.Page.NEWS->R.drawable.ic_news;HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
+    HubNavigation.Page.DOOR->R.drawable.ic_bell;HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
     HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
     HubNavigation.Page.MARQUEE->R.drawable.ic_play
     HubNavigation.Page.YOUTUBE->R.drawable.ic_screen_play
+    HubNavigation.Page.SPOTIFY->R.drawable.ic_music
     HubNavigation.Page.NOTES->R.drawable.ic_note
     HubNavigation.Page.SHOPPING->R.drawable.ic_cart
     HubNavigation.Page.SECURITY->R.drawable.ic_lock
@@ -45,7 +46,7 @@ internal class HubPages(
     private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={},
     /** The Galaxy home screen; without it Home is the classic [dashboard]. */
-    val galaxy:GalaxyHome?=null
+    val galaxy:GalaxyHome?=null,private val doorPage:View?=null
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -152,11 +153,11 @@ internal class HubPages(
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
-        pages[navigation.classicPage]=dashboard
-        galaxy?.let {pages[HubNavigation.Page.HOME]=it}
+        pages[HubNavigation.Page.HOME]=galaxy ?: dashboard
+        doorPage?.let {pages[HubNavigation.Page.DOOR]=it}
         // In portrait Home scrolls; keep the single overlaid avatar on its card.
         if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
-            if(navigation.page==navigation.classicPage)requestLayout()
+            if(navigation.page==HubNavigation.Page.HOME)requestLayout()
         }
         val conversation=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
@@ -188,6 +189,7 @@ internal class HubPages(
         pages[HubNavigation.Page.CAMERAS]=liveCameras
         pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.YOUTUBE]=youtube
+        pages[HubNavigation.Page.SPOTIFY]=MusicView(context,page=true,close=null)
         pages[HubNavigation.Page.ROOMS]=floorPlan
         pages[HubNavigation.Page.CALENDAR]=calendarPage ?: scroll(calendarRows)
         pages[HubNavigation.Page.NOTES]=notesPage ?: scroll(LinearLayout(context))
@@ -374,7 +376,7 @@ internal class HubPages(
         if(page==HubNavigation.Page.CAMERAS) {refreshCameras();if(alreadyCameras)liveCameras.reload()}
     }
     private fun renderPage() {
-        health.page(navigation.page==HubNavigation.Page.HOME || navigation.page==navigation.classicPage)
+        health.page(navigation.page==HubNavigation.Page.HOME)
         indicators.show(navigation.page)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
@@ -385,7 +387,7 @@ internal class HubPages(
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
         val youtubePage=navigation.page==HubNavigation.Page.YOUTUBE
-        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.withGhost)
+        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.page==HubNavigation.Page.SPOTIFY || navigation.page==HubNavigation.Page.DOOR || navigation.withGhost)
         floorPlan.setActive(floorPlanPage)
         liveCameras.setActive(cameraPage)
         marquee.setActive(mediaPage,navigation.talking && navigation.withGhost)
@@ -419,10 +421,10 @@ internal class HubPages(
         super.onLayout(changed,left,top,right,bottom)
         val target=when(navigation.page) {
             HubNavigation.Page.GHOST->viewport
-            navigation.classicPage->if(attachedToPages(homeGhost))homeGhost!! else dock
+            HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
             else->dock
         }
-        ghost.visibility=if(navigation.page!=HubNavigation.Page.GHOST && (navigation.page!=navigation.classicPage || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
+        ghost.visibility=if(navigation.page!=HubNavigation.Page.GHOST && (navigation.page!=HubNavigation.Page.HOME || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px

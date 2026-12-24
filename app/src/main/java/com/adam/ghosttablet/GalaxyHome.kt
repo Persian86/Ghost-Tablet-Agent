@@ -45,8 +45,10 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         fun doors():List<GalaxyCard>
         fun remaining(timer:JSONObject):Int
         fun playing():String?
-        /** A card, or a key, was tapped: a page's name, "weather", "timer", "music", "door" or "pages". */
+        /** A card, or a key, was tapped: a page's name, "timer", "music", "door" or "pages". */
         fun open(id:String)
+        /** The front door, live, to show over the ring; null where it only opens on its own. */
+        fun live():View?
         fun talk()
         /** The graphics chip can't draw this. */
         fun failed()
@@ -84,6 +86,8 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     private var downX=0f;private var downY=0f;private var from=0f
     private val slop=ViewConfiguration.get(activity).scaledTouchSlop
     private val fixed=ArrayList<View>()
+    /** The front door while its card is in front. It streams only while it shows. */
+    private var live:View?=null
     /** Ghost, while a finger has hold of him. */
     private var holding=false
     private var moved=false
@@ -94,12 +98,17 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     init {
         setBackgroundColor(SKY)
         addView(field,LayoutParams(-1,-1))
+        live=host.live()?.also {
+            it.visibility=GONE;it.clipToOutline=true;it.z=90f
+            it.background=Ui.round(Color.BLACK,Ui.dp(activity,22).toFloat());it.outlineProvider=android.view.ViewOutlineProvider.BACKGROUND
+            addView(it,LayoutParams(0,0))
+        }
     }
 
     // ── on and off ───────────────────────────────────────────────────────────
     /** Something else covers the whole screen (the night clock, photos), so there's no point drawing. */
     var covered=false
-        set(value){field=value;power()}
+        set(value){if(value && !field)GalaxyPanel.closeAll();field=value;power()}
     private var seen=false
     private var running=false
 
@@ -119,7 +128,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
             beat.run()
         }else {
             Choreographer.getInstance().removeFrameCallback(tick);removeCallbacks(beat)
-            letGo();dragging=false;orbit.release();orbit.jump()
+            letGo();dragging=false;orbit.release();orbit.jump();live?.visibility=GONE
             this.field.onPause()
         }
     }
@@ -131,6 +140,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     fun voice(state:String) {
         if(state==voice)return
         voice=state;touchedAt=SystemClock.elapsedRealtime()
+        if(state!="idle")GalaxyPanel.closeAll()
         if(state!="speaking")field.loud(0f)
         light()
     }
@@ -156,6 +166,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         if(voice=="idle" && !still && !dragging && !counting && orbit.settled && t-turnedAt>TURN_EVERY && t-touchedAt>TURN_EVERY)turnToNews(t)
         update()
         moments(t)
+        showDoor()
     }
 
     /** Someone at the door, a timer about to finish, or a new part of the day brings its card round. */
@@ -168,6 +179,12 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         counting=last && cards.getOrNull(orbit.front(cards.size))?.id=="timer"
         val rest=GalaxyMoments.resting(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
         if(rest!=restingOn && voice=="idle" && !counting && (restingOn==null || t-touchedAt>TURN_EVERY)){restingOn=rest;rest?.let(::focus)}
+    }
+
+    private fun showDoor() {
+        val view=live ?: return
+        val on=running && voice=="idle" && orbit.settled && !dragging && cards.getOrNull(orbit.front(cards.size))?.id in setOf("door","frontdoor")
+        if((view.visibility==VISIBLE)!=on)view.visibility=if(on)VISIBLE else GONE
     }
 
     /** Which tiles there are, and in what order. */
@@ -228,7 +245,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
             Choreographer.getInstance().postFrameCallback(this)
             val steps=pace.steps(nanos)
             if(still){if(!orbit.settled){orbit.jump();place();light()}}
-            else if(!orbit.settled){if(!turning){turning=true;light()};orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();place()}else turning=false
+            else if(!orbit.settled){if(!turning){turning=true;live?.visibility=GONE;light()};orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();place()}else turning=false
             field.ring(orbit.angle,orbit.speed)
             // Always smooth; on a very fast screen, every second frame is plenty while nobody is using it.
             val busy=voice!="idle" || !orbit.settled || dragging || SystemClock.elapsedRealtime()-touchedAt<BUSY_FOR
@@ -244,7 +261,11 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         val front=i==orbit.front(cards.size);val mine=c.id=="favourites"
         val at=orbit.place(i,cards.size,layout);field.look(at.x,at.y,visit=mine && front)
         if(!front){orbit.bring(i,cards.size);turnedAt=touchedAt;return}
-        if(mine)GalaxyFavourites.show(activity){update()} else if(c.id=="health")GalaxyHealth.show(activity) else host.open(c.id)
+        when(c.id) {
+            "favourites"->GalaxyFavourites.show(activity){update()}
+            "health"->GalaxyHealth.show(activity);"weather"->GalaxyWeather.show(activity);"news"->GalaxyNews.show(activity)
+            else->host.open(c.id)
+        }
     }
 
     /** Whether the favourites are on or off, looked up twice a minute while this can be seen. */
@@ -259,6 +280,9 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         super.onSizeChanged(w,h,oldW,oldH)
         if(w<=0 || h<=0)return
         layout=GalaxyLayout(w.toFloat(),h.toFloat())
+        live?.layoutParams=LayoutParams((if(layout.wide)500*layout.s else 340*layout.s).toInt(),(if(layout.wide)281*layout.s else 191*layout.s).toInt()).apply {
+            leftMargin=(layout.cx-width/2).toInt();topMargin=(layout.cy-height/2-(if(layout.wide)10 else 0)*layout.s).toInt()
+        }
         post {furnish();ready=true;rebuild();second()}
     }
 

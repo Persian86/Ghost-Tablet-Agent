@@ -85,7 +85,7 @@ object HubPrefs {
  * Ghost Hub — the shared tablet's always-on screen.
  *
  *   Home: the Galaxy screen (GalaxyHome), with Ghost, live cards and a card for every page.
- *   Weather & news: clock / weather | today / notes / shopping | news highlights. It is Home when Galaxy is off.
+ *   With Galaxy off, the classic Home: Ghost | clock and weather | news highlights and the front door, live.
  *   Swipe-down navigation opens Ghost, Cameras, Rooms, Calendar and Settings.
  *   The full companion and gestures live on the Ghost conversation page.
  *
@@ -105,9 +105,8 @@ class HubActivity : AppCompatActivity() {
     private lateinit var skyBox:FrameLayout
     private lateinit var weatherDetails:LinearLayout
     private lateinit var fireBox:LinearLayout
-    private lateinit var doorbell:HubLiveCameras
+    private val doorbells=ArrayList<HubLiveCameras>()
     private var doorbellName:String?=null
-    private val doorbellRetry=Runnable {if(::doorbell.isInitialized)loadDoorbell()}
     private var updateHomeGhostSize:(()->Unit)?=null
     private val pullNavigation by lazy {HubSwipeGesture(dp(64).toFloat(),false)}
     private val pageSwipe by lazy {HubSwipeGesture(dp(72).toFloat(),true)}
@@ -231,7 +230,9 @@ class HubActivity : AppCompatActivity() {
         override fun doors():List<GalaxyCard> {
             val notes=House.notes.length()
             return listOf(
+                GalaxyCard("frontdoor","Live","Front door",R.drawable.ic_bell,GalaxyCards.CORAL,GalaxyShape.CAMERA,door=true),
                 GalaxyCard("youtube","Watch","YouTube",R.drawable.ic_screen_play,GalaxyCards.CORAL,GalaxyShape.PLAY,door=true),
+                GalaxyCard("spotify","Listen","Spotify",R.drawable.ic_music,GalaxyCards.GREEN,GalaxyShape.MUSIC,door=true),
                 GalaxyCard("marquee","Films and shows","Marquee",R.drawable.ic_play,GalaxyCards.VIOLET,GalaxyShape.FILM,door=true),
                 GalaxyCard("rooms","Home Assistant","Rooms",R.drawable.ic_layers,GalaxyCards.YELLOW,GalaxyShape.HOUSE,door=true),
                 GalaxyCard("notes","Notes",if(notes==0)"None" else if(notes==1)"1 note" else "$notes notes",R.drawable.ic_note,GalaxyCards.AMBER,GalaxyShape.NOTE,door=true),
@@ -243,13 +244,13 @@ class HubActivity : AppCompatActivity() {
         }
         override fun open(id:String) {when(id) {
             "pages"->hubPages.showNavigation()
-            "weather"->hubPages.select(HubNavigation.Page.NEWS)
             "timer"->showUtilities()
-            "door"->GalaxyMoments.door?.camera?.takeIf {it.isNotBlank()}?.let {openCamera(it)} ?: hubPages.select(HubNavigation.Page.CAMERAS)
-            "music"->if(MusicLive.state.playing)MusicSheet(this@HubActivity).show() else showUtilities()
+            "frontdoor"->hubPages.select(HubNavigation.Page.DOOR)
+            "music","spotify"->hubPages.select(HubNavigation.Page.SPOTIFY)
             "people"->showPeople();"fires"->showFires()
             else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
         }}
+        override fun live()=doorbellView {hubPages.select(HubNavigation.Page.DOOR)}
         override fun talk()=toggleTalk()
         override fun failed() {
             HubPrefs.setGalaxy(this@HubActivity,false)
@@ -349,7 +350,7 @@ class HubActivity : AppCompatActivity() {
                 (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE)
             when(ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN->{
-                    val interactive=hubPages.onGalaxy || hubNavigation.page in setOf(HubNavigation.Page.ROOMS,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE)
+                    val interactive=hubPages.onGalaxy || hubNavigation.page in setOf(HubNavigation.Page.ROOMS,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE,HubNavigation.Page.SPOTIFY)
                     val edge=dp(28).toFloat()
                     pullNavigation.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.navigation(interactive,ev.y,edge,dp(112).toFloat()))
                     val rail=hubPages.pageNavigationTouch(ev.rawX,ev.rawY)
@@ -431,7 +432,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        root = FrameLayout(this);musicBar=null
+        root = FrameLayout(this);musicBar=null;doorbells.clear()
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
         val masthead=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),0,dp(6),dp(6)) }
         masthead.addView(tv("Ghost",24f,Ui.TEXT,bold=true))
@@ -548,11 +549,8 @@ class HubActivity : AppCompatActivity() {
 
         // Live front doorbell: streams only while Home is showing (paused under night/photos/other pages).
         val doorPanel=FrameLayout(this).apply {FrostedUi.card(this,24);clipToOutline=true}
-        doorbell=HubLiveCameras(this,opening="Opening the front door camera…",renew=true) {loadDoorbell()}.apply {follow=true}
-        doorPanel.addView(doorbell,FrameLayout.LayoutParams(-1,-1))
         // Just the picture, edge to edge (the viewer's ?bare mode); tap it for the full camera view.
-        doorbell.onTapPicture={doorbellName?.let {openCamera(it)} ?: openCameras()}
-        doorbell.contentDescription="Front door camera, live. Tap to open it full screen."
+        if(!hubNavigation.galaxy)doorPanel.addView(doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()},FrameLayout.LayoutParams(-1,-1))
         val rightColumn=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         rightColumn.addView(newsPanel,LinearLayout.LayoutParams(-1,0,1f).apply {bottomMargin=dp(10)})
         rightColumn.addView(doorPanel,LinearLayout.LayoutParams(-1,0,1f))
@@ -624,7 +622,8 @@ class HubActivity : AppCompatActivity() {
                     val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).calendar(start.toString(),days))} catch(e:Exception){Result.failure(e)}}
                     done(r.getOrNull(),r.exceptionOrNull()?.message)
                 }
-            },galaxy=if(HubPrefs.galaxy(this))galaxyHome() else null,editWidgets={
+            },galaxy=if(hubNavigation.galaxy)galaxyHome() else null,
+            doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,editWidgets={
                 hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
@@ -819,7 +818,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun render(d: JSONObject) {
         val newsState=d.optJSONObject("panel_status")?.optString("headlines","ready") ?: "ready"
-        renderNews(d.optJSONArray("headlines") ?: JSONArray(),newsState)
+        if(!hubNavigation.galaxy)renderNews(d.optJSONArray("headlines") ?: JSONArray(),newsState)      // it has its own page
         newsStatus.text=when(newsState) {
             "loading","refreshing"->"Refreshing headlines… tap to check again"
             "stale"->"Showing saved headlines · tap to retry"
@@ -1049,8 +1048,16 @@ class HubActivity : AppCompatActivity() {
         }
     }
 
-    /** Home's live doorbell: the camera that looks like the front door, opened as a short-lived link. */
-    private fun loadDoorbell() {
+    /** The front door, live. It streams only while it can be seen, and nothing (the night clock, photos) covers it. */
+    private fun doorbellView(tapped:()->Unit):HubLiveCameras {
+        lateinit var view:HubLiveCameras
+        view=HubLiveCameras(this,opening="Opening the front door camera…",renew=true) {loadDoorbell(view)}.apply {
+            follow=true;onTapPicture=tapped;contentDescription="Front door camera, live. Tap to open it."
+        }
+        doorbells+=view;return view
+    }
+    /** The camera that looks like the front door, opened as a short-lived link. */
+    private fun loadDoorbell(view:HubLiveCameras) {
         lifecycleScope.launch {
             val result=withContext(Dispatchers.IO) {
                 try {
@@ -1066,12 +1073,13 @@ class HubActivity : AppCompatActivity() {
             }
             val ok=result.getOrNull()
             if(ok==null){
-                doorbell.error(result.exceptionOrNull()?.message ?: "Can't reach the front door camera.")
+                view.error(result.exceptionOrNull()?.message ?: "Can't reach the front door camera.")
                 // Cameras can be missing for a minute (Home Assistant restarting): try again by itself.
-                ui.removeCallbacks(doorbellRetry);ui.postDelayed(doorbellRetry,60_000L);return@launch
+                ui.removeCallbacksAndMessages(view)
+                ui.postAtTime({if(view.isShown)loadDoorbell(view)},view,android.os.SystemClock.uptimeMillis()+60_000L);return@launch
             }
             doorbellName=ok.first
-            doorbell.show(ok.second)
+            view.show(ok.second)
         }
     }
 
@@ -1284,8 +1292,8 @@ class HubActivity : AppCompatActivity() {
         val galaxy=hubNavigation.galaxy && hubNavigation.page==HubNavigation.Page.HOME
         // The margin kept clear for Android's own swipes is the colour of the sky, so the stars reach the edges.
         root.background=if(galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
-        musicBar?.visibility=if(galaxy)View.GONE else View.VISIBLE
-        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page in setOf(HubNavigation.Page.HOME,HubNavigation.Page.NEWS) && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
+        musicBar?.visibility=if(galaxy || hubNavigation.page==HubNavigation.Page.SPOTIFY)View.GONE else View.VISIBLE
+        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
 
     private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {
@@ -1310,6 +1318,8 @@ class HubActivity : AppCompatActivity() {
     private val hideBanner = Runnable { banner.visibility = View.GONE; applyNight() }
 
     private fun onBus(e: Bus.Event) {
+        // These need the screen: whatever is open over it closes.
+        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera || (e is Bus.Event.Voice && e.state != "idle")) GalaxyPanel.closeAll()
         when (e) {
             is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
             is Bus.Event.Action -> hubPages.actionFeedback()
@@ -1751,7 +1761,7 @@ class HubActivity : AppCompatActivity() {
         val covered=(::night.isInitialized && night.visibility==View.VISIBLE) ||
             (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
         if(::sky.isInitialized)sky.covered=covered
-        if(::doorbell.isInitialized)doorbell.covered=covered
+        doorbells.forEach {it.covered=covered}
         if(::hubPages.isInitialized)hubPages.galaxy?.covered=covered
     }
 

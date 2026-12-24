@@ -1,10 +1,7 @@
 package com.adam.ghosttablet
 
-import android.app.Dialog
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
-import android.view.Window
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Toast
@@ -16,7 +13,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import kotlin.math.min
 
 /** The finer controls behind a favourite: the temperature and mode of a heater or aircon, or how bright a light is. */
 internal object GalaxyControls {
@@ -39,7 +35,7 @@ internal object GalaxyControls {
     fun show(a:AppCompatActivity,start:JSONObject,changed:(JSONObject)->Unit) {
         fun dp(v:Int)=Ui.dp(a,v)
         var tile=start;val id=start.optString("entity_id");val name=start.optString("name")
-        val dialog=Dialog(a).apply {requestWindowFeature(Window.FEATURE_NO_TITLE)}
+        val dialog=GalaxyPanel(a)
         val body=LinearLayout(a).apply {orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL}
         var draw={};var waiting:Job?=null
         fun send(action:String)=a.lifecycleScope.launch {
@@ -95,12 +91,10 @@ internal object GalaxyControls {
         head.addView(Ui.icon(a,if(climate==null)R.drawable.ic_bulb else R.drawable.ic_thermo,24,GalaxyCards.YELLOW))
         head.addView(Ui.text(a,name,20f,Ui.TEXT,Ui.MEDIUM).apply {setPadding(dp(10),0,dp(8),0);maxLines=2},LinearLayout.LayoutParams(0,-2,1f))
         head.addView(Ui.iconButton(a,R.drawable.ic_close,"Close",44,Ui.SURFACE2,Ui.TEXT2,border=false) {dialog.dismiss()},LinearLayout.LayoutParams(dp(44),dp(44)))
-        dialog.setContentView(LinearLayout(a).apply {
+        val content=LinearLayout(a).apply {
             orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(18),dp(18),dp(20));background=Ui.round(Color.rgb(20,19,42),dp(28).toFloat(),0x33FFFFFF,dp(1))
             addView(head);addView(body)
-        })
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        dialog.window?.setLayout(min((a.resources.displayMetrics.widthPixels*.94f).toInt(),dp(440)),-2)
-        draw();dialog.show()
+        }
+        draw();dialog.open(content,440)
     }
 }
