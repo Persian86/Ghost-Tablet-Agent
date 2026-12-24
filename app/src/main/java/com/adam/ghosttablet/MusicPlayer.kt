@@ -341,7 +341,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
                 addView(ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
             }
             addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(26), dp(30), dp(26), dp(14))
+                orientation = LinearLayout.VERTICAL; setPadding(dp(26), dp(30), dp(26), dp(34))      // clear of the page dots
                 addView(head)
                 addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL

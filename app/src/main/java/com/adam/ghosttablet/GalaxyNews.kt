@@ -43,8 +43,8 @@ internal object GalaxyNews {
         fun story(s:JSONObject)=LinearLayout(a).apply {
             orientation=LinearLayout.HORIZONTAL;setPadding(dp(14),dp(14),dp(14),dp(14));background=Ui.round(Color.rgb(16,18,44),dp(22).toFloat(),0x26FFFFFF,dp(1))
             val picture=ImageView(a).apply {
-                scaleType=ImageView.ScaleType.CENTER_CROP;clipToOutline=true;background=Ui.round(Ui.SURFACE2,dp(14).toFloat());setImageResource(R.drawable.ic_news)
-                imageTintList=android.content.res.ColorStateList.valueOf(Ui.DIM);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                scaleType=ImageView.ScaleType.CENTER_CROP;clipToOutline=true;background=Ui.round(Ui.SURFACE2,dp(14).toFloat())
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             if(s.optString("image").isNotBlank()) {addView(picture,LinearLayout.LayoutParams(dp(112),dp(112)).apply {rightMargin=dp(14)});NewsImages.load(a,s.optString("image"),picture)}
             addView(LinearLayout(a).apply {

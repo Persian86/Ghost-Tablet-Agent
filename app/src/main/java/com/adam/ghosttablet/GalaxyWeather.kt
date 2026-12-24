@@ -44,7 +44,7 @@ internal object GalaxyWeather {
         add("Feels like",now,"feels"){"$it°"};add("Humidity",now,"humidity"){"$it%"};add("Dew point",now,"dew_point"){"$it°"}
         add("Wind",now,"wind"){"$it km/h ${now.optString("wind_dir")}".trim()};add("Gusts",now,"gusts"){"$it km/h"}
         add("UV today",today,"uv"){uv(it)};add("Chance of rain",today,"rain"){"$it%"}
-        if(today?.has("mm")==true)out+="Rain today" to "${today.optDouble("mm")} mm"
+        if(today?.has("mm")==true)out+="Rain today" to today.optDouble("mm").let {if(it<=0)"None" else "$it mm"}
         add("Cloud",now,"cloud"){"$it%"};add("Pressure",now,"pressure"){"$it hPa"};add("Visibility",now,"visibility_km"){"$it km"}
         add("Air quality",air,"aqi"){air(it)};add("Fine dust (PM2.5)",air,"pm25"){"$it µg/m³"}
         today?.optString("sunrise")?.takeIf {it.isNotBlank()}?.let {out+="Sunrise" to clock(it)}
@@ -117,10 +117,10 @@ internal object GalaxyWeather {
                         hours.forEachIndexed {i,h->addView(LinearLayout(a).apply {
                             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
                             val t=if(i==0)"Now" else clock(h.optString("time"));val chance=h.optInt("rain")
-                            addView(words(t,13f,Ui.TEXT2));addView(Ui.icon(a,icon(h),28,Color.WHITE),LinearLayout.LayoutParams(dp(28),dp(28)).apply {topMargin=dp(8);bottomMargin=dp(8)})
-                            addView(words("${h.optInt("temp")}°",18f,bold=true))
-                            addView(words(if(chance>=5)"$chance%" else " ",13f,GalaxyCards.SKY).apply {setPadding(0,dp(6),0,0)})
-                            if(h.has("wind"))addView(words("${h.optInt("wind")} km/h",11f,Ui.DIM).apply {setPadding(0,dp(4),0,0)})
+                            addView(words(t,13f,Ui.TEXT2).apply {gravity=Gravity.CENTER});addView(Ui.icon(a,icon(h),28,Color.WHITE),LinearLayout.LayoutParams(dp(28),dp(28)).apply {topMargin=dp(8);bottomMargin=dp(8)})
+                            addView(words("${h.optInt("temp")}°",18f,bold=true).apply {gravity=Gravity.CENTER})
+                            addView(words(if(chance>=5)"$chance%" else " ",13f,GalaxyCards.SKY).apply {gravity=Gravity.CENTER;setPadding(0,dp(6),0,0)})
+                            if(h.has("wind"))addView(words("${h.optInt("wind")} km/h",11f,Ui.DIM).apply {gravity=Gravity.CENTER;setPadding(0,dp(4),0,0)})
                             contentDescription="$t, ${h.optInt("temp")} degrees, $chance percent chance of rain"
                         },LinearLayout.LayoutParams(dp(66),-2))}
                     })
