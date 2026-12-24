@@ -73,7 +73,9 @@ internal object GalaxyCards {
         val left=objects(shopping).count {it.optInt("done")==0}
         out+=GalaxyCard("shopping","Shopping",if(left==0)"All done" else if(left==1)"1 thing" else "$left things",R.drawable.ic_cart,GREEN,
             GalaxyShape.TEXT,left.toString(),open=HubNavigation.Page.SHOPPING)
-        return out.take(MOST)
+        // On a full day the least useful home device gives up its place, never a whole kind of card.
+        while(out.size>MOST){val i=out.indexOfLast {'.' in it.id};if(i<0)break;out.removeAt(i)}
+        return out
     }
 }
 
