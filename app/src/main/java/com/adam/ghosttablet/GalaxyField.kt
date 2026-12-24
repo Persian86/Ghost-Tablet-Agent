@@ -260,7 +260,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
     }
 
     private companion object {
-        const val N=2600;const val RING=700;const val STARS=140;const val STRIDE=6
+        const val N=3400;const val RING=700;const val STARS=140;const val STRIDE=6
         val PARTS=GhostPart.entries.toTypedArray()
         const val TAU=(2*PI).toFloat()
         fun floats(n:Int):FloatBuffer=ByteBuffer.allocateDirect(n*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
