@@ -74,6 +74,9 @@ object HubPrefs {
     }.apply()
     fun ghostDelay(c: Context) = sp(c).getInt("ghost_delay",2).coerceIn(1,30)
     fun setGhostDelay(c: Context,v: Int) = sp(c).edit().putInt("ghost_delay",v.coerceIn(1,30)).apply()
+    /** Home is the Galaxy screen. Off brings the classic Home back. */
+    fun galaxy(c: Context) = sp(c).getBoolean("galaxy_home", true)
+    fun setGalaxy(c: Context, v: Boolean) = sp(c).edit().putBoolean("galaxy_home", v).apply()
     fun lastDashboard(c: Context) = sp(c).getString("dash", null)
     fun saveDashboard(c: Context, s: String) = sp(c).edit().putString("dash", s).apply()
 }
@@ -81,7 +84,8 @@ object HubPrefs {
 /**
  * Ghost Hub — the shared tablet's always-on screen.
  *
- *   Home: clock / weather | today / notes / shopping | news highlights.
+ *   Home: the Galaxy screen (GalaxyHome), with Ghost, live cards and a card for every page.
+ *   Weather & news: clock / weather | today / notes / shopping | news highlights. It is Home when Galaxy is off.
  *   Swipe-down navigation opens Ghost, Cameras, Rooms, Calendar and Settings.
  *   The full companion and gestures live on the Ghost conversation page.
  *
@@ -125,6 +129,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var lastHeard: TextView
     private lateinit var lastSaid: TextView
     private lateinit var fitFrame:FitFrame
+    private var musicBar:FrameLayout?=null
     private lateinit var linkDot: TextView
     private lateinit var banner: TextView
     private lateinit var night: TextView
@@ -149,6 +154,7 @@ class HubActivity : AppCompatActivity() {
     private lateinit var ghostSaver: GhostScreensaver
     private lateinit var hubParticles: SeasonParticles
     private var embeddedFullscreen=false
+    private var alarmUrgent=false                // the house alarm is going off, or about to
     private var openingMarquee=false
     private var person: String? = null            // who Visual ID last recognised here
     private var personUntil = 0L
@@ -192,6 +198,7 @@ class HubActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+        hubNavigation.galaxy=HubPrefs.galaxy(this)
         hubNavigation.restore(if(savedInstanceState?.getBoolean("hub_talking")==true && LiveSession.current==null)
             "HOME" else savedInstanceState?.getString("hub_page"))
         build()
@@ -207,23 +214,54 @@ class HubActivity : AppCompatActivity() {
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
-        intent?.let {openAskedPage(it)}
         if(intent?.getBooleanExtra("open_marquee",false)==true)hubPages.openMarqueePage()
         if(intent?.getBooleanExtra("open_youtube",false)==true)openYouTube(intent)
         if (intent?.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent)) ui.postDelayed({ toggleTalk() }, 500)
     }
 
-    /** The Galaxy test screen sends people here for these pages. Other apps can't open anything else this way. */
-    private fun openAskedPage(intent:Intent) {
-        val page=intent.getStringExtra(GalaxyActivity.OPEN_PAGE) ?: return
-        intent.removeExtra(GalaxyActivity.OPEN_PAGE)
-        listOf(HubNavigation.Page.SECURITY,HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.CALENDAR).firstOrNull {it.name==page}?.let {hubPages.select(it)}
-    }
+    // ── the Galaxy home screen ───────────────────────────────────────────────
+    private fun galaxyHome()=GalaxyHome(this,listOf(
+        GalaxyKey("pages","All pages",R.drawable.ic_layers),GalaxyKey("cameras","Cameras",R.drawable.ic_camera),GalaxyKey("talk","Talk to Ghost",R.drawable.ic_mic),
+        GalaxyKey("shopping","Shopping",R.drawable.ic_cart),GalaxyKey("calendar","Calendar",R.drawable.ic_calendar)),object:GalaxyHome.Host {
+        override val timers get()=House.timers
+        override val shopping get()=House.lists.optJSONArray("shopping")
+        override fun remaining(timer:JSONObject)=House.remaining(timer)
+        override fun playing()=MusicLive.state.takeIf {it.playing}?.item?.title ?: NowPlayingSource.active(this@HubActivity)?.takeIf {NowPlayingSource.isPlaying(this@HubActivity,it.packageName)}
+            ?.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+        override fun doors():List<GalaxyCard> {
+            val notes=House.notes.length()
+            return listOf(
+                GalaxyCard("youtube","Watch","YouTube",R.drawable.ic_screen_play,GalaxyCards.CORAL,GalaxyShape.PLAY,door=true),
+                GalaxyCard("marquee","Films and shows","Marquee",R.drawable.ic_play,GalaxyCards.VIOLET,GalaxyShape.FILM,door=true),
+                GalaxyCard("rooms","Home Assistant","Rooms",R.drawable.ic_layers,GalaxyCards.YELLOW,GalaxyShape.HOUSE,door=true),
+                GalaxyCard("notes","Notes",if(notes==0)"None" else if(notes==1)"1 note" else "$notes notes",R.drawable.ic_note,GalaxyCards.AMBER,GalaxyShape.NOTE,door=true),
+                GalaxyCard("people","Where everyone is","Family",R.drawable.ic_pin,GalaxyCards.GREEN,GalaxyShape.PIN,door=true),
+                GalaxyCard("fires","Warnings near home","Fires",R.drawable.ic_alert,GalaxyCards.CORAL,GalaxyShape.FLAME,door=true),
+                GalaxyCard("security","House alarm","Security",R.drawable.ic_lock,GalaxyCards.GREEN,GalaxyShape.LOCK,door=true),
+                GalaxyCard("news","Headlines","News",R.drawable.ic_news,GalaxyCards.SKY,GalaxyShape.NOTE,door=true),
+                GalaxyCard("ghost","Tricks and chat","Ghost",R.drawable.ic_ghost_line,GalaxyCards.VIOLET,GalaxyShape.GHOST,door=true))
+        }
+        override fun open(id:String) {when(id) {
+            "pages"->hubPages.showNavigation()
+            "weather"->hubPages.select(HubNavigation.Page.NEWS)
+            "timer"->showUtilities()
+            "music"->if(MusicLive.state.playing)MusicSheet(this@HubActivity).show() else showUtilities()
+            "people"->showPeople();"fires"->showFires()
+            // A device that can't be switched from its card opens the controls.
+            else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
+        }}
+        override fun talk()=toggleTalk()
+        override fun changed() {ui.removeCallbacks(refresh);refresh.run()}
+        override fun failed() {
+            HubPrefs.setGalaxy(this@HubActivity,false)
+            android.widget.Toast.makeText(this@HubActivity,"This tablet couldn't draw the Galaxy screen, so the classic Home is back.",android.widget.Toast.LENGTH_LONG).show()
+            recreate()
+        }
+    }).also {it.voice(LiveSession.current?.presentationState ?: "idle")}
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        openAskedPage(intent)
         if(intent.getBooleanExtra("open_marquee",false))hubPages.openMarqueePage()
         if(intent.getBooleanExtra("open_youtube",false))openYouTube(intent)
         if(GhostHome.isHomeIntent(intent)) {
@@ -234,7 +272,7 @@ class HubActivity : AppCompatActivity() {
         if (intent.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent) && LiveSession.current == null) toggleTalk()
         if(intent.getBooleanExtra("ghost_mode",false) && LiveSession.current!=null) {
             awakeUntil=System.currentTimeMillis()+60_000;stopPhotos()
-            hubPages.select(HubNavigation.Page.GHOST);applyNight()
+            hubPages.conversation();applyNight()
         }
     }
 
@@ -253,6 +291,7 @@ class HubActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if((hubPages.galaxy!=null)!=HubPrefs.galaxy(this)){recreate();return}     // changed in Settings
         AppState.inForeground = true
         MarqueeVoiceBridge.attach({hubPages.handleMarqueeVoice(it)},{hubPages.cancelMarqueeVoice(it)})
         orb.attentionEnabled=CompanionPrefs.attention(this)
@@ -311,7 +350,7 @@ class HubActivity : AppCompatActivity() {
                 (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE)
             when(ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN->{
-                    val interactive=hubNavigation.page in setOf(HubNavigation.Page.ROOMS,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE)
+                    val interactive=hubPages.onGalaxy || hubNavigation.page in setOf(HubNavigation.Page.ROOMS,HubNavigation.Page.CAMERAS,HubNavigation.Page.MARQUEE)
                     val edge=dp(28).toFloat()
                     pullNavigation.down(ev.rawX,ev.rawY,allowed && HubSwipeRegion.navigation(interactive,ev.y,edge,dp(112).toFloat()))
                     val rail=hubPages.pageNavigationTouch(ev.rawX,ev.rawY)
@@ -393,7 +432,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun build() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        root = FrameLayout(this).apply { background = FrostedUi.backdrop() }
+        root = FrameLayout(this);musicBar=null
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
         val masthead=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(6),0,dp(6),dp(6)) }
         masthead.addView(tv("Ghost",24f,Ui.TEXT,bold=true))
@@ -586,7 +625,7 @@ class HubActivity : AppCompatActivity() {
                     val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).calendar(start.toString(),days))} catch(e:Exception){Result.failure(e)}}
                     done(r.getOrNull(),r.exceptionOrNull()?.message)
                 }
-            },editWidgets={
+            },galaxy=if(HubPrefs.galaxy(this))galaxyHome() else null,editWidgets={
                 HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
                 if(GhostService.instance?.linkUp!=true)GhostService.reconnect(this)
@@ -629,7 +668,9 @@ class HubActivity : AppCompatActivity() {
             Gravity.CENTER).apply { setMargins(dp(60), 0, dp(60), 0) })
 
         // Spotify: a highlighted Now Playing bar whenever music is on; tap it for the full player
-        root.addView(MusicBar(this), FrameLayout.LayoutParams(minOf(dp(560), resources.displayMetrics.widthPixels - dp(32)),
+        // (the Galaxy screen has a card for it instead)
+        musicBar=FrameLayout(this).apply {addView(MusicBar(this@HubActivity),FrameLayout.LayoutParams(-1,-2))}
+        root.addView(musicBar, FrameLayout.LayoutParams(minOf(dp(560), resources.displayMetrics.widthPixels - dp(32)),
             ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(52) })
 
         // a timer or alarm going off
@@ -1241,7 +1282,11 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun applyAmbientEffects() {
-        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
+        val galaxy=hubNavigation.galaxy && hubNavigation.page==HubNavigation.Page.HOME
+        // The margin kept clear for Android's own swipes is the colour of the sky, so the stars reach the edges.
+        root.background=if(galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
+        musicBar?.visibility=if(galaxy)View.GONE else View.VISIBLE
+        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page in setOf(HubNavigation.Page.HOME,HubNavigation.Page.NEWS) && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
 
     private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {
@@ -1271,17 +1316,22 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Action -> hubPages.actionFeedback()
             is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
-            is Bus.Event.Level -> orb.level = e.value
+            is Bus.Event.Level -> { orb.level = e.value; hubPages.galaxy?.loud(e.value) }
             is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE;hubPages.heard(e.text) }
             is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text);homeSays(e.text) }
             is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
             is Bus.Event.Quiet -> refreshQuiet()
-            is Bus.Event.Timers -> {drawTimers();hubPages.timersChanged()}
+            is Bus.Event.Timers -> {hubPages.galaxy?.update();drawTimers();hubPages.timersChanged()}
             is Bus.Event.TimerRing -> showRing(e.timer, e.text)
             is Bus.Event.TimerStopped -> if (House.ringing == null) hideRing()
-            is Bus.Event.Lists -> drawLists()
+            is Bus.Event.Lists -> { hubPages.galaxy?.update(); drawLists() }
             is Bus.Event.Notes -> drawNotes()
-            is Bus.Event.Alarm -> securityPage?.alarmChanged(e.msg)
+            is Bus.Event.Alarm -> {
+                securityPage?.alarmChanged(e.msg)
+                val urgent=HubSecurity.urgent(e.msg)
+                if(urgent && !alarmUrgent && hubPages.onGalaxy)hubPages.select(HubNavigation.Page.SECURITY)
+                alarmUrgent=urgent
+            }
             is Bus.Event.Camera -> if (e.on) startActivity(Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", true))
             is Bus.Event.Status -> { lastSaid.text = e.text;hubPages.said(e.text); if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }
@@ -1650,7 +1700,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun maybeGhostSaver() {
         if(::hubPages.isInitialized && hubPages.mediaBusy){stopGhostSaver();return}
-        if(presencePagesActive()) { stopGhostSaver();return }
+        if(presencePagesActive() || hubPages.onGalaxy) { stopGhostSaver();return }     // Ghost already has the Galaxy screen
         if(ghostSaver.visibility==View.VISIBLE) return
         val allowed=GhostIdlePolicy.shouldStart(HubPrefs.ghostSaver(this),
             android.os.SystemClock.elapsedRealtime()-lastActivity,HubPrefs.ghostDelay(this),
@@ -1703,6 +1753,7 @@ class HubActivity : AppCompatActivity() {
             (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
         if(::sky.isInitialized)sky.covered=covered
         if(::doorbell.isInitialized)doorbell.covered=covered
+        if(::hubPages.isInitialized)hubPages.galaxy?.covered=covered
     }
 
     private fun stopPhotos() {

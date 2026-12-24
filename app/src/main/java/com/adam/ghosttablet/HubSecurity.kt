@@ -146,4 +146,9 @@ internal class HubSecurity(
         addView(label(words, 17f, if (ok) Ui.OK else Ui.AMBER).apply { typeface = Ui.MEDIUM })
         contentDescription = "$name: $words"
     }
+
+    companion object {
+        /** True once the house alarm is going off, or about to. */
+        fun urgent(alarm: JSONObject) = alarm.optJSONObject("status")?.optString("state") in setOf("triggered", "pending")
+    }
 }

@@ -284,10 +284,14 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             GalaxyShape.BULB->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.SUN,GalaxyShape.FAN->rgb("#D8F6FF","#58CCFF","#5B7CFF")
             GalaxyShape.CAMERA->rgb("#8FE3FF","#B9A6FF","#E07BFF");GalaxyShape.MUSIC->rgb("#FFB08A","#FF6FA8","#B66BFF")
             GalaxyShape.LOCK->rgb("#C9FFD8","#4FE6A4","#3FC4E0")
+            GalaxyShape.PLAY,GalaxyShape.FLAME->rgb("#FFD08A","#FF7A5C","#FF4F8B");GalaxyShape.FILM,GalaxyShape.HOUSE->rgb("#8FE3FF","#8E7BFF","#E07BFF")
+            GalaxyShape.NOTE->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.PIN->rgb("#C9FFD8","#4FE6A4","#3FC4E0")
         }
         val GLOW=mapOf(GalaxyShape.GHOST to rgb("#7B6BFF"),GalaxyShape.WAVE to rgb("#FF6482"),GalaxyShape.RING to rgb("#6E96FF"),
             GalaxyShape.TEXT to rgb("#FFA032"),GalaxyShape.BULB to rgb("#FFD750"),GalaxyShape.SUN to rgb("#46BEFF"),GalaxyShape.FAN to rgb("#46BEFF"),
-            GalaxyShape.CAMERA to rgb("#AF96FF"),GalaxyShape.MUSIC to rgb("#FF64A0"),GalaxyShape.LOCK to rgb("#46E19B"))
+            GalaxyShape.CAMERA to rgb("#AF96FF"),GalaxyShape.MUSIC to rgb("#FF64A0"),GalaxyShape.LOCK to rgb("#46E19B"),
+            GalaxyShape.PLAY to rgb("#FF6E5A"),GalaxyShape.FLAME to rgb("#FF6E5A"),GalaxyShape.FILM to rgb("#9A86FF"),GalaxyShape.HOUSE to rgb("#9A86FF"),
+            GalaxyShape.NOTE to rgb("#FFD750"),GalaxyShape.PIN to rgb("#46E19B"))
         const val POINT_V="""
             attribute vec4 aPoint; attribute vec2 aLook;
             uniform vec2 uView; uniform vec3 uFrom[3]; uniform vec3 uTo[3]; uniform float uBlend;
@@ -393,6 +397,34 @@ internal object GalaxyShapes {
                 c.restore()
             }
             c.drawCircle(150f,150f,30f,cut.solid());c.drawCircle(150f,150f,20f,p)
+        }
+        GalaxyShape.PLAY->{
+            c.drawCircle(150f,150f,122f,p.line(18f))
+            c.drawPath(Path().apply {moveTo(116f,92f);lineTo(214f,150f);lineTo(116f,208f);close()},p.solid())
+        }
+        GalaxyShape.FILM->{
+            c.drawRoundRect(RectF(20f,60f,280f,240f),22f,22f,p.solid())
+            for(i in 0 until 5) {
+                c.drawRoundRect(RectF(40f+i*47,74f,66f+i*47,94f),5f,5f,cut.solid());c.drawRoundRect(RectF(40f+i*47,206f,66f+i*47,226f),5f,5f,cut)
+            }
+            c.drawRoundRect(RectF(44f,110f,256f,190f),10f,10f,cut)
+            c.drawPath(Path().apply {moveTo(128f,120f);lineTo(182f,150f);lineTo(128f,180f);close()},p)
+        }
+        GalaxyShape.HOUSE->{
+            c.drawPath(Path().apply {moveTo(150f,28f);lineTo(284f,148f);lineTo(244f,148f);lineTo(244f,270f);lineTo(56f,270f);lineTo(56f,148f);lineTo(16f,148f);close()},p.solid())
+            c.drawRoundRect(RectF(124f,182f,176f,272f),8f,8f,cut.solid())
+        }
+        GalaxyShape.NOTE->{
+            c.drawPath(Path().apply {moveTo(62f,26f);lineTo(188f,26f);lineTo(242f,80f);lineTo(242f,274f);lineTo(62f,274f);close()},p.solid())
+            for(i in 0 until 4)c.drawRoundRect(RectF(92f,112f+i*38,if(i==3)164f else 212f,126f+i*38),7f,7f,cut.solid())
+        }
+        GalaxyShape.PIN->{
+            c.drawPath(Path().apply {moveTo(150f,284f);cubicTo(96f,212f,58f,172f,58f,116f);cubicTo(58f,64f,98f,24f,150f,24f);cubicTo(202f,24f,242f,64f,242f,116f);cubicTo(242f,172f,204f,212f,150f,284f);close()},p.solid())
+            c.drawCircle(150f,114f,36f,cut.solid())
+        }
+        GalaxyShape.FLAME->{
+            c.drawPath(Path().apply {moveTo(158f,18f);cubicTo(170f,84f,246f,112f,246f,190f);cubicTo(246f,246f,204f,284f,150f,284f);cubicTo(96f,284f,54f,246f,54f,190f);cubicTo(54f,150f,80f,128f,92f,98f);cubicTo(106f,116f,110f,128f,118f,138f);cubicTo(142f,104f,148f,62f,158f,18f);close()},p.solid())
+            c.drawPath(Path().apply {moveTo(152f,170f);cubicTo(162f,198f,192f,206f,192f,238f);cubicTo(192f,258f,174f,272f,150f,272f);cubicTo(126f,272f,108f,258f,108f,238f);cubicTo(108f,212f,140f,202f,152f,170f);close()},cut.solid())
         }
         GalaxyShape.GHOST,GalaxyShape.WAVE,GalaxyShape.RING,GalaxyShape.TEXT->c.drawCircle(150f,150f,60f,p.solid())
     }}

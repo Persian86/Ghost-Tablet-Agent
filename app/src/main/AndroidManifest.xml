@@ -59,10 +59,6 @@
         android:usesCleartextTraffic="true">
         <activity android:name=".VoiceEnrolActivity" android:exported="false" />
 
-        <!-- A trial of a new home screen (Settings → Home widgets & layout). Never opens by itself. -->
-        <activity android:name=".GalaxyActivity" android:exported="false" android:excludeFromRecents="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
-
         <!-- Visual ID: add a person (Settings → Visual ID & photo frame) -->
         <activity android:name=".EnrolActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />

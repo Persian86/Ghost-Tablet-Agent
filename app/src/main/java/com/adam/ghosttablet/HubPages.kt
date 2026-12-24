@@ -22,7 +22,7 @@ import org.json.JSONObject
 /** The icon shown for a page in the page list, the edge hints and the peek card. */
 internal fun hubPageIcon(page:HubNavigation.Page)=when(page) {
     HubNavigation.Page.HOME->R.drawable.ic_house;HubNavigation.Page.GHOST->R.drawable.ic_ghost_line
-    HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
+    HubNavigation.Page.NEWS->R.drawable.ic_news;HubNavigation.Page.CAMERAS->R.drawable.ic_camera;HubNavigation.Page.ROOMS->R.drawable.ic_layers
     HubNavigation.Page.CALENDAR->R.drawable.ic_calendar
     HubNavigation.Page.MARQUEE->R.drawable.ic_play
     HubNavigation.Page.YOUTUBE->R.drawable.ic_screen_play
@@ -43,12 +43,16 @@ internal class HubPages(
     private val utilities:()->Unit={},private val editWidgets:()->Unit={},
     private val people:()->Unit={},private val fires:()->Unit={},
     private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
-    private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={}
+    private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={},
+    /** The Galaxy home screen; without it Home is the classic [dashboard]. */
+    val galaxy:GalaxyHome?=null
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
     private val roomPrefs=context.getSharedPreferences("ghost_hub_rooms",Context.MODE_PRIVATE)
     private var movieFullscreen=false
+    /** Ghost is already flying about on the Galaxy screen. */
+    val onGalaxy get()=galaxy!=null && navigation.page==HubNavigation.Page.HOME
     private val indicators=HubPageIndicators(context,{select(it)},{swipePage(it)})
     private val health=HubHealthPanel(context,retryConnection,settings)
     private val host=FrameLayout(context)
@@ -117,7 +121,7 @@ internal class HubPages(
     fun marqueeBack()=navigation.page==HubNavigation.Page.MARQUEE && marquee.back()
     val preparingMarquee:Boolean get()=marquee.preparing
     fun handleMarqueeVoice(request:MarqueeVoiceBridge.Request) {
-        if(navigation.page !in setOf(HubNavigation.Page.GHOST,HubNavigation.Page.MARQUEE) || !navigation.talking){request.fail("Stay on Ghost while requesting tablet playback.");return}
+        if((!navigation.withGhost && navigation.page!=HubNavigation.Page.MARQUEE) || !navigation.talking){request.fail("Stay on Ghost while requesting tablet playback.");return}
         if(request.args.optString("action")=="open"){
             if(!request.valid()){request.fail("The request ended.");return}
             openMarqueePage();request.finish(JSONObject().put("ok",true));return
@@ -148,10 +152,11 @@ internal class HubPages(
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
-        pages[HubNavigation.Page.HOME]=dashboard
+        pages[navigation.classicPage]=dashboard
+        galaxy?.let {pages[HubNavigation.Page.HOME]=it}
         // In portrait Home scrolls; keep the single overlaid avatar on its card.
         if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
-            if(navigation.page==HubNavigation.Page.HOME)requestLayout()
+            if(navigation.page==navigation.classicPage)requestLayout()
         }
         val conversation=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
@@ -205,7 +210,7 @@ internal class HubPages(
                 children.forEach {nav.addView(it,navigationParams())}
             }
         }
-        HubNavigation.Page.values().forEach { page ->
+        (navigation.ring+HubNavigation.Page.SECURITY).forEach { page ->
             val button=label(page.title,14f)
             decorate(button) { select(page) }
             navigationIcon(button,hubPageIcon(page))
@@ -247,7 +252,7 @@ internal class HubPages(
         drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
         // Option F: no buttons. Swipe in from either edge (works on every page), the next page peeks in
         // with its name; small dots show where you are; pull down from the top (or tap the handle) for all.
-        HubNavigation.RING.forEach {_->dots.addView(View(context),LinearLayout.LayoutParams(dp(8),dp(8)).apply {setMargins(dp(4),0,dp(4),0)})}
+        navigation.ring.forEach {_->dots.addView(View(context),LinearLayout.LayoutParams(dp(8),dp(8)).apply {setMargins(dp(4),0,dp(4),0)})}
         addView(leftHint,LayoutParams(dp(84),-2,Gravity.START or Gravity.CENTER_VERTICAL))
         addView(rightHint,LayoutParams(dp(84),-2,Gravity.END or Gravity.CENTER_VERTICAL))
         addView(dots,LayoutParams(-2,dp(12),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {bottomMargin=dp(10)})
@@ -323,7 +328,7 @@ internal class HubPages(
         grab.visibility=if(hidden)View.GONE else View.VISIBLE
         if(hidden){leftHint.alpha=0f;rightHint.alpha=0f;pageName.alpha=0f;return}
         val current=navigation.page
-        HubNavigation.RING.forEachIndexed {i,page->
+        navigation.ring.forEachIndexed {i,page->
             val dot=dots.getChildAt(i) ?: return@forEachIndexed
             val on=page==current
             dot.background=Ui.round(if(on)Ui.ACCENT_SOFT else 0xFF33333B.toInt(),dp(4).toFloat())
@@ -369,7 +374,7 @@ internal class HubPages(
         if(page==HubNavigation.Page.CAMERAS) {refreshCameras();if(alreadyCameras)liveCameras.reload()}
     }
     private fun renderPage() {
-        health.page(navigation.page==HubNavigation.Page.HOME)
+        health.page(navigation.page==HubNavigation.Page.HOME || navigation.page==navigation.classicPage)
         indicators.show(navigation.page)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
@@ -380,10 +385,10 @@ internal class HubPages(
         val cameraPage=navigation.page==HubNavigation.Page.CAMERAS
         val mediaPage=navigation.page==HubNavigation.Page.MARQUEE
         val youtubePage=navigation.page==HubNavigation.Page.YOUTUBE
-        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.page==HubNavigation.Page.GHOST)
+        fullscreenChanged(floorPlanPage || cameraPage || mediaPage || youtubePage || navigation.withGhost)
         floorPlan.setActive(floorPlanPage)
         liveCameras.setActive(cameraPage)
-        marquee.setActive(mediaPage,navigation.talking && navigation.page==HubNavigation.Page.GHOST)
+        marquee.setActive(mediaPage,navigation.talking && navigation.withGhost)
         youtube.setActive(youtubePage)
         ghost.visibility=View.VISIBLE
         edgeChrome()
@@ -414,10 +419,10 @@ internal class HubPages(
         super.onLayout(changed,left,top,right,bottom)
         val target=when(navigation.page) {
             HubNavigation.Page.GHOST->viewport
-            HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
+            navigation.classicPage->if(attachedToPages(homeGhost))homeGhost!! else dock
             else->dock
         }
-        ghost.visibility=if(navigation.page !in setOf(HubNavigation.Page.HOME,HubNavigation.Page.GHOST) || (navigation.page==HubNavigation.Page.HOME && !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
+        ghost.visibility=if(navigation.page!=HubNavigation.Page.GHOST && (navigation.page!=navigation.classicPage || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px
@@ -443,9 +448,12 @@ internal class HubPages(
         gestures.visibility=if(navigation.talking)View.GONE else View.VISIBLE
         action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
         ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
+        galaxy?.voice(state)
         renderPage()
         if(wasTalking && !navigation.talking)marquee.voiceEnded()
     }
+    /** "Hey Ghost" was heard: show him, unless he's on the screen already. */
+    fun conversation(){if(!onGalaxy)select(HubNavigation.Page.GHOST)}
     fun roomPresence(present:Boolean?) {
         if(navigation.presence(present,mediaBusy)) {
             if(present==false) { heard.text="";said.text="Say “Ghost” to talk." }
@@ -465,6 +473,11 @@ internal class HubPages(
     fun heard(text:String){
         heard.text="You: $text";updateCaptions();ghost.acknowledgeSpeech()
         val topic=ResponseTopic.from(text)
+        galaxyWords(text)
+        when(topic) {
+            ResponseTopic.Topic.WEATHER->galaxy?.focus("weather");ResponseTopic.Topic.TIMERS->galaxy?.focus("timer")
+            ResponseTopic.Topic.CALENDAR->galaxy?.focus("calendar");null->{}
+        }
         if(topic!=null && CompanionPrefs.cards(context) && navigation.page==HubNavigation.Page.GHOST){
             response.focus(topic);ghost.attendTo(if(conversationStage.sideBySide).7f else 0f,if(conversationStage.sideBySide)0f else -.6f)
         }else if(topic==null){response.clear();ghost.attendTo(0f,0f)}
@@ -474,8 +487,9 @@ internal class HubPages(
     fun savedHome(value:Boolean){health.home(value)}
     fun actionFeedback(){health.render()}
     fun timersChanged(){response.timersChanged()}
-    fun said(text:String){said.text=text;updateCaptions()}
-    fun updateDashboard(data:JSONObject){dashboardData=data;response.update(data);drawCalendar();drawRooms()}
+    fun said(text:String){said.text=text;updateCaptions();galaxyWords(text)}
+    private fun galaxyWords(text:String){if(CompanionPrefs.captions(context))galaxy?.say(text)}
+    fun updateDashboard(data:JSONObject){dashboardData=data;galaxy?.data(data);response.update(data);drawCalendar();drawRooms()}
     fun showLiveCameras(path:String){liveCameras.show(path)}
     fun cameraError(text:String){liveCameras.error(text)}
     fun cameraLoading(loading:Boolean) {
@@ -487,6 +501,7 @@ internal class HubPages(
         }
     }
     fun updateCameras(names:List<String>,available:Boolean?) {
+        galaxy?.cameras(if(available==true)names.size else null)
         cameraRows.removeAllViews();heading(cameraRows,"Cameras","Open all live feeds or choose a camera below. Swipe Ghost to change pages.")
         if(names.isEmpty())cameraRows.addView(label(when(available){true->"No cameras configured on Ghost Server.";false->"Couldn’t load cameras. Check Ghost Server and refresh.";else->"Loading cameras…"}))
         allCameraButton=label("View all cameras live",20f).also { decorate(it) { interacted();allCameras() } }
