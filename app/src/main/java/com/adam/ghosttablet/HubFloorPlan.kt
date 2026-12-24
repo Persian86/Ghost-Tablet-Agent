@@ -25,6 +25,8 @@ internal object HubFloorPlanSettings {
     }catch(_:Exception){""}
     const val ROOMS_PATH="/ghost-rooms/rooms"
     fun page(c:Context)=prefs(c).getString("page","rooms").orEmpty()
+    /** Rooms and a floor plan: there's something to switch between. */
+    fun both(c:Context)=valid(url(c)) && valid(roomsUrl(c))
     fun setPage(c:Context,value:String)=prefs(c).edit().putString("page",value).apply()
     fun editRooms(c:Context) {
         val box=EditText(c).apply {setText(prefs(c).getString("rooms_url","").orEmpty());hint=roomsUrl(c).ifBlank {"http://homeassistant.local:8123$ROOMS_PATH"};inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI;setSingleLine()}
@@ -63,12 +65,13 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
     private fun target()=if(showingRooms)HubFloorPlanSettings.roomsUrl(context) else HubFloorPlanSettings.url(context)
     /** Rooms ⇄ Floor plan, bottom-right, only when both dashboards exist. */
     private val swap=android.widget.TextView(context).apply {
-        textSize=15f;setTextColor(Ui.ACCENT_SOFT);typeface=Ui.MEDIUM;gravity=Gravity.CENTER
+        textSize=15f;setTextColor(Ui.TEXT);typeface=Ui.MEDIUM;gravity=Gravity.CENTER
         setPadding(Ui.dp(context,18),0,Ui.dp(context,18),0);minHeight=Ui.dp(context,48)
-        background=Ui.round(android.graphics.Color.argb(215,14,14,17),Ui.dp(context,24).toFloat(),android.graphics.Color.parseColor("#3A2A14"),Ui.dp(context,1))
+        background=GalaxyGlass.of(Ui.dp(context,24).toFloat())
         isClickable=true;isFocusable=true;elevation=Ui.dp(context,6).toFloat();visibility=View.GONE
-        setOnClickListener {HubFloorPlanSettings.setPage(context,if(showingRooms)"floorplan" else "rooms");setActive(true)}
+        setOnClickListener {swap()}
     }
+    fun swap(){HubFloorPlanSettings.setPage(context,if(showingRooms)"floorplan" else "rooms");setActive(true)}
     private val kioskScript by lazy {context.assets.open("ghost-floorplan-kiosk.js").bufferedReader().use {it.readText()}}
     // HA uses client-side navigation after login. That does not reliably trigger
     // onPageFinished, so keep a small, idempotent bootstrap active while visible.
@@ -100,10 +103,10 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
         if(!value){web?.onPause();return}
         val url=target()
         if(!HubFloorPlanSettings.valid(url)){web?.visibility=View.GONE;swap.visibility=View.GONE;empty.visibility=View.VISIBLE;return}
-        val both=HubFloorPlanSettings.valid(HubFloorPlanSettings.url(context)) && HubFloorPlanSettings.valid(HubFloorPlanSettings.roomsUrl(context))
         swap.text=if(showingRooms)"Floor plan" else "Rooms"
         swap.contentDescription=if(showingRooms)"Show the floor plan" else "Show rooms"
-        swap.visibility=if(both)View.VISIBLE else View.GONE
+        // The Galaxy has a button for it at the side instead, clear of the dashboard.
+        swap.visibility=if(!Ui.galaxy && HubFloorPlanSettings.both(context))View.VISIBLE else View.GONE
         empty.visibility=View.GONE
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true
@@ -118,6 +121,7 @@ internal class HubFloorPlan(context:Context,private val settings:()->Unit):Frame
                     return target.scheme!=origin.scheme || target.host!=origin.host || target.port!=origin.port || target.userInfo!=null
                 }
             }
+            v.setBackgroundColor(GalaxyHome.SKY)      // no white flash while Home Assistant opens
             web=v;addView(v,0,LayoutParams(-1,-1))
         }
         view.visibility=View.VISIBLE;view.onResume()

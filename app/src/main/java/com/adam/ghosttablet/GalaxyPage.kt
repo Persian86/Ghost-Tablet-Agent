@@ -164,9 +164,10 @@ internal object GalaxyGlass {
     }
 }
 
-/** An ordinary page, such as the calendar, given the Galaxy's margins and buttons. */
+/** An ordinary page, such as the calendar, given the Galaxy's margins and buttons. With [edge] it runs to the edges and only makes room for the buttons. */
 @SuppressLint("ViewConstructor")
-internal class GalaxyShell(ctx:Context,private val page:View,private val keys:List<GalaxyKey>,private val here:String,private val go:(String)->Unit):FrameLayout(ctx) {
+internal class GalaxyShell(ctx:Context,private val page:View,private val keys:List<GalaxyKey>,private val here:String,private val edge:Boolean=false,
+                           private val go:(String)->Unit):FrameLayout(ctx) {
     private var strip:View?=null
     init {setBackgroundColor(GalaxyHome.SKY);addView(page,LayoutParams(-1,-1))}
     override fun onSizeChanged(w:Int,h:Int,oldW:Int,oldH:Int) {
@@ -175,7 +176,8 @@ internal class GalaxyShell(ctx:Context,private val page:View,private val keys:Li
         val wide=w>=h;val s=if(wide)min(w/1280f,h/800f) else min(w/390f,h/844f)
         post {
             page.layoutParams=LayoutParams(-1,-1).apply {
-                if(wide)setMargins((48*s).toInt(),(40*s).toInt(),(132*s).toInt(),(20*s).toInt()) else setMargins((12*s).toInt(),(36*s).toInt(),(12*s).toInt(),(116*s).toInt())
+                if(edge){if(wide)rightMargin=(116*s).toInt() else bottomMargin=(112*s).toInt()}
+                else if(wide)setMargins((48*s).toInt(),(40*s).toInt(),(132*s).toInt(),(20*s).toInt()) else setMargins((12*s).toInt(),(36*s).toInt(),(12*s).toInt(),(116*s).toInt())
             }
             strip?.let {removeView(it)}
             strip=GalaxyStrip.build(context,s,wide,keys,here,go).also {
