@@ -74,12 +74,19 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
         private var from=palette(GalaxyShape.GHOST);private var to=from;private var blend=1f
         private var tint=GLOW.getValue(GalaxyShape.GHOST).clone()
         private var t=0f
+        /** Which part of Ghost each speck belongs to; it never changes. */
+        private val part=IntArray(N)
+        private var ghostBefore=0f;private var ghostNow=1f
 
         init {
             for(i in 0 until N) {
                 x[i]=r.nextFloat()*1280;y[i]=r.nextFloat()*800;pull[i]=.014f+r.nextFloat()*.03f;rand[i]=r.nextFloat()
                 phase[i]=r.nextFloat()*TAU;size[i]=3.6f+r.nextFloat().pow(4)*8
             }
+            val order=(0 until N).shuffled(r);val whole=GhostPart.entries.sumOf {it.share.toDouble()}.toFloat()
+            var upTo=0f;var at=0
+            for(g in GhostPart.entries){upTo+=g.share/whole;while(at<N && at<upTo*N)part[order[at++]]=g.ordinal}
+            while(at<N)part[order[at++]]=0
         }
 
         fun turn(s:GalaxyShape,words:String,lit:Float) {
@@ -88,6 +95,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             val sameKind=s==shape
             shape=s;text=words;aim()
             if(sameKind)return                                   // a ticking timer only moves the digits that changed
+            ghostBefore=ghostNow;ghostNow=if(s==GalaxyShape.GHOST)1f else 0f
             from=to;to=palette(s);blend=0f
             for(i in 0 until N) {
                 val a=atan2(y[i]-layout.cy,x[i]-layout.cx)+1.25f;val f=(3+rand[i]*9)*layout.shape
@@ -97,6 +105,7 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
 
         private fun aim() {
             if(shape==GalaxyShape.WAVE || shape==GalaxyShape.RING)return
+            if(shape==GalaxyShape.GHOST){aimGhost();return}
             val p=if(shape==GalaxyShape.TEXT)letters(text) else GalaxyShapes.points(shape)
             for(i in 0 until N) {
                 val slot=if(shape==GalaxyShape.TEXT)p[i%p.size] else p[0]
@@ -104,6 +113,18 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
                 if(pick.isEmpty())continue
                 val at=(((rand[i]*7919f+i*.618f)%1f)*(pick.size/2)).toInt().coerceIn(0,pick.size/2-1)*2
                 tx[i]=pick[at]+slot.dx;ty[i]=pick[at+1]
+            }
+        }
+
+        private fun aimGhost() {
+            for(g in GhostPart.entries) {
+                val mine=(0 until N).filter {part[it]==g.ordinal};val dots=GalaxyShapes.ghost(g,mine.size);val count=dots.size/2
+                if(count==0)continue
+                val jitter=if(g==GhostPart.MIST || g==GhostPart.FILL)7f else 1.6f
+                mine.forEachIndexed {k,i->
+                    val at=(if(g.even)((k+.5f)/mine.size*count).toInt() else (((rand[i]*7919f+i*.618f)%1f)*count).toInt()).coerceIn(0,count-1)*2
+                    tx[i]=dots[at]+(rand[i]-.5f)*jitter;ty[i]=dots[at+1]+(phase[i]/TAU-.5f)*jitter
+                }
             }
         }
 
@@ -148,14 +169,29 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
             blend=if(still)1f else min(1f,blend+n/36f)
             levelNow+=(level-levelNow)*min(1f,.08f*n)
             val l=layout;val s=l.shape;val beat=.35f+.65f*loud
-            val bob=if(shape==GalaxyShape.GHOST)sin(t*1.3f)*7*s else 0f
+            val bob=sin(t*1.3f)*7
+            val open=1-.92f*max(0f,1-abs((t+.6f)%4.3f-.12f)/.12f)          // a blink every few seconds
+            val talk=if(text.isEmpty())1f else .75f+.85f*max(min(1f,loud*1.5f),.6f*abs(sin(t*9f)*sin(t*5.3f)))
+            val eyeY=GhostPart.EYE_Y-150;val mouthY=GhostPart.MOUTH_Y-150
             val rot=when(shape){GalaxyShape.SUN->t*.18f;GalaxyShape.FAN->t*1.9f;else->0f};val cr=cos(rot);val sr=sin(rot)
             val amp=26+60*beat*abs(sin(t*2.1f)*sin(t*5.3f)).coerceAtLeast(.25f)
             val strength=if(shape==GalaxyShape.TEXT)2.2f else 1.25f
             for(i in 0 until N) {
-                var px=l.cx+tx[i]*s;var py=l.cy+ty[i]*s+bob
+                var px=l.cx+tx[i]*s;var py=l.cy+ty[i]*s
                 when(shape) {
-                    GalaxyShape.GHOST->{val low=max(0f,ty[i]/150f);py+=sin(tx[i]*.045f+t*3.2f)*(9+10*loud)*low*s;px+=(sin(t*1.6f+ty[i]*.02f)*5-ringSpeed*260)*low*s}
+                    GalaxyShape.GHOST->{
+                        var gx=tx[i];var gy=ty[i]
+                        when(PARTS[part[i]].moves) {
+                            'e'->gy=eyeY+(gy-eyeY)*open
+                            'm'->gy=mouthY+(gy-mouthY)*talk
+                            'b'->{
+                                val low=max(0f,(ty[i]+10)/150f);val arm=if(ty[i]<0)((abs(tx[i])-66)/40).coerceIn(0f,1f) else 0f
+                                gy+=sin(tx[i]*.045f+t*3.2f)*(7+8*loud)*low-arm*(6+sin(t*2.1f)*9)
+                                gx+=(sin(t*1.6f+ty[i]*.02f)*6-ringSpeed*260)*low
+                            }
+                        }
+                        px=l.cx+gx*s;py=l.cy+(gy+bob)*s
+                    }
                     GalaxyShape.WAVE->{val u=i.toFloat()/N*2-1;val j=i%5
                         px=l.cx+u*min(l.cx-14,380*l.s);py=l.cy+sin(u*(5+j)+t*(2.2f+j*.5f)+j)*(amp-j*5)*cos(u*1.5f).pow(2)*s+(rand[i]-.5f)*12*l.s}
                     GalaxyShape.RING->{val a=phase[i]+t*(1.5f+rand[i]*1.2f);val d=(104+(rand[i]-.5f)*34+sin(a*3+t*2)*12)*s;px=l.cx+cos(a)*d;py=l.cy+sin(a)*d}
@@ -183,8 +219,19 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
                 put(l.cx+sx*(l.rx+ringOff[i]*l.s),l.orbitY+d*(l.ry+ringOff[i]*.5f*l.s)+l.drop*near,ringSize[i]*(.6f+(d+1)*.45f)*rush*2*l.s,.2f+(d+1)*.28f,(sx+1)/2,0f)
             }
             val dim=if(shape==GalaxyShape.BULB).2f+.8f*levelNow else 1f
-            for(i in 0 until N)put(x[i],y[i],size[i]*2.1f*l.shape,(.62f+.25f*sin(t*2+phase[i]))*dim,
-                ((x[i]-l.cx)/(300*l.shape)+(y[i]-l.cy)/(420*l.shape)+.5f+sin(t*.5f)*.12f).coerceIn(0f,1f),rand[i])
+            // How much of Ghost's own colouring shows: all of it when he's here, fading as he turns into something else.
+            val own=ghostBefore+(ghostNow-ghostBefore)*blend
+            for(i in 0 until N) {
+                var big=size[i]*2.1f*l.shape;var bright=(.62f+.25f*sin(t*2+phase[i]))*dim
+                var shade=((x[i]-l.cx)/(300*l.shape)+(y[i]-l.cy)/(420*l.shape)+.5f+sin(t*.5f)*.12f).coerceIn(0f,1f)
+                if(own>0) {
+                    val g=PARTS[part[i]]
+                    val pearl=if(g.moves=='b')(shade-.5f)*.26f else 0f      // a breath of blue on one side, pink on the other
+                    shade+=(g.shade+pearl-shade)*own;bright*=1+(g.bright-1)*own
+                    big*=1+((if(g==GhostPart.MIST)g.size*4/size[i] else g.size)*.86f-1)*own
+                }
+                put(x[i],y[i],big,bright,shade,rand[i])
+            }
             return at/STRIDE
         }
 
@@ -214,12 +261,14 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
 
     private companion object {
         const val N=2600;const val RING=700;const val STARS=140;const val STRIDE=6
+        val PARTS=GhostPart.entries.toTypedArray()
         const val TAU=(2*PI).toFloat()
         fun floats(n:Int):FloatBuffer=ByteBuffer.allocateDirect(n*4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         fun rgb(vararg hex:String)=FloatArray(hex.size*3).also {out->hex.forEachIndexed {i,h->val c=Color.parseColor(h)
             out[i*3]=Color.red(c)/255f;out[i*3+1]=Color.green(c)/255f;out[i*3+2]=Color.blue(c)/255f}}
         fun palette(s:GalaxyShape)=when(s) {
-            GalaxyShape.GHOST->rgb("#6BE7FF","#8E7BFF","#FF7AC6");GalaxyShape.WAVE->rgb("#FF5FA8","#FF8A5C","#FFD36B")
+            GalaxyShape.GHOST->rgb("#22AAFF","#E6E2FF","#FF5F98")   // his eyes, his sheet, his cheeks
+            GalaxyShape.WAVE->rgb("#FF5FA8","#FF8A5C","#FFD36B")
             GalaxyShape.RING->rgb("#6BE7FF","#8E7BFF","#6BE7FF");GalaxyShape.TEXT->rgb("#FFE08A","#FFB13D","#FF7A3D")
             GalaxyShape.BULB->rgb("#FFF7C2","#FFE25C","#FFA93D");GalaxyShape.SUN,GalaxyShape.FAN->rgb("#D8F6FF","#58CCFF","#5B7CFF")
             GalaxyShape.CAMERA->rgb("#8FE3FF","#B9A6FF","#E07BFF");GalaxyShape.MUSIC->rgb("#FFB08A","#FF6FA8","#B66BFF")
@@ -266,6 +315,14 @@ internal class GalaxyField(ctx:Context,private val still:Boolean,failed:()->Unit
     }
 }
 
+/** What Ghost is made of, traced from the 3D character in the desktop app. Keep the two alike (core/galaxy.py there). */
+internal enum class GhostPart(val share:Float,val shade:Float,val bright:Float,val size:Float,val moves:Char,val even:Boolean=false) {
+    EDGE(.27f,.5f,.95f,1f,'b'),MIST(.1f,.46f,.15f,7.5f,'b',true),FILL(.28f,.5f,.55f,.9f,'b',true),FOLDS(.06f,.42f,.7f,.9f,'b'),
+    RIMS(.08f,.5f,1f,.8f,'e'),IRISES(.13f,0f,1.15f,.9f,'e',true),GLINTS(.012f,.5f,1.7f,1.2f,'e'),BROWS(.018f,.5f,.95f,.8f,' '),
+    CHEEKS(.04f,1f,.75f,1.1f,' ',true),SMILE(.05f,.54f,1f,.65f,'m'),TONGUE(.02f,1f,1.2f,.9f,'m');
+    companion object {const val EYE_Y=64f;const val MOUTH_Y=110f}
+}
+
 /** Draws each shape once, off screen, and remembers where its dots go. Used from the drawing thread only. */
 internal object GalaxyShapes {
     /** x,y pairs measured from the shape's middle. [share] is how much of the light goes to the outline. */
@@ -274,9 +331,19 @@ internal object GalaxyShapes {
             else Dots(FloatArray(all.size) {all[it]*fit},FloatArray(edge.size) {edge[it]*fit},share,width*fit,by*fit)
     }
     private val saved=HashMap<GalaxyShape,List<Dots>>()
+    private val parts=HashMap<GhostPart,FloatArray>()
     private val glyphs=HashMap<Char,Dots>()
 
     fun points(s:GalaxyShape)=saved.getOrPut(s) {listOf(draw(300,300,when(s){GalaxyShape.SUN->.3f;else->.45f}) {c,p,cut->paint(s,c,p,cut)})}
+    /** Dots for one part of Ghost. Even parts come in an order that spreads [count] specks without clumps. */
+    fun ghost(part:GhostPart,count:Int)=parts.getOrPut(part) {
+        val all=draw(300,300,0f) {c,p,cut->paintGhost(part,c,p,cut)}.all
+        if(!part.even)all else {
+            val step=max(2f,kotlin.math.sqrt(all.size/2*4f/max(1,count)))
+            (0 until all.size/2).sortedWith(compareBy({kotlin.math.floor(all[it*2+1]/step)},{all[it*2]}))
+                .flatMap {listOf(all[it*2],all[it*2+1])}.toFloatArray()
+        }
+    }
     fun glyph(ch:Char)=glyphs.getOrPut(ch) {
         val pen=Paint().apply {typeface=Typeface.create("sans-serif",Typeface.BOLD);textSize=122f}
         val d=draw(140,170,.35f) {c,p,_->p.typeface=pen.typeface;p.textSize=122f;p.textAlign=Paint.Align.CENTER;c.drawText(ch.toString(),70f,128f,p)}
@@ -301,16 +368,44 @@ internal object GalaxyShapes {
     private fun Paint.line(width:Float)=apply {style=Paint.Style.STROKE;strokeWidth=width}
     private fun Paint.solid()=apply {style=Paint.Style.FILL}
 
-    private fun paint(s:GalaxyShape,c:Canvas,p:Paint,cut:Paint) {when(s) {
-        GalaxyShape.GHOST->{
-            val body=Path().apply {
-                moveTo(40f,270f);lineTo(40f,130f);arcTo(RectF(40f,20f,260f,240f),180f,180f,false);lineTo(260f,270f)
-                for(i in 0 until 5){val x=260f-i*44;quadTo(x-11,if(i%2==1)292f else 240f,x-44,268f)};close()
+    private val BODY=Path().apply {
+        moveTo(84f,88f);cubicTo(82f,40f,110f,10f,150f,10f);cubicTo(190f,10f,218f,40f,216f,88f)
+        cubicTo(224f,90f,238f,87f,249f,85f);cubicTo(258f,84f,262f,92f,258f,104f);cubicTo(252f,126f,232f,128f,230f,152f)
+        cubicTo(230f,178f,238f,206f,243f,236f);cubicTo(238f,246f,220f,244f,200f,266f)
+        cubicTo(190f,268f,178f,274f,166f,287f);cubicTo(152f,274f,144f,246f,126f,250f)
+        cubicTo(120f,252f,118f,256f,116f,262f);cubicTo(98f,252f,74f,256f,60f,238f)
+        cubicTo(54f,200f,78f,182f,75f,150f);cubicTo(72f,130f,50f,124f,43f,104f)
+        cubicTo(40f,92f,42f,84f,50f,85f);cubicTo(62f,87f,76f,92f,84f,88f);close()
+    }
+    private val FOLDS=Path().apply {
+        moveTo(158f,136f);cubicTo(144f,172f,152f,210f,164f,262f);moveTo(206f,146f);cubicTo(190f,186f,200f,220f,200f,252f)
+        moveTo(104f,158f);cubicTo(112f,188f,104f,216f,108f,246f)
+    }
+    private val MOUTH=Path().apply {
+        moveTo(131f,103f);quadTo(150f,110f,169f,103f);cubicTo(167f,116f,160f,122f,150f,122f);cubicTo(140f,122f,133f,116f,131f,103f);close()
+    }
+    private fun paintGhost(part:GhostPart,c:Canvas,p:Paint,cut:Paint) {
+        val eyes=floatArrayOf(123f,177f);val y=GhostPart.EYE_Y
+        when(part) {
+            GhostPart.EDGE->c.drawPath(BODY,p.line(2.4f))
+            GhostPart.MIST,GhostPart.FILL->{
+                c.drawPath(BODY,p.solid())
+                if(part==GhostPart.MIST)c.drawPath(BODY,cut.line(26f))   // big soft specks, so they start well inside the edge
+                for(x in eyes)c.drawCircle(x,y,27f,cut.solid())          // the face stays clear so it reads from across the room
+                c.drawPath(MOUTH,cut);c.drawPath(MOUTH,cut.line(12f));c.drawPath(FOLDS,cut.line(5f))
             }
-            c.drawPath(body,p.solid())
-            for(x in listOf(114f,186f))c.drawOval(RectF(x-20,104f,x+20,160f),cut.solid())
-            c.drawArc(RectF(128f,150f,172f,194f),23f,134f,false,cut.line(13f))
+            GhostPart.FOLDS->c.drawPath(FOLDS,p.line(2.4f))
+            GhostPart.RIMS->for(x in eyes)c.drawOval(RectF(x-21,y-20,x+21,y+20),p.line(2.4f))
+            GhostPart.IRISES->for(x in eyes)c.drawCircle(if(x<150)x+1 else x-1,y,10.5f,p.line(6.5f))
+            GhostPart.GLINTS->for(x in eyes)c.drawCircle(x-3,y-4,2.4f,p.solid())
+            GhostPart.BROWS->for(x in eyes)c.drawArc(RectF(x-12,36f,x+12,50f),225f,90f,false,p.line(2.4f))
+            GhostPart.CHEEKS->for(x in floatArrayOf(109f,191f))c.drawOval(RectF(x-11,89.5f,x+11,100.5f),p.solid())
+            GhostPart.SMILE->c.drawPath(MOUTH,p.line(2.4f))
+            GhostPart.TONGUE->c.drawOval(RectF(142f,114.5f,158f,120.5f),p.solid())
         }
+    }
+
+    private fun paint(s:GalaxyShape,c:Canvas,p:Paint,cut:Paint) {when(s) {
         GalaxyShape.BULB->{
             val glass=Path().apply {addCircle(150f,105f,82f,Path.Direction.CW)}
             val neck=Path().apply {moveTo(93f,164f);quadTo(118f,190f,120f,212f);lineTo(180f,212f);quadTo(182f,190f,207f,164f);close()}
@@ -343,6 +438,6 @@ internal object GalaxyShapes {
             }
             c.drawCircle(150f,150f,30f,cut.solid());c.drawCircle(150f,150f,20f,p)
         }
-        GalaxyShape.WAVE,GalaxyShape.RING,GalaxyShape.TEXT->c.drawCircle(150f,150f,60f,p.solid())
+        GalaxyShape.GHOST,GalaxyShape.WAVE,GalaxyShape.RING,GalaxyShape.TEXT->c.drawCircle(150f,150f,60f,p.solid())
     }}
 }
