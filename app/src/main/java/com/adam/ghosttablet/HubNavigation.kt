@@ -8,6 +8,8 @@ internal class HubNavigation {
     val ring get()=if(galaxy)listOf(Page.HOME,Page.NEWS)+RING.drop(1) else RING
     /** Ghost himself is on the screen, so a conversation can happen right here. */
     val withGhost get()=page==Page.GHOST || (galaxy && page==Page.HOME)
+    /** Where the classic Home is. */
+    val classicPage get()=if(galaxy)Page.NEWS else Page.HOME
     private val ghostPage get()=if(galaxy)Page.HOME else Page.GHOST
     var page=Page.HOME;private set
     var talking=false;private set

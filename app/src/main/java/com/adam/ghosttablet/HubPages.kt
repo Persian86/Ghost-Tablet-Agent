@@ -51,7 +51,6 @@ internal class HubPages(
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
     private val roomPrefs=context.getSharedPreferences("ghost_hub_rooms",Context.MODE_PRIVATE)
     private var movieFullscreen=false
-    private val classicPage=if(galaxy!=null)HubNavigation.Page.NEWS else HubNavigation.Page.HOME
     /** Ghost is already flying about on the Galaxy screen. */
     val onGalaxy get()=galaxy!=null && navigation.page==HubNavigation.Page.HOME
     private val indicators=HubPageIndicators(context,{select(it)},{swipePage(it)})
@@ -153,11 +152,11 @@ internal class HubPages(
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
-        pages[classicPage]=dashboard
+        pages[navigation.classicPage]=dashboard
         galaxy?.let {pages[HubNavigation.Page.HOME]=it}
         // In portrait Home scrolls; keep the single overlaid avatar on its card.
         if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
-            if(navigation.page==classicPage)requestLayout()
+            if(navigation.page==navigation.classicPage)requestLayout()
         }
         val conversation=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL
@@ -375,7 +374,7 @@ internal class HubPages(
         if(page==HubNavigation.Page.CAMERAS) {refreshCameras();if(alreadyCameras)liveCameras.reload()}
     }
     private fun renderPage() {
-        health.page(navigation.page==HubNavigation.Page.HOME || navigation.page==classicPage)
+        health.page(navigation.page==HubNavigation.Page.HOME || navigation.page==navigation.classicPage)
         indicators.show(navigation.page)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
@@ -420,10 +419,10 @@ internal class HubPages(
         super.onLayout(changed,left,top,right,bottom)
         val target=when(navigation.page) {
             HubNavigation.Page.GHOST->viewport
-            classicPage->if(attachedToPages(homeGhost))homeGhost!! else dock
+            navigation.classicPage->if(attachedToPages(homeGhost))homeGhost!! else dock
             else->dock
         }
-        ghost.visibility=if(navigation.page!=HubNavigation.Page.GHOST && (navigation.page!=classicPage || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
+        ghost.visibility=if(navigation.page!=HubNavigation.Page.GHOST && (navigation.page!=navigation.classicPage || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px
