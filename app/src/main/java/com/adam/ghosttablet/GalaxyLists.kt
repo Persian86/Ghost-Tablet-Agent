@@ -75,7 +75,8 @@ internal class GalaxyLists(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
         fun remove(tab:GalaxyListModel.Tab,id:String)
         /** The picture shelf of groceries, or null where there isn't one. */
         val pantry:(()->Unit)?
-        fun notes()
+        /** Opens the notes, or null where there are none. */
+        val notes:(()->Unit)?
     }
 
     private var tab=GalaxyListModel.Tab.SHOPPING
@@ -91,9 +92,9 @@ internal class GalaxyLists(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
     override fun furnish() {
         tabs.clear()
         val bar=LinearLayout(context).apply {orientation=if(wide)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL}
-        for(t in GalaxyListModel.Tab.values())bar.addView(words(t.title,if(wide)20f else 15f,Color.WHITE,true).apply {
+        for(t in GalaxyListModel.Tab.values().filter {it!=GalaxyListModel.Tab.NOTES || host.notes!=null})bar.addView(words(t.title,if(wide)20f else 15f,Color.WHITE,true).apply {
             gravity=Gravity.CENTER_VERTICAL;val side=px(if(wide)26f else 13f);setPadding(side,0,side,0);isFocusable=true
-            setOnClickListener {if(t==GalaxyListModel.Tab.NOTES)host.notes() else if(t!=tab){tab=t;ticked.clear();render(true)}}
+            setOnClickListener {if(t==GalaxyListModel.Tab.NOTES)host.notes?.invoke() else if(t!=tab){tab=t;ticked.clear();render(true)}}
             tabs[t]=this
         },LinearLayout.LayoutParams(if(wide)-1 else -2,px(if(wide)58f else 44f)).apply {if(wide)bottomMargin=px(10f) else rightMargin=px(4f)})
         if(wide)put(bar,56f,480f,230f,-2f) else put(bar,16f,166f,w-32f,-2f)

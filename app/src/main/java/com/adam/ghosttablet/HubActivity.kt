@@ -298,7 +298,7 @@ class HubActivity : AppCompatActivity() {
         override val timers get()=House.timers
         override val aisles get()=HubPantry.ORDER
         override val pantry={openPantry()}
-        override fun notes()=hubPages.select(HubNavigation.Page.NOTES)
+        override val notes={hubPages.select(HubNavigation.Page.NOTES)}
         override fun add(tab:GalaxyListModel.Tab,how:GalaxyLists.How) {
             val mode=HubComposer.Mode.valueOf(how.name)
             when(tab) {
