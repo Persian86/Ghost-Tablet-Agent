@@ -89,7 +89,7 @@ class GalaxyActivity:AppCompatActivity() {
         still=!ValueAnimator.areAnimatorsEnabled()
         dash=HubPrefs.lastDashboard(this)?.let {try {JSONObject(it)}catch(_:Exception){null}}
         field=GalaxyField(this,still,{Toast.makeText(this,"This tablet couldn't draw the Galaxy screen.",Toast.LENGTH_LONG).show();home()}) {fps->
-            speed.text="Test screen: $fps frames a second, ${GalaxyPace.verdict(fps)}"
+            if(stage.ready)speed.text="Test screen: $fps frames a second, ${GalaxyPace.verdict(fps)}"
         }
         stage=Stage(this)
         setContentView(stage)
@@ -133,6 +133,7 @@ class GalaxyActivity:AppCompatActivity() {
     }
 
     private fun second() {
+        if(!stage.ready)return                                   // nothing is on the screen yet
         val now=Date()
         clock.text=SimpleDateFormat("h:mm",Locale.getDefault()).format(now)
         date.text=SimpleDateFormat("EEEE\nd MMMM",Locale.getDefault()).format(now)
@@ -231,7 +232,7 @@ class GalaxyActivity:AppCompatActivity() {
     }}
 
     private fun say(text:String) {
-        if(text.isBlank())return
+        if(text.isBlank() || !stage.ready)return
         said.text=text.trim();saidUntil=SystemClock.elapsedRealtime()+15_000
     }
 
