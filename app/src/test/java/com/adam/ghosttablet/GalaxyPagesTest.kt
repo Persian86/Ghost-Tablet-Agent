@@ -38,8 +38,8 @@ class GalaxyPagesTest {
         }finally {Locale.setDefault(was)}
     }
     @Test fun sightingsSkipEmptyOnesAndSurviveNothing() {
-        assertEquals(emptyList<Any>(),GalaxyCameras.sightings(null))
-        val l=GalaxyCameras.sightings(JSONArray("""[{"at":5,"text":"Parcel left"},{"at":4,"text":""},{"at":3,"text":"Car pulled in"}]"""))
+        assertEquals(emptyList<Any>(),GalaxySeen.from(null))
+        val l=GalaxySeen.from(JSONArray("""[{"at":5,"text":"Parcel left"},{"at":4,"text":""},{"at":3,"text":"Car pulled in"}]"""))
         assertEquals(listOf("Parcel left","Car pulled in"),l.map {it.text})
     }
     @Test fun aRecordingSaysHowToPlayIt() {

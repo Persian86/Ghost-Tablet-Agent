@@ -26,6 +26,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Something the house saw, and when. */
+internal class GalaxySeen(val text:String,val time:String) {
+    companion object {
+        /** The latest few, newest first. */
+        fun from(items:JSONArray?)=(0 until (items?.length() ?: 0)).mapNotNull {items?.optJSONObject(it)}.filter {it.optString("text").isNotBlank()}.take(6)
+            .map {GalaxySeen(it.optString("text"),SimpleDateFormat("h:mm a",Locale.getDefault()).format(Date((it.optDouble("at",0.0)*1000).toLong())).lowercase(Locale.getDefault()))}
+    }
+}
+
 /**
  * The Cameras page: one camera big and live, the others beside it as still pictures, and what was seen today.
  * Only the big picture streams; the small ones are looked at again once a minute while the page is open.
@@ -42,13 +51,11 @@ internal class GalaxyCameras(private val a:AppCompatActivity,keys:List<GalaxyKey
         fun seenToday()
         fun speak()
     }
-    class Seen(val text:String,val time:String)
-
     private var names=listOf<String>()
     private var door=""
     private var talk=false
     private var picked:String?=null
-    private var seen=listOf<Seen>()
+    private var seen=listOf<GalaxySeen>()
     private var asked=false
     private val live=host.live {picked}.apply {
         clipToOutline=true;outlineProvider=ViewOutlineProvider.BACKGROUND;contentDescription="The camera, live. Tap for the whole screen."
@@ -171,7 +178,7 @@ internal class GalaxyCameras(private val a:AppCompatActivity,keys:List<GalaxyKey
             (try {api.door()}catch(_:Exception){JSONObject()}) to (try {api.today()}catch(_:Exception){null})
         }
         talk=can.optBoolean("talk");if(talk && can.optString("camera").isNotBlank())door=can.optString("camera")
-        if(today!=null)seen=sightings(today.optJSONArray("items"))
+        if(today!=null)seen=GalaxySeen.from(today.optJSONArray("items"))
         draw()
         // One link shows them all, in the order they're listed. A camera that doesn't answer keeps its last picture.
         val path=withContext(Dispatchers.IO) {try {api.cameraView("all").optString("path")}catch(_:Exception){""}}
@@ -210,10 +217,5 @@ internal class GalaxyCameras(private val a:AppCompatActivity,keys:List<GalaxyKey
         }
     }
 
-    companion object {
-        private const val CLIP=30
-        /** The latest few things the house saw, newest first. */
-        fun sightings(items:JSONArray?)=(0 until (items?.length() ?: 0)).mapNotNull {items?.optJSONObject(it)}.filter {it.optString("text").isNotBlank()}.take(6)
-            .map {Seen(it.optString("text"),SimpleDateFormat("h:mm a",Locale.getDefault()).format(Date((it.optDouble("at",0.0)*1000).toLong())).lowercase(Locale.getDefault()))}
-    }
+    private companion object {const val CLIP=30}
 }
