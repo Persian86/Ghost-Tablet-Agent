@@ -38,12 +38,15 @@ class TabletMediaNavigationTest {
     @Test fun shippedThresholdsChangeInTheRightDirectionAndBareGhostStaysStricter() {
         val assets=listOf(File("src/main/assets"),File("app/src/main/assets")).firstOrNull {it.isDirectory}
             ?: error("Run this test from the Android app or repository directory")
-        fun thresholds(level:String)=File(assets,WakeSensitivity.file(true,level)).readLines().filter {it.isNotBlank()}.map {
-            Regex("#([0-9.]+)").find(it)!!.groupValues[1].toFloat()
+        // Each phrase: how much it's boosted, and how sure the listener must be.
+        fun phrases(level:String)=File(assets,WakeSensitivity.file(true,level)).readLines().filter {it.isNotBlank()}.map {
+            Regex(":([0-9.]+) #([0-9.]+)").find(it)!!.let {m->m.groupValues[1].toFloat() to m.groupValues[2].toFloat()}
         }
-        val low=thresholds("low");val balanced=thresholds("balanced");val high=thresholds("high")
-        assertEquals(5,low.size);assertEquals(5,high.size)
-        for(i in low.indices){assertTrue(low[i]>balanced[i]);assertTrue(balanced[i]>high[i])}
-        for(values in listOf(low,balanced,high))assertTrue(values.last()>values.first())
+        val low=phrases("low");val balanced=phrases("balanced");val high=phrases("high")
+        for(values in listOf(low,balanced,high)){assertEquals(5,values.size);assertTrue(values.last().second>values.first().second)}
+        for((stricter,easier) in listOf(low to balanced,balanced to high))for(i in low.indices) {
+            assertTrue(easier[i].first>=stricter[i].first);assertTrue(easier[i].second<=stricter[i].second);assertNotEquals(stricter[i],easier[i])
+        }
+        assertTrue(WakeSensitivity.paths("low")<=WakeSensitivity.paths("balanced"));assertTrue(WakeSensitivity.paths("balanced")<WakeSensitivity.paths("high"))
     }
 }
