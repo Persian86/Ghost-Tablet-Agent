@@ -145,6 +145,17 @@
                 android:resource="@xml/ghost_widget_info" />
         </receiver>
 
+        <!-- Hands a checked update to Android's installer. Only the updates folder, and only that one read. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_files" />
+        </provider>
+
         <receiver
             android:name=".UpdateResultReceiver"
             android:exported="false" />

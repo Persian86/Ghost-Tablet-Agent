@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import androidx.core.content.FileProvider
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -18,12 +19,17 @@ import java.security.MessageDigest
  * own server with its device key, checks the size and SHA-256, and hands it to Android. Android
  * installs it only if it's signed with the same key as the app that's already installed, so a
  * build from anywhere else can't replace Ghost. Never interrupts a conversation.
+ *
+ * Play Protect can block a quiet install without asking anyone. Ghost then stops retrying that build
+ * by itself, and Settings → "Check for updates" opens Android's own installer, where it can be allowed.
  */
 object AppUpdater {
     private const val EVERY_MS = 30 * 60_000L
     private val PATH = Regex("^/api/v1/apps/[a-z][a-z0-9_.]*/[0-9]+\\.apk$")
     @Volatile private var lastCheck = 0L
     @Volatile private var busy = false
+    /** When someone last tapped "Check for updates": only then may Android's installer open by itself. */
+    @Volatile private var askedAt = 0L
     /** The last thing that stopped an update, shown on the Ghost Server admin page. */
     @Volatile var problem = ""
     /** What the last check found, for the "Check for updates" row in Settings. */
@@ -34,7 +40,8 @@ object AppUpdater {
         if (!Prefs.isPaired(ctx)) return "Pair this device with Ghost Server first"
         if (!canInstall(ctx)) return "Allow \"Install unknown apps\" for Ghost first (tap here again after)"
         status = ""
-        check(ctx, force = true)
+        askedAt = System.currentTimeMillis()
+        check(ctx, force = true, asked = true)
         return status.ifBlank { problem.ifBlank { "Up to date" } }
     }
 
@@ -48,7 +55,7 @@ object AppUpdater {
         Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
 
     /** Blocking; call off the main thread. Quietly does nothing when there's nothing to do. */
-    fun check(ctx: Context, force: Boolean = false) {
+    fun check(ctx: Context, force: Boolean = false, asked: Boolean = false) {
         val now = System.currentTimeMillis()
         if (busy) { status = "Already checking or downloading an update"; return }
         if (!Prefs.isPaired(ctx) || (!force && now - lastCheck < EVERY_MS)) return
@@ -65,17 +72,20 @@ object AppUpdater {
             val code = offer.optLong("version_code", 0L)
             if (code <= BuildConfig.VERSION_CODE || !can) { status = "Up to date (build ${BuildConfig.VERSION_CODE})"; return }
             if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; status = "Build $code is ready; it installs when the conversation ends"; return }  // mid-conversation: try again soon
+            val byHand = code == blockedBuild(ctx)
+            if (byHand && !asked) { problem = blockedWords(code); status = problem; return }  // it would only be blocked again
             val path = offer.optString("path")
             val sha = offer.optString("sha256").lowercase()
             val size = offer.optLong("size", -1L)
             require(PATH.matches(path) && sha.matches(Regex("[0-9a-f]{64}")) && size in 1..(300L shl 20)) { "bad offer" }
             Bus.post(Bus.Event.Log("⬇️ Downloading Ghost update (build $code)"))
-            val apk = File(ctx.cacheDir, "ghost-update.apk")
+            val apk = file(ctx).apply { parentFile?.mkdirs() }
             download(ctx, base + path, apk, size, sha)
             if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; return }
-            install(ctx, apk)
             problem = ""
+            if (byHand) { openInstaller(ctx, code); return }
             status = "Installing build $code: Ghost restarts by itself in a moment"
+            install(ctx, apk, code)
         } catch (e: Exception) {
             problem = "Update failed: ${e.message?.take(120)}"
             Bus.post(Bus.Event.Log(problem))
@@ -115,7 +125,34 @@ object AppUpdater {
         }
     }
 
-    private fun install(ctx: Context, apk: File) {
+    fun file(ctx: Context) = File(File(ctx.cacheDir, "updates"), "ghost-update.apk")
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
+    private fun blockedBuild(ctx: Context) = prefs(ctx).getLong("blocked", 0L)
+    private fun blockedWords(code: Long) =
+        "Android blocked build $code. On this device: Settings, App updates, Check for updates, then allow it"
+
+    /** Did Android's safety check stop it (rather than a broken or wrongly signed file)? */
+    fun isBlocked(result: Int, message: String?): Boolean =
+        result == PackageInstaller.STATUS_FAILURE_BLOCKED || message.orEmpty().contains("VERIFICATION_FAILURE")
+
+    /** Android refused a quiet install. Remember that build, and if someone is waiting, let them allow it now. */
+    fun onBlocked(ctx: Context, code: Long) {
+        prefs(ctx).edit().putLong("blocked", code).apply()
+        problem = blockedWords(code)
+        if (file(ctx).isFile && System.currentTimeMillis() - askedAt < 2 * 60_000L) openInstaller(ctx, code)
+    }
+
+    /** Android's own install screen, the same one a browser download opens. Android still checks the signature. */
+    private fun openInstaller(ctx: Context, code: Long) {
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".updates", file(ctx))
+        status = "Tap Update. If Play Protect asks, tap More details, then Install anyway"
+        problem = blockedWords(code)
+        ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    private fun install(ctx: Context, apk: File, code: Long) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName)
@@ -129,7 +166,7 @@ object AppUpdater {
                 s.fsync(out)
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val done = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateResultReceiver::class.java), flags)
+            val done = PendingIntent.getBroadcast(ctx, id, Intent(ctx, UpdateResultReceiver::class.java).putExtra("build", code), flags)
             Bus.post(Bus.Event.Log("📦 Installing Ghost update — Ghost restarts by itself in a moment"))
             s.commit(done.intentSender)
         }
@@ -147,11 +184,15 @@ class UpdateResultReceiver : BroadcastReceiver() {
                 AppUpdater.problem = "Android wants someone to tap Update on this device (keep Ghost open on screen)"
                 try { context.startActivity(confirm) } catch (_: Exception) { }
             }
-            PackageInstaller.STATUS_SUCCESS -> { AppUpdater.problem = ""; File(context.cacheDir, "ghost-update.apk").delete() }
+            PackageInstaller.STATUS_SUCCESS -> { AppUpdater.problem = ""; AppUpdater.file(context).delete() }
             else -> {
-                File(context.cacheDir, "ghost-update.apk").delete()
-                AppUpdater.problem = "Android didn't install it: " +
-                    (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown reason").take(120)
+                val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                val result = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                if (AppUpdater.isBlocked(result, why)) try { AppUpdater.onBlocked(context, intent.getLongExtra("build", 0L)) } catch (_: Exception) { }
+                else {
+                    AppUpdater.file(context).delete()
+                    AppUpdater.problem = "Android didn't install it: " + (why ?: "unknown reason").take(120)
+                }
                 Bus.post(Bus.Event.Log(AppUpdater.problem))
             }
         }
