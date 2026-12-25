@@ -46,7 +46,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         fun playing():String?
         /** A card, or a key, was tapped: a page's name, "timer", "music", "door" or "pages". */
         fun open(id:String)
-        /** The front door, live, to show over the ring; null where it only opens on its own. */
+        /** The front door, live: small in the corner, and over the ring when its card comes round. Null where it only opens on its own. */
         fun live():View?
         fun talk()
         /** The graphics chip can't draw this. */
@@ -88,6 +88,10 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     private val fixed=ArrayList<View>()
     /** The front door while its card is in front. It streams only while it shows. */
     private var live:View?=null
+    private var liveName:TextView?=null
+    /** Whether it stays in the corner the rest of the time. */
+    private var corner=true
+    private var centred:Boolean?=null
     /** Ghost, while a finger has hold of him. */
     private var holding=false
     private var moved=false
@@ -122,14 +126,14 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         if(on) {
             if(SystemClock.elapsedRealtime()-touchedAt>AWAY)restingOn=null
             touchedAt=SystemClock.elapsedRealtime();turnedAt=touchedAt;openedAt=touchedAt
-            speed=GalaxyMotion.speed(activity);this.field.motion(speed)
+            corner=doorOn(activity);speed=GalaxyMotion.speed(activity);this.field.motion(speed)
             pace.forget();this.field.onResume()
             quick=(display?.refreshRate ?: 60f)>75
             Choreographer.getInstance().postFrameCallback(tick)
             beat.run()
         }else {
             Choreographer.getInstance().removeFrameCallback(tick);removeCallbacks(beat)
-            letGo();dragging=false;orbit.release();orbit.jump();live?.visibility=GONE
+            letGo();dragging=false;orbit.release();orbit.jump();hideDoor()
             this.field.onPause()
         }
     }
@@ -183,9 +187,25 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     }
 
     private fun showDoor() {
+        if(live==null || !ready)return                           // nothing to place it on yet
+        val front=running && voice=="idle" && orbit.settled && !dragging && cards.getOrNull(orbit.front(cards.size))?.id in setOf("door","frontdoor")
+        // The corner is where Ghost's words go on a narrow screen, so it makes way while he's talking.
+        if(front)placeDoor(true) else if(running && corner && (layout.wide || voice=="idle"))placeDoor(false) else hideDoor()
+    }
+    private fun hideDoor(){live?.visibility=GONE;liveName?.visibility=GONE}
+    /** One picture that moves and grows, so the camera never has to be opened twice. */
+    private fun placeDoor(middle:Boolean) {
         val view=live ?: return
-        val on=running && voice=="idle" && orbit.settled && !dragging && cards.getOrNull(orbit.front(cards.size))?.id in setOf("door","frontdoor")
-        if((view.visibility==VISIBLE)!=on)view.visibility=if(on)VISIBLE else GONE
+        if(centred!=middle) {
+            centred=middle;val s=layout.s
+            val w=(if(middle)(if(layout.wide)500 else 340) else if(layout.wide)304 else 150)*s;val h=(if(middle)(if(layout.wide)281 else 191) else if(layout.wide)171 else 84)*s
+            val x=if(middle)layout.cx-w/2 else if(layout.wide)36*s else width-w-26*s
+            val y=if(middle)layout.cy-h/2-(if(layout.wide)10 else 0)*s else if(layout.wide)height-h-36*s else 86*s
+            view.layoutParams=LayoutParams(w.toInt(),h.toInt()).apply {leftMargin=x.toInt();topMargin=y.toInt()}
+            view.z=if(middle)90f else 260f
+            liveName?.layoutParams=LayoutParams(-2,-2).apply {leftMargin=(x+10*s).toInt();topMargin=(y+10*s).toInt()}
+        }
+        view.visibility=VISIBLE;liveName?.visibility=if(middle || !layout.wide)GONE else VISIBLE
     }
 
     /** Which tiles there are, and in what order. */
@@ -246,7 +266,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
             Choreographer.getInstance().postFrameCallback(this)
             val steps=pace.steps(nanos)
             if(still){if(!orbit.settled){orbit.jump();place();light()}}
-            else if(!orbit.settled){if(!turning){turning=true;live?.visibility=GONE;light()};orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();place()}else turning=false
+            else if(!orbit.settled){if(!turning){turning=true;showDoor();light()};orbit.step(steps);turnedAt=SystemClock.elapsedRealtime();place()}else turning=false
             field.ring(orbit.angle,orbit.speed)
             // Always smooth; on a very fast screen, every second frame is plenty while nobody is using it.
             val busy=voice!="idle" || !orbit.settled || dragging || SystemClock.elapsedRealtime()-touchedAt<BUSY_FOR
@@ -281,10 +301,8 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         super.onSizeChanged(w,h,oldW,oldH)
         if(w<=0 || h<=0)return
         layout=GalaxyLayout(w.toFloat(),h.toFloat())
-        live?.layoutParams=LayoutParams((if(layout.wide)500*layout.s else 340*layout.s).toInt(),(if(layout.wide)281*layout.s else 191*layout.s).toInt()).apply {
-            leftMargin=(layout.cx-width/2).toInt();topMargin=(layout.cy-height/2-(if(layout.wide)10 else 0)*layout.s).toInt()
-        }
-        post {furnish();ready=true;rebuild();second()}
+        centred=null
+        post {furnish();nameDoor();ready=true;rebuild();second()}
     }
 
     private fun words(px:Float,color:Int,bold:Boolean=false)=TextView(context).apply {
@@ -307,6 +325,16 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         put(said,((if(wide)640 else 330)*s).toInt(),-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL,0f,(if(wide)40 else 98)*s)
         val bar=GalaxyStrip.build(context,s,wide,keys) {touchedAt=SystemClock.elapsedRealtime();if(it=="talk")host.talk() else host.open(it)}
         if(wide)put(bar,-2,-2,Gravity.BOTTOM or Gravity.END,32*s,40*s) else put(bar,-2,-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,0f,28*s)
+    }
+
+    /** Says which camera the corner is showing. */
+    private fun nameDoor() {
+        if(live==null)return
+        val s=layout.s;centred=null
+        liveName=words(14*s,Color.WHITE,true).apply {
+            text="Front door";background=Ui.round(SKY,13*s);setPadding((11*s).toInt(),(6*s).toInt(),(11*s).toInt(),(6*s).toInt());z=261f;visibility=GONE
+            importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO
+        }.also {fixed+=it;addView(it,LayoutParams(-2,-2))}
     }
 
     private fun rebuild() {
@@ -391,6 +419,10 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     }
 
     companion object {
+        private fun sp(c:android.content.Context)=c.getSharedPreferences("ghost_galaxy",android.content.Context.MODE_PRIVATE)
+        /** The front door camera, small and live in the corner of the home screen. */
+        fun doorOn(c:android.content.Context)=sp(c).getBoolean("door_corner",true)
+        fun setDoor(c:android.content.Context,on:Boolean)=sp(c).edit().putBoolean("door_corner",on).apply()
         /** The last speed measured on this device, for the settings page. */
         @Volatile var framesASecond=0;private set
         private const val TURN_EVERY=20_000L
