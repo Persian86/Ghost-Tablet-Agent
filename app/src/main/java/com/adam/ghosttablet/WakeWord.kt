@@ -22,7 +22,8 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
  * With "Just 'Ghost'" on (keywords_plus_ghost.txt), the bare word "Ghost" too.
  * That's quicker, but it can also fire on "ghost" in conversation or on TV, or
  * on sound-alikes such as "go st(raight)".
- * Balanced retains the existing phrase defaults. Low/High select separate
+ * How many guesses it keeps while it decides matters most in a room with an echo, where "ghost"
+ * sounds like "goes" or "guest": see tools/wake/README.md for the measurements. Low/High select separate
  * per-phrase keyword assets; the setting changes detection, not speaker identity.
  */
 class WakeWord(
@@ -62,7 +63,7 @@ class WakeWord(
                     keywordsFile = file
                     keywordsScore = 1.0f
                     keywordsThreshold = 0.25f
-                    maxActivePaths = 4
+                    maxActivePaths = WakeSensitivity.paths(Prefs.wakeSensitivity(ctx))
                     numTrailingBlanks = 1
                 }
                 KeywordSpotter(ctx.applicationContext.assets, config).also { spotter = it; spotterFile = file; lastError = null }
@@ -90,7 +91,7 @@ class WakeWord(
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400) * 2)
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2 * 2))      // two seconds: nothing is lost while the screen is busy
         } catch (e: Exception) {
             lastError = "microphone: ${e.message}"; return false
         }
@@ -114,6 +115,8 @@ class WakeWord(
         val pcm = ShortArray(1600)           // 100 ms
         val samples = FloatArray(1600)
         var heardAnything = false
+        // Hearing "Hey Ghost" comes before drawing.
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) } catch (_: Exception) { }
         var floor = -50f                      // this mic's background noise, dBFS (tracks down fast, up slowly)
         val recent = FloatArray(12) { -90f }  // the last 1.2 s of loudness
         var at = 0
