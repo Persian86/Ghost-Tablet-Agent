@@ -64,6 +64,10 @@ internal class GalaxyPanel(ctx:Context,private val whole:Boolean=false):Dialog(c
     companion object {
         private const val ALONE=4*60_000L
         private val shown=LinkedHashSet<GalaxyPanel>()
+        /** The sheet that's up was asked for out loud, so Ghost talking about it doesn't close it. */
+        var asked=false
+        /** Ghost started listening or talking. */
+        fun closeForTalk() {if(!asked)closeAll()}
         /** Something more important needs the screen. */
         fun closeAll() {shown.toList().forEach {it.dismiss()}}
     }

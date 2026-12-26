@@ -254,8 +254,6 @@ class HubActivity : AppCompatActivity() {
         }
     }).also {it.voice(LiveSession.current?.presentationState ?: "idle")}
 
-    /** A sheet somebody asked Ghost for: his own talking doesn't close it. */
-    private var askedPanel=false
     /** "Show me Spotify": one of our own pages, by the names in [HubPageNames]. */
     private fun showAsked(from:Intent) {
         val id=from.getStringExtra(OPEN_PAGE) ?: return
@@ -266,10 +264,10 @@ class HubActivity : AppCompatActivity() {
         when(id) {
             "marquee"->hubPages.openMarqueePage()
             "youtube"->hubPages.openYouTubePage()
-            "fires"->{askedPanel=talking;showFires()}
+            "fires"->{GalaxyPanel.asked=talking;showFires()}
             "people"->showPeople()
             "weather","news"->if(!Ui.galaxy)hubPages.asked(HubNavigation.Page.HOME) else {
-                askedPanel=talking
+                GalaxyPanel.asked=talking
                 if(id=="weather")GalaxyWeather.show(this) else GalaxyNews.show(this)
             }
             "frontdoor"->hubPages.asked(HubNavigation.Page.DOOR)
@@ -1393,8 +1391,8 @@ class HubActivity : AppCompatActivity() {
 
     private fun onBus(e: Bus.Event) {
         // These need the screen: whatever is open over it closes.
-        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera || (e is Bus.Event.Voice && e.state != "idle" && !askedPanel)) GalaxyPanel.closeAll()
-        if (e is Bus.Event.Voice && e.state == "idle") askedPanel = false
+        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera) GalaxyPanel.closeAll()
+        if (e is Bus.Event.Voice) { if (e.state == "idle") GalaxyPanel.asked = false else GalaxyPanel.closeForTalk() }
         when (e) {
             is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
             is Bus.Event.Action -> hubPages.actionFeedback()

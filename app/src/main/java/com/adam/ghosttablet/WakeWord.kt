@@ -20,6 +20,7 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
  *
  * Phrases (assets/kws/keywords.txt): "Hey Ghost", "OK Ghost", "Okay Ghost", "Hi Ghost".
  * With "Just 'Ghost'" on (keywords_plus_ghost.txt), the bare word "Ghost" too.
+ * Said on its own it is mostly heard as "host" or "most": see [WakePause].
  * That's quicker, but it can also fire on "ghost" in conversation or on TV, or
  * on sound-alikes such as "go st(raight)".
  * How many guesses it keeps while it decides matters most in a room with an echo, where "ghost"
@@ -120,6 +121,7 @@ class WakeWord(
         var floor = -50f                      // this mic's background noise, dBFS (tracks down fast, up slowly)
         val recent = FloatArray(12) { -90f }  // the last 1.2 s of loudness
         var at = 0
+        val pause = WakePause()
         var blocks = 0
         try {
             stream=kws.createStream("")
@@ -143,28 +145,36 @@ class WakeWord(
                 val db = (10 * kotlin.math.log10((sum / n).coerceAtLeast(1e-10))).toFloat()
                 floor = if (db < floor) db else floor + .02f
                 recent[at++ % recent.size] = db
+                var alone = pause.next(db)
                 if (capturing) synchronized(captured) {
                     if (capturing && captured.size() < RATE * 2 * 5) for (i in 0 until n) {
                         captured.write(pcm[i].toInt() and 0xff); captured.write(pcm[i].toInt() shr 8 and 0xff)
                     }
                 }
                 val s = stream ?: break
+                fun fire(word: String) {
+                    pause.clear()
+                    var peak = -90f; for (v in recent) if (v > peak) peak = v
+                    lastScore = (peak - floor).coerceIn(0f, 90f)
+                    synchronized(captured) { captured.reset(); capturing = true }
+                    if (running) onWake(word.replace('_', ' ').lowercase())
+                }
                 s.acceptWaveform(if (n == samples.size) samples else samples.copyOf(n), RATE)
                 while (kws.isReady(s)) {
                     kws.decode(s)
                     val word = kws.getResult(s).keyword
+                    if (word == WakePause.ALIKE) { kws.reset(s); pause.alike(); continue }
                     if (word.isNotEmpty()) {
+                        alone = false
                         kws.reset(s)
                         // fresh stream so leftover audio can't double-trigger
                         s.release()
                         stream = kws.createStream("")
-                        var peak = -90f; for (v in recent) if (v > peak) peak = v
-                        lastScore = (peak - floor).coerceIn(0f, 90f)
-                        synchronized(captured) { captured.reset(); capturing = true }
-                        if (running) onWake(word.replace('_', ' ').lowercase())
+                        fire(word)
                         break
                     }
                 }
+                if (alone) fire("GHOST")
             }
         } catch (e: Throwable) {
             lastError = "${e.javaClass.simpleName}: ${e.message}"

@@ -145,7 +145,7 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
     fun voice(state:String) {
         if(state==voice)return
         voice=state;touchedAt=SystemClock.elapsedRealtime()
-        if(state!="idle")GalaxyPanel.closeAll()
+        if(state!="idle")GalaxyPanel.closeForTalk()
         if(state!="speaking")field.loud(0f)
         light()
     }
