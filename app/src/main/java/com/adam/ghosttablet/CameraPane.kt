@@ -25,6 +25,8 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
     private val worker = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     @Volatile private var lastSent = 0L
+    /** Each picture as it is sent, for anyone else who needs it (Visual ID). */
+    @Volatile var onFrame: ((ByteArray) -> Unit)? = null
     var isOn = false
         private set
     var front = false
