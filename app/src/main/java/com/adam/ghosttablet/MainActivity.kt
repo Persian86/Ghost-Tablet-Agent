@@ -527,6 +527,13 @@ class MainActivity : AppCompatActivity() {
                 isOn={HubPrefs.galaxy(ctx)}) {HubPrefs.setGalaxy(ctx,it)}
             toggle(R.drawable.ic_bell,"Front door on the home screen","The doorbell camera, small and live in the corner. Tap it to open it",
                 isOn={GalaxyHome.doorOn(ctx)},enabled={HubPrefs.galaxy(ctx)}) {GalaxyHome.setDoor(ctx,it)}
+            toggle(R.drawable.ic_eye,"Front door first","A lighter home screen: the front door large and live, Ghost beside it and six cards. The bell fills the screen, and at night there are only two cameras",
+                isOn={HubPrefs.doorFirst(ctx)},enabled={HubPrefs.galaxy(ctx)}) {HubPrefs.setDoorFirst(ctx,it)}
+            HubPrefs.cameraNames(ctx).takeIf {it.isNotEmpty() && HubPrefs.doorFirst(ctx)}?.let {names->
+                link(R.drawable.ic_moon,"Second camera at night",{DoorRules.camera(HubPrefs.nightCamera(ctx),names) ?: "Not chosen"}) {
+                    android.app.AlertDialog.Builder(this@MainActivity).setTitle("Beside the front door at night").setItems(names.toTypedArray()) {_,i->HubPrefs.setNightCamera(ctx,names[i]);settingsPage?.refresh()}.show()
+                }
+            }
         }
         page.section("Hub screen", "Pick which lights and switches show as tiles on the server admin page → Ghost Hub tablet.") {
             toggle(R.drawable.ic_moon, "Night mode", "Just a dim clock from ${HubPrefs.nightStart(ctx)} to ${HubPrefs.nightEnd(ctx)} — a touch wakes it",

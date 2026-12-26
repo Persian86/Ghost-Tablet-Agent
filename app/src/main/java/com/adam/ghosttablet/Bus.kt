@@ -12,6 +12,8 @@ object Bus {
         data class Voice(val state: String) : Event()
         data class Wake(val listening: Boolean) : Event()
         data class Camera(val on: Boolean, val front: Boolean) : Event()   // Ghost asked to look / stop looking        // "Hey Ghost" listening or not          // idle | connecting | listening | thinking | speaking
+        /** The doorbell was pressed. */
+        data class Door(val camera:String) : Event()
         data class Level(val value: Float) : Event()            // 0..1, mic or voice loudness for the orb
         data class Heard(val text: String) : Event()            // what the user said (final for the turn)
         data class Said(val text: String) : Event()             // what Ghost said (final for the turn)

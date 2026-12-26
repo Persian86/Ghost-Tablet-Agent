@@ -110,7 +110,11 @@ class Capabilities(private val ctx: Context) {
     }
 
     /** Runs a capability. Never throws; returns a short result for the model. */
-    fun run(name: String, args: JSONObject): String = if (ChildSafe.blocks(name)) "failed: ${ChildSafe.REFUSED}" else try {
+    fun run(name: String, args: JSONObject): String = if (ChildSafe.blocks(name)) "failed: ${ChildSafe.REFUSED}"
+        else if (name in NOT_DOOR_FIRST && HubPrefs.doorFirst(ctx)) "failed: that isn't on this tablet, which is kept for the front door. Another hub can show it."
+        else act(name, args)
+
+    private fun act(name: String, args: JSONObject): String = try {
         when (name) {
             "youtube" -> launch(Intent(ctx,HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra("open_youtube",true).putExtra("youtube_query",args.optString("query").take(200))
@@ -119,6 +123,10 @@ class Capabilities(private val ctx: Context) {
             "marquee_player" -> MarqueeVoiceBridge.call(args)
             "open_camera_view" -> {
                 val path = args.optString("path")
+                // A door-first hub already has the front door up when the bell rings.
+                val ring = GalaxyMoments.door
+                if (HubPrefs.doorFirst(ctx) && ring != null && DoorRules.bell(ring.kind) && System.currentTimeMillis() - ring.at < DoorRules.FRESH &&
+                    args.optString("title").equals(ring.camera, true)) return "showing it on screen"
                 if (!path.startsWith("/cam/") && !path.startsWith("/track/") && !path.startsWith("/family/")) "failed: not a camera or map link"
                 else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras")),
                     "Live: " + args.optString("title", "Cameras"))
@@ -235,6 +243,7 @@ class Capabilities(private val ctx: Context) {
     private fun showPage(name: String): String {
         val id = HubPageNames.match(name) ?: return "failed: no page called $name. The pages are: ${HubPageNames.ids.joinToString(", ")}"
         if (id == "youtube" && ChildSafe.blocks("youtube")) return "failed: ${ChildSafe.REFUSED}"
+        if (id in DoorRules.LEFT_OUT && HubPrefs.doorFirst(ctx)) return "that page isn't on this tablet. Look it up and tell them out loud instead."
         val r = launch(Intent(ctx, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(HubActivity.OPEN_PAGE, id), "Show $id")
         return if (r == "done") "showing the $id page on this tablet" else r
@@ -317,6 +326,8 @@ class Capabilities(private val ctx: Context) {
     companion object {
         const val CH_MESSAGES = "ghost_messages"
         /** Phone-only abilities that make no sense on a shared tablet. */
+        /** What a door-first hub leaves to the other tablets. */
+        private val NOT_DOOR_FIRST = setOf("youtube", "open_marquee", "marquee_player", "open_brushing")
         val HUB_HIDDEN = setOf("compose_text", "dial", "recent_notifications")
         /** One text-to-speech engine for the whole app. */
         @Volatile private var tts: TextToSpeech? = null

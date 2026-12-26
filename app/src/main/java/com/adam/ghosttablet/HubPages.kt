@@ -46,7 +46,7 @@ internal class HubPages(
     private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={},
     /** The Galaxy home screen; without it Home is the classic [dashboard]. */
-    val galaxy:GalaxyHome?=null,private val doorPage:View?=null,
+    val galaxy:HubHome?=null,private val doorPage:View?=null,
     /** With Galaxy on: its own Cameras page, and the margins and buttons it gives to ordinary pages. */
     private val camerasPage:GalaxyPage?=null,private val framed:(View,String)->View={page,_->page},
     /** With Galaxy on: Ghost's own page, instead of [conversation] and the classic character. */
@@ -158,7 +158,7 @@ internal class HubPages(
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
-        pages[HubNavigation.Page.HOME]=galaxy ?: dashboard
+        pages[HubNavigation.Page.HOME]=galaxy?.view ?: dashboard
         doorPage?.let {pages[HubNavigation.Page.DOOR]=it}
         // In portrait Home scrolls; keep the single overlaid avatar on its card.
         if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
@@ -342,7 +342,7 @@ internal class HubPages(
 
     /** Dots, hints and handle follow the page; hidden while a film plays full screen. */
     private fun edgeChrome() {
-        val hidden=movieFullscreen
+        val hidden=movieFullscreen || (navigation.doorFirst && navigation.page==HubNavigation.Page.HOME)
         dots.visibility=if(hidden)View.GONE else View.VISIBLE
         grab.visibility=if(hidden)View.GONE else View.VISIBLE
         if(hidden){leftHint.alpha=0f;rightHint.alpha=0f;pageName.alpha=0f;return}

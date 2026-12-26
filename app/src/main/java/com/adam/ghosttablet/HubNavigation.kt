@@ -5,7 +5,9 @@ internal class HubNavigation {
     enum class Page(val title:String) { HOME("Home"), DOOR("Front door"), ROOMS("Home Assistant"), GHOST("Ghost"), CAMERAS("Cameras"), MARQUEE("Marquee"), YOUTUBE("YouTube"), SPOTIFY("Spotify"), CALENDAR("Calendar"), NOTES("Notes"), SHOPPING("Shopping"), SECURITY("Security") }
     /** Home is the Galaxy screen, where Ghost listens and talks, and the front door has a page of its own. */
     var galaxy=false
-    val ring get()=if(galaxy)listOf(Page.HOME,Page.DOOR)+RING.drop(1) else RING
+    /** The home screen is the front door (DoorHome), with only these pages either side. */
+    var doorFirst=false
+    val ring get()=if(doorFirst)DOOR_FIRST else if(galaxy)listOf(Page.HOME,Page.DOOR)+RING.drop(1) else RING
     /** Ghost himself is on the screen, so a conversation can happen right here. */
     val withGhost get()=page==Page.GHOST || (galaxy && page==Page.HOME)
     private val ghostPage get()=if(galaxy)Page.HOME else Page.GHOST
@@ -21,7 +23,7 @@ internal class HubNavigation {
     fun openYouTube(){page=Page.YOUTUBE;voiceReturn=if(talking)Page.YOUTUBE else null}
     /** Asked for out loud: it stays up when the conversation ends. */
     fun asked(value:Page){select(value);voiceReturn=if(talking && value!=Page.HOME)value else null}
-    fun select(value:Page){page=if(value==Page.DOOR && !galaxy)Page.HOME else value;if(value!=Page.GHOST)voiceReturn=null}
+    fun select(value:Page){page=if(value==Page.DOOR && (!galaxy || doorFirst))Page.HOME else value;if(value!=Page.GHOST)voiceReturn=null}
     fun home(hasSession:Boolean) {voiceReturn=null;page=if(hasSession)ghostPage else Page.HOME}
     fun swipe(direction:Int) {
         if(direction==0)return
@@ -56,6 +58,7 @@ internal class HubNavigation {
         return started
     }
     companion object {
+        val DOOR_FIRST=listOf(Page.HOME,Page.CAMERAS,Page.ROOMS)
         /** Pages that play video: they stay put while something is playing. */
         val MEDIA=setOf(Page.MARQUEE,Page.YOUTUBE)
         /** The swipe ring, in the order asked for. Security is opened from the pages panel only. */
