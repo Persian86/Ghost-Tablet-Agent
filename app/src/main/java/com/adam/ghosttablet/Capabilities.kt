@@ -125,9 +125,9 @@ class Capabilities(private val ctx: Context) {
                 val path = args.optString("path")
                 // A door-first hub already has the front door up when the bell rings.
                 val ring = GalaxyMoments.door
-                if (HubPrefs.doorFirst(ctx) && ring != null && DoorRules.bell(ring.kind) && System.currentTimeMillis() - ring.at < DoorRules.FRESH &&
-                    args.optString("title").equals(ring.camera, true)) return "showing it on screen"
-                if (!path.startsWith("/cam/") && !path.startsWith("/track/") && !path.startsWith("/family/")) "failed: not a camera or map link"
+                if (HubPrefs.doorFirst(ctx) && ring != null && DoorRules.bell(ring.kind) && System.currentTimeMillis() - ring.at < 60_000 &&
+                    args.optString("title").equals(ring.camera, true)) "showing it on screen"
+                else if (!path.startsWith("/cam/") && !path.startsWith("/track/") && !path.startsWith("/family/")) "failed: not a camera or map link"
                 else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras")),
                     "Live: " + args.optString("title", "Cameras"))
                     .let { if (it == "done") "showing it on screen" else it }
