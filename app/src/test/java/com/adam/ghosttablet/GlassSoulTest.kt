@@ -94,6 +94,6 @@ class GlassSoulTest {
         repeat(corners*7){assertTrue(b.getFloat().isFinite())};repeat(indices){assertTrue((b.getShort().toInt() and 0xffff)<corners)}
     }
     @org.junit.Test fun everyTrickOnHisPageIsOneHeCanDo() {
-        org.junit.Assert.assertEquals(GlassSoul.SECONDS.keys,GalaxyGhost.TRICKS.keys)
+        org.junit.Assert.assertEquals(GlassSoul.SECONDS.keys,GhostTricks.ALL.keys)
     }
 }

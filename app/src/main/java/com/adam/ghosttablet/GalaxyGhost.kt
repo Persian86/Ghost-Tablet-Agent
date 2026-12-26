@@ -30,7 +30,7 @@ internal class GalaxyGhost(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
         tricks.clear()
         val columns=if(wide)3 else 2;val gap=px(12f)
         val rows=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL}
-        for(some in TRICKS.entries.chunked(columns))rows.addView(LinearLayout(context).apply {
+        for(some in GhostTricks.ALL.entries.chunked(columns))rows.addView(LinearLayout(context).apply {
             for(n in 0 until columns) {
                 val t=some.getOrNull(n)
                 val v=if(t==null)android.view.View(context) else pill(t.value,if(wide)19f else 16f,radius=28f) {host.touched();if(!talking)field.perform(t.key)}.apply {
@@ -78,11 +78,11 @@ internal class GalaxyGhost(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
         for(t in tricks){t.alpha=if(talking).4f else 1f;t.isEnabled=!talking}
         line?.text=said.ifBlank {when(state){"idle"->"Say “Hey Ghost”, or tap him";"listening","connecting"->"Go ahead, he's listening";"speaking"->"";else->"Thinking"}}
     }
+}
 
-    companion object {
-        /** Everything he can do when he's asked. */
-        val TRICKS=linkedMapOf("swoop" to "Swoop","twirl" to "Twirl","flip" to "Flip","bounce" to "Bounce","wiggle" to "Wiggle","juggle" to "Juggle",
-            "teleport" to "Vanish","fall" to "Fall over","peek" to "Peek","wave" to "Wave","cheer" to "Cheer","giggle" to "Giggle","kiss" to "Blow a kiss",
-            "read" to "Read a book","stretch" to "Stretch","think" to "Think","shy" to "Act shy","proud" to "Look proud")
-    }
+/** Everything he can do when he's asked, with no Android in it so it can be tested. */
+internal object GhostTricks {
+    val ALL=linkedMapOf("swoop" to "Swoop","twirl" to "Twirl","flip" to "Flip","bounce" to "Bounce","wiggle" to "Wiggle","juggle" to "Juggle",
+        "teleport" to "Vanish","fall" to "Fall over","peek" to "Peek","wave" to "Wave","cheer" to "Cheer","giggle" to "Giggle","kiss" to "Blow a kiss",
+        "read" to "Read a book","stretch" to "Stretch","think" to "Think","shy" to "Act shy","proud" to "Look proud")
 }
