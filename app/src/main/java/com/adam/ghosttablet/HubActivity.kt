@@ -1341,7 +1341,7 @@ class HubActivity : AppCompatActivity() {
         // The margin kept clear for Android's own swipes is the colour of the sky, so the stars reach the edges.
         root.background=if(Ui.galaxy)android.graphics.drawable.ColorDrawable(GalaxyHome.SKY) else FrostedUi.backdrop()
         // These have buttons of their own along the bottom, where the bar would sit.
-        val buttons=Ui.galaxy && hubNavigation.page in setOf(HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR,HubNavigation.Page.ROOMS)
+        val buttons=Ui.galaxy && hubNavigation.page in setOf(HubNavigation.Page.GHOST,HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR,HubNavigation.Page.ROOMS)
         musicBar?.visibility=if(galaxy || buttons || hubNavigation.page==HubNavigation.Page.SPOTIFY)View.GONE else View.VISIBLE
         if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
