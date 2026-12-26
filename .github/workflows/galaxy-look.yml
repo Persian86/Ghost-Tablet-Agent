@@ -1,0 +1,151 @@
+name: Galaxy look (temporary)
+on:
+  push:
+    branches: [look/face]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Let the test open the screen without pairing, with sample information
+        run: |
+          python3 - <<'PY'
+          p='app/src/main/java/com/adam/ghosttablet/HubActivity.kt'; s=open(p).read()
+          s=s.replace('Prefs.isPaired(this)','true')
+          a='fun lastDashboard(c: Context) = sp(c).getString("dash", null)'; assert a in s
+          s=s.replace(a,'fun lastDashboard(c: Context):String? = """{"weather":{"temp":27,"desc":"sunny","code":0,"is_day":true,"days":[{"max":31}]},"health":{"problems":1,"first":"Side Gate"},"calendar":{"connected":true,"today":[{"title":"Dinner","time":"6:00 pm"}]},"home":{"tiles":[{"entity_id":"light.lounge","name":"Lounge light","state":"on","brightness":40,"switchable":true},{"entity_id":"lock.front","name":"Front door","state":"locked"},{"entity_id":"fan.bed","name":"Bedroom fan","state":"on","switchable":true}]}}"""')
+          open(p,'w').write(s)
+          import re
+          p='app/src/main/java/com/adam/ghosttablet/ServerApi.kt'; s=open(p).read()
+          s=s.replace('fun homeEntities(): JSONObject = get("/api/v1/home/entities")','fun homeEntities(): JSONObject = JSONObject().put("entities",org.json.JSONArray(Fake.all.map {JSONObject().put("entity_id",it.key).put("name",it.value.first).put("domain",it.key.substringBefore("."))}))')
+          s=re.sub(r'fun homeTiles\(ids: List<String>\): JSONObject =\n.*\n','fun homeTiles(ids: List<String>): JSONObject = JSONObject().put("connected",true).put("tiles",org.json.JSONArray(ids.map {Fake.tile(it)}))\n',s)
+          h=s.index('    fun houseHealth('); q=s.index('\n',h)
+          s=s[:h]+'    fun houseHealth(fresh: Boolean): JSONObject = JSONObject("""{"problems":2,"checks":[{"name":"Cameras","ok":false,"detail":"Not responding: Side Gate.","fix":"Check their power and Wi-Fi.","items":[{"name":"Porch","ok":true,"detail":"working"},{"name":"Side Gate","ok":false,"detail":"not responding"}]},{"name":"Batteries","ok":false,"detail":"Low: Sprinkler 12%.","fix":"Charge or replace them."},{"name":"Home Assistant","ok":true,"detail":"400 entities","fix":""},{"name":"Ghost devices","ok":true,"detail":"all here","fix":"","items":[{"name":"Tablet","ok":true,"detail":"connected"}]},{"name":"Disk space","ok":true,"detail":"61% free","fix":""}]}""").put("at",System.currentTimeMillis()/1000-130)'+s[q:]
+          i=s.index('    fun homeSwitch('); j=s.index('\n    }\n',i)+7
+          s=s[:i]+'    fun homeSwitch(entityId: String, action: String = "toggle"): JSONObject {if(action.startsWith("dim:"))Fake.bright=action.drop(4).toInt() else if(action.startsWith("temp:"))Fake.target=action.drop(5).toDouble() else if(action.startsWith("mode:"))Fake.all[entityId]=Fake.all.getValue(entityId).first to action.drop(5);if(action!="toggle")return JSONObject().put("ok",true).put("tile",Fake.tile(entityId));val o=Fake.all.getValue(entityId);Fake.all[entityId]=o.first to (if(o.second=="on")"off" else "on");return JSONObject().put("ok",true).put("tile",Fake.tile(entityId))}\n'+s[j:]
+          s+="""
+          object Fake {
+              val all=linkedMapOf("climate.nursery" to ("Nursery heater" to "heat"),"light.lounge" to ("Lounge light" to "on"),"switch.lamp" to ("Bedside lamp" to "off"),"scene.movie" to ("Movie night" to "unknown"),"media_player.tv" to ("Family room TV" to "off"),"light.kitchen" to ("Kitchen light" to "off"))
+              var target=21.0;var bright=60
+              fun tile(id:String)=JSONObject().put("entity_id",id).put("name",all.getValue(id).first).put("state",all.getValue(id).second).also {if(id.startsWith("light."))it.put("dimmable",true).put("brightness",bright);if(id.startsWith("climate."))it.put("climate",JSONObject().put("current",24.5).put("target",target).put("min",16).put("max",30).put("step",1).put("modes",org.json.JSONArray(listOf("off","heat","cool","heat_cool"))))}
+          }
+          """
+          def swap(a,b):
+              global s
+              assert s.count(a)==1,a; s=s.replace(a,b)
+          swap('fun weatherPage(): JSONObject = get("/api/v1/weather")','fun weatherPage(): JSONObject = Fake.weather()')
+          i=s.index('    fun news(section'); s=s[:i]+'    fun news(section: String): JSONObject = Fake.news(section)'+s[s.index('\n',i):]
+          i=s.index('    fun music(): JSONObject'); s=s[:i]+'    fun music(): JSONObject = Fake.music()'+s[s.index('\n',i):]
+          i=s.index('    fun musicPlaylists()'); s=s[:i]+'    fun musicPlaylists(): JSONObject = Fake.lists()'+s[s.index('\n',i):]
+          assert "    var target=21.0;var bright=60\n" in s;s=s.replace("    var target=21.0;var bright=60\n","""    var target=21.0;var bright=60
+              fun weather():JSONObject {
+                  val h=org.json.JSONArray((0 until 48).map {JSONObject().put("time","2026-12-25T%02d:00".format((9+it)%24)).put("temp",18+it%14).put("code",if(it in 6..9)61 else if(it%5==0)2 else 0).put("is_day",(9+it)%24 in 6..20).put("rain",if(it in 6..9)70 else 5).put("wind",10+it%9)})
+                  val d=org.json.JSONArray((0 until 10).map {JSONObject().put("date",java.time.LocalDate.of(2026,12,25).plusDays(it.toLong()).toString()).put("code",listOf(0,2,61,3)[it%4]).put("desc",listOf("sunny","partly cloudy","light rain","cloudy")[it%4]).put("min",12+it%4).put("max",24+it%9).put("rain",listOf(0,10,80,30)[it%4]).put("mm",listOf(0.0,0.0,6.4,0.4)[it%4]).put("wind",15+it).put("uv",11-it%4).put("sunrise","2026-12-25T05:56").put("sunset","2026-12-25T20:43")})
+                  return JSONObject().put("ok",true).put("city","Rivertown").put("hours",h).put("days",d).put("now",JSONObject("{\\"temp\\":27,\\"feels\\":29,\\"code\\":0,\\"desc\\":\\"sunny\\",\\"is_day\\":true,\\"humidity\\":41,\\"dew_point\\":12,\\"wind\\":18,\\"wind_dir\\":\\"S\\",\\"gusts\\":33,\\"cloud\\":10,\\"pressure\\":1014,\\"visibility_km\\":24}")).put("air",JSONObject("{\\"aqi\\":32,\\"pm25\\":6}")).put("fire",JSONObject("{\\"rating\\":\\"High\\",\\"district\\":\\"Central\\",\\"total_fire_ban\\":false,\\"near\\":0}"))
+              }
+              fun news(section:String)=JSONObject().put("section",section).put("sections",org.json.JSONArray(listOf("top","local","world","business","technology","sport","health","science","entertainment").map {JSONObject().put("id",it).put("title",it.replaceFirstChar {c->c.uppercase()})})).put("stories",org.json.JSONArray((1..12).map {JSONObject().put("title","Sample headline number "+it+" that is long enough to run on to a second line").put("url","https://example.com/"+it).put("source","Sample News").put("published",java.time.Instant.now().minusSeconds(it*2400L).toString()).put("summary","A sentence or two that says what the story is about, so you know whether to open it.").put("image",if(it%3==0)"" else "https://example.com/p.jpg")}))
+              fun music()=JSONObject().put("connected",true).put("playing",true).put("item",JSONObject().put("uri","x:1").put("kind","track").put("title","Sample song").put("subtitle","Sample band").put("duration_ms",200000)).put("progress_ms",60000).put("volume",40).put("device",JSONObject().put("id","a").put("name","Kitchen speaker"))
+              fun lists()=JSONObject().put("items",org.json.JSONArray((1..14).map {JSONObject().put("uri","p:"+it).put("kind","playlist").put("title","Playlist "+it).put("subtitle","Me")}))
+          """.replace("\n          ","\n    ").rstrip(" "),1)
+          assert 'fun lists()' in s
+          assert 'Fake.all.map' in s and 'Fake.tile(it)' in s
+          def fake(start,new):
+              global s
+              i=s.index(start);k=s.index('\n    fun ',i+5) if '\n    fun ' in s[i+5:] else -1;j=s.index('\n',i)
+              if s[i:j].rstrip().endswith(('{','=')):
+                  j=s.index('\n    }\n',i)+6 if s[i:j].rstrip().endswith('{') else s.index('\n',j+1)
+              s=s[:i]+new+s[j:]
+          fake('    fun cameraStatus(): JSONObject','    fun cameraStatus(): JSONObject = JSONObject("""{"cameras":[{"name":"Porch"},{"name":"Driveway"},{"name":"Garden"},{"name":"Side gate"},{"name":"Shed"}],"door":"Porch"}""")')
+          i=s.index('    fun cameraStatus(): JSONObject');j=s.index('\n',i);k=s.index('    /** A short-lived live view link',i);s=s[:j+1]+s[k:]
+          fake('    fun today(): JSONObject','    fun today(): JSONObject = JSONObject("""{"path":"","items":[{"at":1798160000,"text":"Parcel left at the porch"},{"at":1798150000,"text":"Cat in the garden"},{"at":1798140000,"text":"A white car pulled in to the driveway and stopped"}]}""")')
+          fake('    fun door(): JSONObject','    fun door(): JSONObject = JSONObject("""{"camera":"Porch","talk":true,"replies":["Please wait"]}""")')
+          fake('    fun cameraView(','    fun cameraView(camera: String = "all"): JSONObject = JSONObject().put("path","/cam/x")')
+          k=s.index('.execute()',s.index('    fun cameraPicture('));k0=s.rindex('\n',0,k);s=s[:k0]+' '+s[k:]
+          fake('    fun cameraPicture(','    fun cameraPicture(path: String, index: Int): ByteArray = java.io.ByteArrayOutputStream().also {o->android.graphics.Bitmap.createBitmap(640,360,android.graphics.Bitmap.Config.ARGB_8888).apply {eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(200f+index*25,.5f,.45f)))}.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,o)}.toByteArray()')
+          open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/GrownUpActivity.kt'; s=open(p).read(); s=s.replace(' or WindowManager.LayoutParams.FLAG_SECURE',''); open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/MainActivity.kt'; s=open(p).read(); s=s.replace('Prefs.isPaired(this)','true'); open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/HubLiveCameras.kt'; s=open(p).read(); b='if(active && isAttachedToWindow)request()'; assert b in s
+          s=s.replace(b,'if(active && isAttachedToWindow){status.visibility=View.GONE;addView(View(context).apply {background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,intArrayOf(0xFF7FA8C9.toInt(),0xFF4B6B52.toInt()))},LayoutParams(-1,-1))}'); open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/MusicPlayer.kt'; s=open(p).read(); s=s.replace('!Prefs.isPaired(ctx) || ',''); open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/ServerApi.kt'; s=open(p).read(); a='post("/api/v1/brushing", JSONObject())'; assert a in s
+          s=s.replace(a,'JSONObject().put("path","/brush/LOOKLOOKLOOKLOOKLOOK")'); open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/BrushActivity.kt'; s=open(p).read(); import re
+          s=re.sub(r'Prefs\.server\([^)]*\)','"http://10.0.2.2:8124"',s); s=s.replace('init(','init(')
+          s=s.replace('            webViewClient=Page()','            webViewClient=Page();webChromeClient=object:android.webkit.WebChromeClient(){override fun onConsoleMessage(m:android.webkit.ConsoleMessage):Boolean{android.util.Log.i("BRUSHLOG",m.message());return true}}')
+          s=s.replace('class BrushActivity:AppCompatActivity() {','class BrushActivity:AppCompatActivity() {\n    private val peek=object:Runnable{override fun run(){web.evaluateJavascript("JSON.stringify(window.brush?Object.assign(brush.state(),{song:0,playing:!!brush.state().playing}):{})"){android.util.Log.i("BRUSHLOG","state "+it)};web.postDelayed(this,3000)}}',1)
+          s=s.replace('        open(intent)\n    }\n\n    override fun onNewIntent','        open(intent);web.postDelayed(peek,4000)\n    }\n\n    override fun onNewIntent',1); assert 'postDelayed(peek' in s
+          open(p,'w').write(s)
+          p='app/src/main/AndroidManifest.xml'; s=open(p).read(); s=s.replace('android:name=".BrushActivity" android:exported="false"','android:name=".BrushActivity" android:exported="true"')
+          if 'usesCleartextTraffic' not in s: s=s.replace('<application','<application android:usesCleartextTraffic="true"',1)
+          s=re.sub(r'\s*android:networkSecurityConfig="[^"]*"','',s); open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/EnrolActivity.kt'; s=open(p).read()
+          a='                p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, pv, watch)'; assert a in s
+          s=s.replace(a,a+'\n                fake()'); s=s.replace('                scanning = false\n                hint.text = "The camera','                hint.text = "The camera'); s=s.replace('        askDetails()\n    }\n\n    private fun pill','        name="Sam";password="x";title.text="Adding Sam";begin();ring.postDelayed({fake()},3000)\n    }\n    private var faked=0L\n    private fun fake(){val b=Bitmap.createBitmap(800,600,Bitmap.Config.ARGB_8888);if(faked==0L)faked=SystemClock.elapsedRealtime() else return;ring.post(object:Runnable{override fun run(){val now=SystemClock.elapsedRealtime();val t=(now-faked)/1000.0;val a=(t-4)*0.75;val l=if(t<1)FaceScan.Look(0) else if(t<4)FaceScan.Look(1) else FaceScan.Look(1,right=(20*kotlin.math.cos(a)).toFloat(),up=(13*kotlin.math.sin(a)).toFloat());if(scanning){val st=scan.see(l,now);hint.text=st.hint;ring.show(scan.ring,st.aim);if(st.shot!=null)take(st.shot,b,Rect(200,100,600,500)) else check()};if(!finished)ring.postDelayed(this,60)}})}\n\n    private fun pill',1); assert 'faked=0L' in s
+          open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/ServerApi.kt'; s=open(p).read(); i=s.index('    fun enroll(name'); j=s.index('\n\n',i) if '\n\n' in s[i:] else s.index('\n    fun ',i+10)
+          k=s.index('): JSONObject =',i); s=s[:k]+'): JSONObject = JSONObject().put("ok",true).put("ticket","t") ; private fun unusedEnroll(name:String,jpeg:ByteArray,adminPassword:String,code:String,ticket:String): JSONObject ='+s[k+len('): JSONObject ='):]
+          open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/LookActivity.kt'; s=open(p).read(); s=s.replace('if(live==null)GhostService.talk(this)','if(live==null){voice("speaking");said.text="I can see you holding up a drawing of a rocket.";heard.text="What can you see?"}').replace('        voice(LiveSession.current?.presentationState ?: "connecting")\n','')
+          s=s.replace('is Bus.Event.TimerRing,is Bus.Event.Alarm,is Bus.Event.Announce->finish()','is Bus.Event.TimerRing->finish()'); open(p,'w').write(s)
+          p='app/src/main/AndroidManifest.xml'; s=open(p).read()
+          for n in ('EnrolActivity','LookActivity'): s=s.replace('android:name=".%s" android:exported="false"'%n,'android:name=".%s" android:exported="true"'%n)
+          open(p,'w').write(s)
+          p='app/src/main/java/com/adam/ghosttablet/GalaxyHome.kt'; s=open(p).read()
+          s=s.replace('    fun focus(id:String) {',"""    private var lastLook=""
+          private val looker:Runnable=object:Runnable {override fun run() {
+              val v=try {Runtime.getRuntime().exec(arrayOf("getprop","debug.look")).inputStream.bufferedReader().readText().trim()}catch(_:Exception){""}
+              if(v!=lastLook) {lastLook=v;GalaxyPanel.closeAll();when(v) {
+                  "ring"->Bus.post(Bus.Event.TimerRing(JSONObject().put("id","x").put("label","pasta"),""));"ringlong"->Bus.post(Bus.Event.TimerRing(JSONObject().put("id","x"),"Your two minute timer has finished"));"brush"->host.open("brush");"brushtile"->focus("brush");"weather"->GalaxyWeather.show(activity);"news"->GalaxyNews.show(activity);"health"->GalaxyHealth.show(activity)
+                  "spotify"->host.open("spotify");"sheet"->MusicSheet(activity).page();"small"->MusicSheet(activity).show();"door"->host.open("frontdoor");"home"->host.open("home");"cameras","shopping","notes","calendar","security","rooms"->host.open(v)
+                  "youtube"->host.open("youtube");"grown"->GrownUpActivity.open(activity,"a film");"tick"->{House.onLists(JSONObject(\"\"\"{"shopping":[{"id":1,"text":"Milk","emoji":"🥛","category":"Dairy & eggs","done":0}],"to do":[]}\"\"\"))}
+                  "talkdoor"->GalaxyDoor.show(activity);"front"->focus("frontdoor")
+              }}
+              postDelayed(this,1000)}}
+          init {postDelayed({
+              ChildSafe.apply(activity,JSONObject(\"\"\"{"on":true,"level":"G","why":"child","blocked":["youtube"],"youtube":false,"rating":0}\"\"\"))
+              House.onLists(JSONObject(\"\"\"{"shopping":[{"id":1,"text":"Milk","emoji":"🥛","category":"Dairy & eggs","done":0},{"id":2,"text":"Apples","emoji":"🍎","category":"Fruit","done":0},{"id":3,"text":"Bread","emoji":"🍞","category":"Bakery","done":0},{"id":4,"text":"Pasta","emoji":"🍝","category":"Pasta, rice & grains","done":0},{"id":5,"text":"Batteries","emoji":"🔋","category":"Household","done":0}],"to do":[{"id":8,"text":"Book the car in","done":0}]}\"\"\"))
+              House.onNotes(org.json.JSONArray(\"\"\"[{"id":1,"text":"Swimming bag is by the door","from_name":"Sam","to_name":"Robin","at":1798160000,"color":"yellow"},{"id":2,"text":"Back at six","from_name":"Robin","to_name":"","at":1798150000,"color":"blue"}]\"\"\"))
+          },2000);postDelayed(looker,3000)}
+          fun focus(id:String) {"""); open(p,'w').write(s)
+          PY
+      - run: chmod +x gradlew && ./gradlew --no-daemon testDebugUnitTest assembleDebug -q || { python3 -c "import glob,re;[print(\"TESTFAIL\",f.split(\"/\")[-1],m[:600]) for f in glob.glob(\"app/build/test-results/**/*.xml\",recursive=True) for m in re.findall(r\"<testcase[^>]*>\\s*<failure[^>]*\",open(f).read())]"; exit 1; }
+      - name: Run it on a simulated tablet
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          yes | sdkmanager "system-images;android-34;google_apis;x86_64" emulator platform-tools >/dev/null
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME out
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" >/dev/null
+          printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=200\nhw.initialOrientation=landscape\nhw.ramSize=3072\n' >> $ANDROID_AVD_HOME/t.avd/config.ini
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          sleep 15; adb shell wm size; adb install -r $(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          adb logcat -c
+          for p in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant com.adam.ghosttablet android.permission.$p || true; done
+          shot(){ adb exec-out screencap -p > out/$1.png; }
+          turn(){ for k in $(seq 1 $1); do adb shell input swipe 700 640 510 640 200; sleep 1; done; }
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          look(){ adb shell setprop debug.look $1; sleep ${3:-6}; shot $2; }
+          adb shell am start -W -n com.adam.ghosttablet/.HubActivity; sleep 12
+          adb shell input tap 640 700; look ring 1 3; adb shell input tap 440 520; look ringlong 2 3
+          adb shell wm size 800x1280; sleep 8; adb shell input tap 400 1100; look ring 3 3; look ringlong 4 3
+          adb shell pidof com.adam.ghosttablet && echo STILL_RUNNING
+          adb logcat -d | grep -E "AndroidRuntime|FATAL|ghosttablet.*(E |Exception)|GLSL|shader" | head -40 | tee out/log.txt
+      - name: Print small pictures
+        run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          import base64,io
+          from PIL import Image
+          for n in range(1,5):
+              im=Image.open(f'out/{n}.png').convert('RGB'); im.thumbnail((560,560)); b=io.BytesIO(); im.save(b,'JPEG',quality=82)
+              d=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(d),3000): print(f'PIC{n}:'+d[k:k+3000])
+          PY
