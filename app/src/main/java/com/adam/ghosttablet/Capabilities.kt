@@ -30,6 +30,8 @@ import java.util.concurrent.TimeUnit
 /** Whether the Ghost screen is showing — Android only lets visible apps open other apps freely. */
 object AppState {
     @Volatile var inForeground = false
+    /** The hub itself, not Settings or a camera that was opened over it. */
+    @Volatile var hub = false
 }
 
 /**

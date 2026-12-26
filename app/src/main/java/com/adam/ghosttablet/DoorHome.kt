@@ -172,7 +172,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
     }
     private fun closeDoor() {
         if(!full)return
-        full=false;rang=false;stopTalking();quietMusic(false);GhostService.syncWake(activity)
+        full=false;rang=false;stopTalking();quietMusic(false)
         power();arrangeAll();host.changed()
     }
     /** What Ghost says about the visitor goes under the picture instead of over it. */
@@ -202,16 +202,19 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
     private var recording:Job?=null
     @Volatile private var held=false
     private val talking get()=held || recording?.isActive==true
-    private fun stopTalking(){held=false;recording?.cancel();recording=null}
+    private fun stopTalking(){held=false;recording?.cancel();recording=null;listenAgain()}
+    /** "Hey Ghost" stays off the microphone from the press until the recording is done, whatever else happens meanwhile. */
+    private var micTaken=false
+    private fun takeMic(){micTaken=true;VoiceIdSettings.enrolling=true;GhostService.instance?.pauseForVoiceEnrol()}
+    private fun listenAgain(){if(micTaken){micTaken=false;VoiceIdSettings.enrolling=false;GhostService.syncWake(activity)}}
     private fun begin() {
         if(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){note.text="Ghost needs the microphone. Allow it in Settings, Voice.";return}
         if(recording?.isActive==true)return
         held=true;note.text="Speak now. Let go when you’re done."
-        // "Hey Ghost" lets go of the microphone; it listens again once this has been sent.
-        GhostService.instance?.pauseForVoiceEnrol()
+        takeMic()
         recording=activity.lifecycleScope.launch {
             val pcm=try {withContext(Dispatchers.IO) {GalaxyDoor.record {held}}}catch(e:CancellationException){throw e}catch(_:Exception){null}
-            held=false;GhostService.syncWake(activity)
+            held=false;listenAgain()
             closeAt=SystemClock.elapsedRealtime()+DoorRules.RING_FOR
             when {
                 pcm==null->note.text="The microphone didn’t start. Try again."

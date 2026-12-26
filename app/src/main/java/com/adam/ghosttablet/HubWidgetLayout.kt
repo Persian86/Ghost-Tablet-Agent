@@ -3,7 +3,6 @@ package com.adam.ghosttablet
 internal object HubWidgetLayout {
     enum class Size { COMPACT,TALL,WIDE }
     data class Widget(val id:String,val size:Size,val enabled:Boolean=true)
-    data class Placement(val widget:Widget,val column:Int,val row:Int,val columns:Int,val rows:Int)
     val titles=linkedMapOf("weather" to "Clock & weather","today" to "Today","news" to "News highlights","notes" to "Notes","shopping" to "Shopping")
     val defaults=titles.keys.map {Widget(it,if(it=="weather" || it=="news")Size.TALL else Size.COMPACT)}
     fun restore(saved:String?):List<Widget> {
