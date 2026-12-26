@@ -58,6 +58,11 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
         if(value){recovery.begin(SystemClock.elapsedRealtime());reload()}
         else {removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()}
     }
+    /** Throw the viewer away and open a new one, in case the old one has clogged up. */
+    fun fresh() {
+        if(!active)return
+        setActive(false);web?.let {removeView(it);it.destroy()};web=null;setActive(true)
+    }
     fun reload() {
         if(!active || scheduled)return
         ui.removeCallbacks(retryFetch)

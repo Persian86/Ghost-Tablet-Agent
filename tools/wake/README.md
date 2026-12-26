@@ -12,3 +12,17 @@ through made-up rooms, plus 25 minutes of other speech: 260 sentences chosen to 
 
 Loudness alone hardly matters; echo does. `voices.py` makes the clips (sherpa-onnx 1.12 with the vctk and libritts_r Piper voices)
 and `rooms.py` plays them to the listener. Real rooms and microphones differ, so use this to compare settings, not as a promise.
+
+## "Ghost" on its own
+
+The listener loses the G at the start and hears "host", "most" or "boast" instead, so lowering the threshold doesn't help. Those
+words now count too, but only as one short word with a pause on both sides (`WakePause.kt`). 105 voices, and 400 sentences
+without "ghost" in them, half chosen to sound like it. Low keeps the old rule.
+
+| Setting | Close | About 2 m, echo | About 4 m, more echo |
+|---|---|---|---|
+| Before (balanced) | 1% | 0% | 0% |
+| Balanced | 71% | 52% | 12% |
+| High (now the default) | 81% | 59% | 33% |
+
+"Hey Ghost" is still heard more often than "Ghost", and a pause after "Ghost" is needed.

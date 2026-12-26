@@ -512,6 +512,9 @@ class MainActivity : AppCompatActivity() {
         }
         page.section("Health") {
             link(R.drawable.ic_heart,"Is everything working?",{"The server, cameras, tablets, room screens and more"}) {GalaxyHealth.show(this@MainActivity)}
+            HubPrefs.slowNote(ctx).takeIf {it.isNotBlank()}?.let {words->
+                link(R.drawable.ic_alert,"Last time the hub slowed down",{words}) {android.app.AlertDialog.Builder(this@MainActivity).setTitle("Last time the hub slowed down").setMessage(words).setPositiveButton("Close",null).show()}
+            }
         }
         page.section("Home Assistant") {
             link(R.drawable.ic_layers,"Rooms dashboard address",{HubFloorPlanSettings.roomsUrl(ctx).let {if(it.isBlank())"Set the floor-plan address first" else if(HubFloorPlanSettings.roomsSet(ctx))it else "$it (automatic)"}}) {HubFloorPlanSettings.editRooms(ctx)}

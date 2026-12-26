@@ -57,7 +57,7 @@ object Prefs {
     fun setLastBriefingDay(ctx: Context, d: String) { sp(ctx).edit().putString("briefing_day", d).apply() }
 
     /** Also wake on the single word "Ghost" (quicker, more false wakes). */
-    fun wakeSensitivity(ctx:Context)=WakeSensitivity.normalise(sp(ctx).getString("wake_sensitivity","balanced"))
+    fun wakeSensitivity(ctx:Context)=WakeSensitivity.normalise(sp(ctx).getString("wake_sensitivity","high"))
     fun setWakeSensitivity(ctx:Context,value:String){sp(ctx).edit().putString("wake_sensitivity",WakeSensitivity.normalise(value)).apply()}
     fun bareGhost(ctx: Context): Boolean = sp(ctx).getBoolean("bare_ghost", true)
     fun setBareGhost(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("bare_ghost", on).apply() }

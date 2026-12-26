@@ -52,6 +52,8 @@ internal class GalaxyField(ctx:Context,speed:Float,spot:GalaxySpot?,failed:()->U
     /** The ring of light follows the cards. */
     fun ring(angle:Float,speed:Float){sky.ringAngle=angle;sky.ringSpeed=speed}
     fun loud(v:Float){sky.loud=v.coerceIn(0f,1f)}
+    /** Pictures drawn so far. */
+    val drawn get()=sky.drawn
     /** Only a run at full speed says anything about how fast the tablet can go. */
     fun measuring(on:Boolean){sky.measuring=on}
 
@@ -189,7 +191,9 @@ internal class GalaxyField(ctx:Context,speed:Float,spot:GalaxySpot?,failed:()->U
         }
         override fun onSurfaceChanged(gl:GL10?,w:Int,h:Int) {glViewport(0,0,w,h);wide=w;high=h;layout=GalaxyLayout(w.toFloat(),h.toFloat(),stand);flight.reset()}
 
+        @Volatile var drawn=0
         override fun onDrawFrame(gl:GL10?) {
+            drawn++
             glClearColor(.016f,.02f,.059f,1f);glDepthMask(true);glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
             if(!ready)return
             val now=System.nanoTime();val n=pace.steps(now)

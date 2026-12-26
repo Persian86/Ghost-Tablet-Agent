@@ -150,6 +150,10 @@ internal class GalaxyHome(private val activity:AppCompatActivity,private val key
         light()
     }
     fun loud(level:Float)=field.loud(level)
+    /** Pictures drawn so far, or null while he isn't on the screen. */
+    val drawn:Int? get()=if(running && ready)this.field.drawn else null
+    /** Let go of the graphics chip and take hold of it again. */
+    fun again(){if(running){running=false;Choreographer.getInstance().removeFrameCallback(tick);removeCallbacks(beat);field.onPause();power()}}
     fun say(text:String) {
         if(text.isBlank() || !ready)return
         said.text=text.trim();saidUntil=SystemClock.elapsedRealtime()+15_000

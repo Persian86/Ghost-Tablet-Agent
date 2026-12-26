@@ -77,6 +77,9 @@ object HubPrefs {
     /** Home is the Galaxy screen. Off brings the classic Home back. */
     fun galaxy(c: Context) = sp(c).getBoolean("galaxy_home", true)
     fun setGalaxy(c: Context, v: Boolean) = sp(c).edit().putBoolean("galaxy_home", v).apply()
+    /** The last time the hub slowed right down, in words, for the settings page. */
+    fun slowNote(c: Context) = sp(c).getString("slow_note", "").orEmpty()
+    fun slowNote(c: Context, words: String) { sp(c).edit().putString("slow_note", words.take(600)).apply() }
     fun lastDashboard(c: Context) = sp(c).getString("dash", null)
     fun saveDashboard(c: Context, s: String) = sp(c).edit().putString("dash", s).apply()
 }
@@ -254,8 +257,6 @@ class HubActivity : AppCompatActivity() {
         }
     }).also {it.voice(LiveSession.current?.presentationState ?: "idle")}
 
-    /** A sheet somebody asked Ghost for: his own talking doesn't close it. */
-    private var askedPanel=false
     /** "Show me Spotify": one of our own pages, by the names in [HubPageNames]. */
     private fun showAsked(from:Intent) {
         val id=from.getStringExtra(OPEN_PAGE) ?: return
@@ -266,10 +267,10 @@ class HubActivity : AppCompatActivity() {
         when(id) {
             "marquee"->hubPages.openMarqueePage()
             "youtube"->hubPages.openYouTubePage()
-            "fires"->{askedPanel=talking;showFires()}
+            "fires"->{GalaxyPanel.asked=talking;showFires()}
             "people"->showPeople()
             "weather","news"->if(!Ui.galaxy)hubPages.asked(HubNavigation.Page.HOME) else {
-                askedPanel=talking
+                GalaxyPanel.asked=talking
                 if(id=="weather")GalaxyWeather.show(this) else GalaxyNews.show(this)
             }
             "frontdoor"->hubPages.asked(HubNavigation.Page.DOOR)
@@ -419,6 +420,7 @@ class HubActivity : AppCompatActivity() {
         loadCameras()
         drawHousehold()
         timerTick.run()
+        watch.pause();watchAt=0L;ui.removeCallbacks(watchTick);ui.postDelayed(watchTick,4_000)
         startPresence()
         ChildSafe.watchers+=childWatch;childWatch(ChildSafe.state)
         House.ringing?.let { showRing(it, "") }
@@ -434,7 +436,7 @@ class HubActivity : AppCompatActivity() {
         if(::hubPages.isInitialized){if(peeking)hubPages.endPeek(edgeDirection,false);hubPages.hideNavigation();hubPages.pauseEmbeddedPages()}
         Bus.unlisten(busListener)
         try { unregisterReceiver(battery) } catch (_: Exception) { }
-        ui.removeCallbacks(tick); ui.removeCallbacks(refresh)
+        ui.removeCallbacks(tick); ui.removeCallbacks(refresh); ui.removeCallbacks(watchTick)
         ui.removeCallbacks(timerTick); ui.removeCallbacks(photoTick)
         presence?.close(); presence = null;roomPresent=null
         stopPhotos()
@@ -1393,8 +1395,8 @@ class HubActivity : AppCompatActivity() {
 
     private fun onBus(e: Bus.Event) {
         // These need the screen: whatever is open over it closes.
-        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera || (e is Bus.Event.Voice && e.state != "idle" && !askedPanel)) GalaxyPanel.closeAll()
-        if (e is Bus.Event.Voice && e.state == "idle") askedPanel = false
+        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera) GalaxyPanel.closeNow()
+        if (e is Bus.Event.Voice) { if (e.state == "idle") GalaxyPanel.asked = false else GalaxyPanel.closeAll() }
         when (e) {
             is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
             is Bus.Event.Action -> hubPages.actionFeedback()
@@ -1474,6 +1476,47 @@ class HubActivity : AppCompatActivity() {
     }
 
     /** Counts the timer chips down every second while any timer is running. */
+    // ── keeping the hub quick (HubWatch) ─────────────────────────────────────
+    private val watch=HubWatch()
+    private var watchAt=0L
+    private var watchDrawn=0
+    private var watchThreads=mapOf<Int,Pair<String,Long>>()
+    private val watchTick=object:Runnable {
+        override fun run() {
+            val now=android.os.SystemClock.elapsedRealtime()
+            val drawn=if(::hubPages.isInitialized && hasWindowFocus() && LiveSession.current==null)hubPages.galaxy?.drawn else null
+            if(drawn==null){watch.pause();watchAt=0L}
+            else {
+                if(watchAt!=0L) {
+                    val frames=((drawn-watchDrawn)*1000L/(now-watchAt).coerceAtLeast(1)).toInt()
+                    // Which threads were busy, so the cause can be found.
+                    if(frames in 0 until HubWatch.SLOW) {
+                        val after=HubWatch.threads()
+                        if(watchThreads.isNotEmpty())slowNote=HubWatch.busiest(watchThreads,after).joinToString {"${it.first} ${it.second*10*1000/(now-watchAt).coerceAtLeast(1)/10}%"}
+                        watchThreads=after
+                    }else watchThreads=emptyMap()
+                    if(frames>=0)watch.check(frames,now)?.let {restart(it,frames)}
+                    watch.fixedBy?.let {HubPrefs.slowNote(this@HubActivity,HubPrefs.slowNote(this@HubActivity)+" Fixed by restarting ${it.words}.")}
+                }
+                watchAt=now;watchDrawn=drawn
+            }
+            ui.postDelayed(this,2_000)
+        }
+    }
+    private var slowNote=""
+    private fun restart(step:HubWatch.Step,frames:Int) {
+        val heat=if(Build.VERSION.SDK_INT>=29)(getSystemService(POWER_SERVICE) as android.os.PowerManager).currentThermalStatus else -1
+        val run=Runtime.getRuntime();val mb=(run.totalMemory()-run.freeMemory())/1048576
+        if(step==HubWatch.Step.DOOR)HubPrefs.slowNote(this,"${SimpleDateFormat("EEE h:mm a",Locale.getDefault()).format(Date())}: $frames frames a second. Busy: ${slowNote.ifBlank {"nothing"}}. Heat $heat, memory $mb MB.")
+        android.util.Log.w("HubWatch","slow at $frames, restarting ${step.words}; $slowNote")
+        when(step) {
+            HubWatch.Step.DOOR->doorbells.forEach {it.fresh()}
+            HubWatch.Step.CAMERA->{presence?.close();presence=null;roomPresent=null;startPresence()}
+            HubWatch.Step.GHOST->hubPages.galaxy?.again()
+            HubWatch.Step.SCREEN->recreate()
+        }
+    }
+
     private val timerTick = object : Runnable {
         override fun run() {
             if (House.timers.length() > 0) drawTimers()
