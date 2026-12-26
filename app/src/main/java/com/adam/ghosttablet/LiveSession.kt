@@ -87,6 +87,9 @@ class LiveSession(
     @Volatile private var liveScope: CoroutineScope? = null
     @Volatile private var endingForMusic = false
     private var ownTools = setOf<String>()
+    /** How much this conversation was allowed when its rules were given (ChildSafe.State.rank). */
+    @Volatile internal var safeRank = 0
+        private set
     @Volatile private var ready = false
     @Volatile private var ended = false
     @Volatile private var lastActivity = android.os.SystemClock.elapsedRealtime()
@@ -218,6 +221,9 @@ class LiveSession(
     @Volatile var firstPrompt: String? = null
 
     private fun awaySession(): JSONObject = JSONObject()
+        // Nobody can say who's here without the server, so the shared tablet goes to G until it's back.
+        .put("child_safety", if (ChildSafe.state.on) JSONObject().put("on", true).put("level", "G").put("why", "unsure")
+            .put("blocked", JSONArray(ChildSafe.asleep("").blocked.toList())).put("away_rules", ChildSafe.state.awayRules) else JSONObject().put("on", false))
         .put("system_instruction", Offline.instruction(ctx))
         .put("server_tools", JSONArray().put(Offline.rememberDeclaration()))
 
@@ -242,7 +248,12 @@ class LiveSession(
                 .url("$HOST.$version.GenerativeService.BidiGenerateContent?key=" + g.getString("api_key")).build()
         }
 
-        val own = caps.declarations()
+        s.optJSONObject("child_safety")?.let { ChildSafe.apply(ctx, it) }
+        val safe = ChildSafe.state
+        safeRank = safe.rank
+        val every = caps.declarations()
+        val own = JSONArray()
+        for (i in 0 until every.length()) every.getJSONObject(i).let { if (!ChildSafe.blocks(it.optString("name"))) own.put(it) }
         ownTools = (0 until own.length()).map { own.getJSONObject(it).getString("name") }.toSet()
         val decls = JSONArray()
         val server = s.optJSONArray("server_tools") ?: JSONArray()
@@ -261,7 +272,9 @@ class LiveSession(
                 "For follow-ups such as 'make it brighter', use the device and successful tool result already established in this conversation; " +
                 "ask which device if the reference is ambiguous. Never say a device action succeeded before its tool result confirms success. " +
                 "When they're done, call $STOP_TOOL. If they want you to see something, call look(on=true); " +
-                "camera pictures then arrive about once a second — describe what you actually see, and say so if it's unclear."
+                "camera pictures then arrive about once a second — describe what you actually see, and say so if it's unclear." +
+                // the server's own instruction ends with these rules; away from it, and after the lines above, say them again
+                (if (safe.limited && safe.awayRules.isNotBlank() && (away || safe.level == "G")) "\n\n" + safe.awayRules else "")
         val setup = JSONObject().put("setup", JSONObject()
             .put("model", model)
             .put("generationConfig", JSONObject()
@@ -270,7 +283,7 @@ class LiveSession(
                     .put("prebuiltVoiceConfig", JSONObject().put("voiceName", g.optString("voice", "Fenrir"))))))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction))))
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls)).also {
-                if (away && useSearch) it.put(JSONObject().put("googleSearch", JSONObject()))   // stands in for the server's web tools
+                if (away && useSearch && !safe.on) it.put(JSONObject().put("googleSearch", JSONObject()))   // stands in for the server's web tools
             })
             // Hint the transcript toward English so short phrases aren't heard as another language.
             .put("inputAudioTranscription", if (languageHint) JSONObject().put("languageCodes", JSONArray().put("en-AU").put("en-US")) else JSONObject())

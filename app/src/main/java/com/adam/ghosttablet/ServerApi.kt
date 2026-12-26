@@ -338,6 +338,17 @@ class ServerApi(private val ctx: Context) {
     fun photos(): JSONObject = get("/api/v1/photos")
     fun photoUrl(n: Int, width: Int): String = "$base/photos/$n?w=$width&k=${Prefs.key(ctx)}"
 
+    // ── child safety ─────────────────────────────────────────────────────────
+    fun child(request:String=""):JSONObject = get("/api/v1/childsafe"+if(request.isBlank())"" else "?request_id="+java.net.URLEncoder.encode(request,"UTF-8"))
+    fun childCheckStart():JSONObject = post("/api/v1/childsafe/check/start",JSONObject())
+    fun childCheck(ticket:String,pictures:List<ByteArray>,pcm:ByteArray):JSONObject {
+        fun b64(b:ByteArray)=android.util.Base64.encodeToString(b,android.util.Base64.NO_WRAP)
+        return post("/api/v1/childsafe/check",JSONObject().put("ticket",ticket).put("pcm",b64(pcm))
+            .put("images",JSONArray().also {a->pictures.forEach {a.put(b64(it))}}),SLOW)
+    }
+    fun childAsk(what:String):JSONObject = post("/api/v1/childsafe/ask",JSONObject().put("what",what))
+    fun childEnd():JSONObject = post("/api/v1/childsafe/end",JSONObject())
+
     fun startVoiceEnrol(name:String,password:String,code:String,ticket:String):JSONObject =
         post("/api/v1/voices/enroll/start",JSONObject().put("name",name).put("admin_password",password)
             .put("admin_code",code).put("ticket",ticket))

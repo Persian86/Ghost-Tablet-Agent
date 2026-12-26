@@ -105,7 +105,7 @@ class Capabilities(private val ctx: Context) {
     }
 
     /** Runs a capability. Never throws; returns a short result for the model. */
-    fun run(name: String, args: JSONObject): String = try {
+    fun run(name: String, args: JSONObject): String = if (ChildSafe.blocks(name)) "failed: ${ChildSafe.REFUSED}" else try {
         when (name) {
             "youtube" -> launch(Intent(ctx,HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra("open_youtube",true).putExtra("youtube_query",args.optString("query").take(200))

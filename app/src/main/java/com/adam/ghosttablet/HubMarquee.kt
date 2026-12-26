@@ -55,6 +55,7 @@ internal class HubMarquee(context:Context,private val request:()->Unit,private v
                     val wasPlaying=playing
                     playing=state?.optBoolean("playing")==true;player(state?.optBoolean("player")==true);keepScreenOn=busy
                     if(playing && !wasPlaying)onPlaybackStarted()
+                    if(!playing && wasPlaying && limitWaiting)applyLimit()
                 }
             }
             ui.postDelayed(this,500)
@@ -84,12 +85,34 @@ internal class HubMarquee(context:Context,private val request:()->Unit,private v
             }else {preparing=false;voiceEpoch++;retained=false;web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
         }
     }
+    private var limit:Int?=null
+    private var limitWaiting=false
+    /** Child safety: the highest rating this screen may show. Marquee reads it from this cookie on every request. */
+    private fun mark(url:String) {
+        val jar=android.webkit.CookieManager.getInstance();jar.setAcceptCookie(true)
+        jar.setCookie(url,if(limit==null)"mq_limit=; Path=/; Max-Age=0" else "mq_limit=$limit; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000")
+        jar.flush()
+    }
+    fun childSafety(s:ChildSafe.State) {
+        if(s.rating==limit && !limitWaiting)return
+        limit=s.rating
+        if(web==null || address.isEmpty())return
+        // A film an adult started carries on when Ghost merely loses sight of them. A child arriving stops it.
+        if(s.level=="G" && s.why!="child" && playing){limitWaiting=true;return}
+        applyLimit()
+    }
+    private fun applyLimit() {
+        limitWaiting=false;mark(address)
+        web?.evaluateJavascript("window.GhostMarquee&&window.GhostMarquee.limitChanged?(window.GhostMarquee.limitChanged(),'ok'):'old'") {r->
+            if(r!="\"ok\"" && limit!=null){web?.loadUrl("about:blank");if(active){loading();request()}}
+        }
+    }
     fun loading(){failed=false;message.text="Opening Marquee…";retry.visibility=View.GONE;status.visibility=View.VISIBLE;status.bringToFront()}
     fun error(text:String){if(active || preparing){ui.removeCallbacks(timeout);failed=true;message.text=text;retry.visibility=View.VISIBLE;status.visibility=View.VISIBLE;status.bringToFront()}}
     fun show(url:String) {
         if(!active && !preparing)return
         if(!MarqueeLink.valid(url))return error("Set a valid Marquee app address on Ghost Server, then tap Retry.")
-        address=url
+        address=url;limitWaiting=false;mark(url)
         player(false);playing=false
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true

@@ -45,27 +45,56 @@ internal class HubYouTube(context:Context,private val playerChanged:(Boolean)->U
             web?.evaluateJavascript("Array.from(document.querySelectorAll('video')).some(v=>!v.paused&&!v.ended&&v.readyState>2)") {value->
                 val was=playing;playing=value=="true";keepScreenOn=busy
                 if(playing && !was)onPlaybackStarted()
+                if(!playing && was && closing)shut()
             }
             ui.postDelayed(this,700)
         }
     }
     init {setBackgroundColor(Color.BLACK);addView(status,LayoutParams(-2,-2,Gravity.CENTER))}
 
+    private var open=ChildSafe.state.youtube
+    private var closing=false
+    private var blank=false
+    private val lock=ChildLock(context,"YouTube is for grown-ups","YouTube doesn't have G or PG ratings, so it needs a grown-up first.","YouTube").apply {visibility=if(open)View.GONE else View.VISIBLE}
+    init {addView(lock,LayoutParams(-1,-1))}
+    /** Child safety. A video an adult started carries on when Ghost merely loses sight of them; a child arriving stops it. */
+    fun childSafety(s:ChildSafe.State) {
+        closing=false
+        if(s.youtube) {
+            if(s.level=="PG")restrict()
+            if(!open){open=true;lock.visibility=View.GONE;if(active){load(HOME);ui.removeCallbacks(monitor);ui.post(monitor)}}
+        }else if(open && playing && s.why!="child")closing=true
+        else shut()
+    }
+    private fun shut() {
+        closing=false;blank=true;open=false;hideFullscreen();playing=false;keepScreenOn=false;pendingPlay=0
+        web?.apply {stopLoading();loadUrl("about:blank")}
+        lock.visibility=View.VISIBLE;lock.bringToFront()
+    }
+    /** YouTube's own Restricted Mode, which hides much of what's flagged as mature. Extra care, not a rating. */
+    private fun restrict() {
+        val jar=android.webkit.CookieManager.getInstance();jar.setAcceptCookie(true)
+        jar.setCookie("https://m.youtube.com","PREF=f2=8000000; Domain=.youtube.com; Path=/; Secure; Max-Age=31536000");jar.flush()
+    }
+
     fun setActive(value:Boolean) {
         if(value==active)return
         active=value;ui.removeCallbacks(monitor)
         if(value){
-            if(web==null)load(HOME) else web?.onResume()
+            if(!open)return
+            if(web==null || blank)load(HOME) else web?.onResume()
             ui.post(monitor)
         }else {
             hideFullscreen();playing=false;keepScreenOn=false
             web?.evaluateJavascript("document.querySelectorAll('video').forEach(v=>v.pause())",null)
             web?.onPause()
+            if(closing)shut()
         }
     }
 
     /** Search YouTube; with [play], open the first video it finds. */
     fun search(query:String,play:Boolean) {
+        if(!open)return
         val q=query.trim().take(200)
         if(q.isEmpty()){if(web==null)load(HOME);return}
         pendingPlay=if(play)1 else 0
@@ -73,6 +102,7 @@ internal class HubYouTube(context:Context,private val playerChanged:(Boolean)->U
     }
 
     private fun load(url:String) {
+        blank=false
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true
             v.settings.useWideViewPort=true;v.settings.loadWithOverviewMode=true;v.settings.textZoom=100

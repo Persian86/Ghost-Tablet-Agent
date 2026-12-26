@@ -69,6 +69,7 @@ internal object GalaxyNews {
                     setOnClickListener {if(!on)open(c.optString("id"))}
                 },LinearLayout.LayoutParams(-2,dp(44)).apply {rightMargin=dp(8)})
             }
+            if(r.optBoolean("restricted")){note("News is for grown-ups, so it's closed while child safety is on here.");return}
             val stories=r.optJSONArray("stories");val every=(0 until (stories?.length() ?: 0)).mapNotNull {stories?.optJSONObject(it)}
             if(every.isEmpty()){note("Nothing here right now. Try another section, or come back in a while.");return}
             list.removeAllViews();scroll.scrollTo(0,0)
