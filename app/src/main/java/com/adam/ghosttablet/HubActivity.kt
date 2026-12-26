@@ -271,6 +271,11 @@ class HubActivity : AppCompatActivity() {
     private var galaxyCameras:GalaxyCameras?=null
     private var galaxyLists:GalaxyLists?=null
 
+    private fun ghostPage()=GalaxyGhost(this,galaxyKeys,::openGalaxy,object:GalaxyGhost.Host {
+        override fun talk()=toggleTalk()
+        override fun touched(){lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000}
+        override fun hat()=GhostStyle.accessory(this@HubActivity,Season.accessory())
+    })
     private fun camerasPage()=GalaxyCameras(this,galaxyKeys,::openGalaxy,object:GalaxyCameras.Host {
         override fun live(pick:()->String?):View {
             lateinit var view:HubLiveCameras
@@ -702,7 +707,7 @@ class HubActivity : AppCompatActivity() {
                 }
             },galaxy=if(hubNavigation.galaxy)galaxyHome() else null,
             doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,
-            camerasPage=if(hubNavigation.galaxy)camerasPage() else null,
+            camerasPage=if(hubNavigation.galaxy)camerasPage() else null,ghostPage=if(hubNavigation.galaxy)ghostPage() else null,
             framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,if(here=="rooms" && HubFloorPlanSettings.both(this))listOf(GalaxyKey("plan","Switch between rooms and the floor plan",R.drawable.ic_layers))+galaxyKeys else galaxyKeys,here,edge=here=="rooms",go=::openGalaxy) else page},editWidgets={
                 hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
             },openMarquee={openMarquee()},retryConnection={
@@ -1370,7 +1375,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Action -> hubPages.actionFeedback()
             is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
-            is Bus.Event.Level -> { orb.level = e.value; hubPages.galaxy?.loud(e.value) }
+            is Bus.Event.Level -> { orb.level = e.value; hubPages.loud(e.value) }
             is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE;hubPages.heard(e.text) }
             is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text);homeSays(e.text) }
             is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
@@ -1817,7 +1822,7 @@ class HubActivity : AppCompatActivity() {
             (::photoLayer.isInitialized && photoLayer.visibility==View.VISIBLE)
         if(::sky.isInitialized)sky.covered=covered
         doorbells.forEach {it.covered=covered}
-        if(::hubPages.isInitialized){hubPages.galaxy?.covered=covered;galaxyCameras?.covered=covered;galaxyLists?.covered=covered}
+        if(::hubPages.isInitialized){hubPages.galaxy?.covered=covered;hubPages.ghostPage?.covered=covered;galaxyCameras?.covered=covered;galaxyLists?.covered=covered}
     }
 
     private fun stopPhotos() {

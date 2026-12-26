@@ -44,7 +44,7 @@ private class Avatar {
 private open class Base {
     open fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int){}
 }
-private class Layout(val viewport:View,val dock:View,val homeGhost:View?=null):Base() {
+private class Layout(val viewport:View,val dock:View,val homeGhost:View?=null,val ghostPage:View?=null):Base() {
     val navigation=HubNavigation();val ghost=Avatar()
     fun attachedToPages(view:View?)=view!=null
     fun offsetDescendantRectToMyCoords(target:View,bounds:Rect) {
@@ -53,6 +53,10 @@ private class Layout(val viewport:View,val dock:View,val homeGhost:View?=null):B
 __METHOD__
 }
 class HubPageLayoutTest {
+    @Test fun hisOwnGalaxyPageHasNoClassicGhostOnTop() {
+        val layout=Layout(View(0,0,700,600),View(0,600,144,144),null,View(0,0,700,600))
+        layout.navigation.select(HubNavigation.Page.GHOST);layout.onLayout(true,0,0,800,800);assertEquals(View.GONE,layout.ghost.visibility)
+    }
     @Test fun hiddenWeatherDoesNotLeaveAnOrphanAvatarOnHome() {
         val viewport=View(0,0,700,600);val dock=View(0,600,144,144)
         val layout=Layout(viewport,dock,null)
