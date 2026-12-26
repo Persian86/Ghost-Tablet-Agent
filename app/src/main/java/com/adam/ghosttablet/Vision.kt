@@ -43,6 +43,9 @@ class Vision(private val ctx: Context) : PhoneSkill {
                     " — the user needs to allow the camera on the Ghost screen first."
         }
         if (!on) { Bus.post(Bus.Event.Camera(false, front)); return "camera off" }
+        if (HubPrefs.galaxy(ctx)) Capabilities(ctx).launchFor(LookActivity.intent(ctx), "Open Ghost's camera").let {
+            return if (it == "done") "camera on — frames arriving shortly" else "$it. Ask the user to open Ghost (Android only allows the camera with Ghost on screen)."
+        }
         if (AppState.inForeground) { Bus.post(Bus.Event.Camera(true, front)); return "camera on — frames arriving shortly" }
         // Android only lets the camera run with Ghost on screen.
         val r = Capabilities(ctx).launchFor(IntentGuard.stamp(ctx, Intent(ctx, MainActivity::class.java)).putExtra("camera", true)

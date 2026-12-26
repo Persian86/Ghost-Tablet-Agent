@@ -19,4 +19,10 @@ class GhostPreviewPolicyTest {
         assertEquals(GhostPreviewPolicy.Mode.COMPACT,p.mode(false,false,false,false))
         assertEquals(GhostPreviewPolicy.Mode.FALLBACK,p.mode(true,false,true,false))
     }
+    @org.junit.Test fun theLoadingPictureKeepsItsShapeAndIsNeverTiny() {
+        org.junit.Assert.assertEquals(1280 to 230,GhostFrameCheck.within(1280,230,360,1280))      // it used to be 256 by 46
+        org.junit.Assert.assertEquals(360 to 360,GhostFrameCheck.within(900,900,360,1280))
+        org.junit.Assert.assertEquals(160 to 28,GhostFrameCheck.within(1280,230,32,160))
+        org.junit.Assert.assertEquals(1 to 1,GhostFrameCheck.within(0,0,32,160))
+    }
 }

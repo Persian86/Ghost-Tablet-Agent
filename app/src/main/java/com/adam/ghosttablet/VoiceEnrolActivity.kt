@@ -6,8 +6,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.text.InputType
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -27,7 +25,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.util.Locale
 
 /** Four deliberate samples, bound by the server to the owner-authorised person. */
 class VoiceEnrolActivity:AppCompatActivity() {
@@ -37,18 +34,16 @@ class VoiceEnrolActivity:AppCompatActivity() {
     private var complete=false
     private var consented=false
     private var phrases=listOf<String>()
-    private var tts:TextToSpeech?=null
-    private var ttsReady=false
+    private var caps:Capabilities?=null
     private var job:Job?=null
     @Volatile private var recorder:AudioRecord?=null
     private lateinit var title:TextView
     private lateinit var hint:TextView
     private lateinit var phrase:TextView
     private lateinit var record:Button
-    private lateinit var hear:Button
     private fun dp(v:Int)=Ui.dp(this,v)
     private val permission=registerForActivityResult(ActivityResultContracts.RequestPermission()){ok ->
-        if(ok)recordPhrase() else hint.text="Microphone permission is needed only while recording your phrases."
+        if(ok)run() else hint.text="Microphone permission is needed only while recording your phrases."
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -63,25 +58,13 @@ class VoiceEnrolActivity:AppCompatActivity() {
         title=Ui.text(this,"Learn your voice",28f,Ui.TEXT)
         hint=Ui.text(this,"",17f,Ui.DIM)
         phrase=Ui.text(this,"",24f,Ui.TEXT).apply {setPadding(0,28,0,28)}
-        record=Button(this).apply {text="Record phrase";isEnabled=false;setOnClickListener {requestRecording()}}
+        record=Button(this).apply {text="Start";isEnabled=false;setOnClickListener {go()}}
         root.addView(title);root.addView(hint);root.addView(phrase)
         root.addView(record,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(64)))
-        hear=Button(this).apply {text="Hear phrase again";isEnabled=false;setOnClickListener {if(job?.isActive!=true)showPhrase()}}
-        root.addView(hear)
         root.addView(Button(this).apply {text="Skip / close";setOnClickListener {finish()}})
         setContentView(ScrollView(this).apply {addView(root)})
-        tts=TextToSpeech(applicationContext){status -> runOnUiThread {
-            ttsReady=status==TextToSpeech.SUCCESS
-            if(ttsReady){tts?.language=Locale("en","AU");if(phrases.isNotEmpty() && job?.isActive!=true)showPhrase()}
-        }}
-        tts?.setOnUtteranceProgressListener(object:UtteranceProgressListener(){
-            override fun onStart(id:String?){}
-            override fun onDone(id:String?){runOnUiThread {if(!complete && job?.isActive!=true)record.isEnabled=phrases.isNotEmpty()}}
-            @Deprecated("Android callback")
-            override fun onError(id:String?){runOnUiThread {record.isEnabled=phrases.isNotEmpty()}}
-        })
         AlertDialog.Builder(this).setTitle("Let Ghost recognise your voice?")
-            .setMessage("Read four short phrases in a quiet room. Audio goes to your Ghost Server, which keeps a voice print, not the recordings. This links your voice to your household profile for personalisation. It does not unlock anything. You can skip or re-record later.")
+            .setMessage("Ghost says four short phrases, one at a time, and you say each one back. Do it in a quiet room. Audio goes to your Ghost Server, which keeps a voice print, not the recordings. This links your voice to your household profile for personalisation. It does not unlock anything. You can skip or re-record later.")
             .setPositiveButton("Continue"){_,_-> consented=true;if(name.isNotBlank() && ticket.isNotBlank())start("","") else details()}
             .setNegativeButton("Skip"){_,_->finish()}.setOnCancelListener {finish()}.show()
     }
@@ -103,59 +86,77 @@ class VoiceEnrolActivity:AppCompatActivity() {
                 ticket=result.getString("ticket")
                 val list=result.getJSONArray("phrases");phrases=(0 until list.length()).map {list.getString(it)}
                 index=result.optInt("samples");complete=result.optBoolean("complete")
-                if(complete)finished() else showPhrase()
+                if(complete)finished() else {
+                    // Ghost Server keeps each phrase once it's made, so the later ones start straight away
+                    launch(Dispatchers.IO){for(p in phrases)try {ServerApi(this@VoiceEnrolActivity).speech(p)}catch(_:Exception){break}}
+                    phrasesNow()
+                }
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){hint.text=e.message?:"Could not start voice enrolment";if(hint.text.contains("expired"))ticket="";record.text="Try again";record.isEnabled=true;record.setOnClickListener {details()}}
+            catch(e:Exception){hint.text=plain(e,"Could not start learning your voice");if(hint.text.contains("expired"))ticket="";button("Try again"){if(ticket.isBlank())details() else start("","")}}
         }
     }
-    private fun showPhrase() {
-        if(complete || index !in phrases.indices)return
-        title.text="${name.substringBefore(' ')} · phrase ${index+1} of ${phrases.size}"
-        hint.text="Listen, then tap Record and read the phrase normally. Recording lasts six seconds."
-        phrase.text=phrases[index];record.text="Record phrase";record.setOnClickListener {requestRecording()}
-        hear.isEnabled=true
-        record.isEnabled=true
-        if(ttsReady){record.isEnabled=false;if(tts?.speak(phrases[index],TextToSpeech.QUEUE_FLUSH,null,"phrase-$index")==TextToSpeech.ERROR)record.isEnabled=true}
-    }
-    private fun requestRecording() {
+    private fun plain(e:Exception,otherwise:String)=e.message?.replace(Regex("^Ghost Server error \\d+: "),"")?.ifBlank {null} ?: otherwise
+    private fun button(text:String,tap:()->Unit){record.text=text;record.isEnabled=true;record.setOnClickListener {tap()}}
+    private fun go() {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){permission.launch(Manifest.permission.RECORD_AUDIO);return}
-        recordPhrase()
+        run()
     }
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun recordPhrase() {
-        if(complete || job?.isActive==true || index !in phrases.indices)return
-        tts?.stop();record.isEnabled=false;hear.isEnabled=false;hint.text="Recording… read the phrase now."
-        job=lifecycleScope.launch {
+    private fun run() {if(!complete && job?.isActive!=true)job=lifecycleScope.launch {phrasesNow()}}
+
+    /** Ghost says each phrase in his own voice, then listens. Nobody has to touch anything unless it keeps going wrong. */
+    private suspend fun phrasesNow() {
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){button("Start"){go()};go();return}
+        var tries=0;var said=-1
+        record.isEnabled=false;record.text="Nothing to press"
+        while(!complete && index in phrases.indices) {
+            title.text="${name.substringBefore(' ')}, phrase ${index+1} of ${phrases.size}"
+            phrase.text=phrases[index]
+            if(tries!=1 || said!=index) {
+                said=index                                   // after one miss, just let them say it again
+                hint.text="Listen to Ghost first"
+                withContext(Dispatchers.IO){GhostVoice.say(this@VoiceEnrolActivity,ServerApi(this@VoiceEnrolActivity),phrases[index]){
+                    (caps ?: Capabilities(applicationContext).also {c->caps=c}).speak(it);Thread.sleep(1_500L+it.length*70L)}}
+                kotlinx.coroutines.delay(300)
+            }
+            hint.text="Now you say it"
             try {
-                val pcm=withContext(Dispatchers.IO) {
-                    ensureActive()
-                    val minimum=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
-                    val rec=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,maxOf(minimum,3200)*2)
-                    recorder=rec
-                    try {
-                        check(rec.state==AudioRecord.STATE_INITIALIZED){"Microphone could not start"}
-                        ensureActive();rec.startRecording()
-                        val bytes=ByteArrayOutputStream();val buffer=ByteArray(3200)
-                        while(bytes.size()<16000*2*6) {
-                            ensureActive();val n=rec.read(buffer,0,minOf(buffer.size,16000*2*6-bytes.size()))
-                            check(n>0){"Microphone recording failed"};bytes.write(buffer,0,n)
-                        }
-                        bytes.toByteArray()
-                    }finally {try {rec.stop()}catch(_:Exception){};rec.release();recorder=null}
-                }
-                hint.text="Checking that recording…"
+                val pcm=withContext(Dispatchers.IO){hearPhrase()}
+                hint.text="Checking…"
                 val result=withContext(Dispatchers.IO){ServerApi(this@VoiceEnrolActivity).sendVoiceSample(ticket,index,pcm)}
-                index=result.optInt("samples");complete=result.optBoolean("complete")
-                if(complete)finished() else showPhrase()
+                index=result.optInt("samples");complete=result.optBoolean("complete");tries=0
+                if(!complete){hint.text="Got it";kotlinx.coroutines.delay(600)}
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){
-                hint.text=e.message?:"That recording did not work. Try again."
-                record.text="Check progress / retry";record.isEnabled=true;hear.isEnabled=false
-                // An upload may have succeeded even when its response was lost.
-                record.setOnClickListener {start("","")}
+            catch(e:Exception) {
+                hint.text=plain(e,"That didn't work.")
+                kotlinx.coroutines.delay(2_600)
+                // The server knows how many it has: it may have started again, or kept one whose answer was lost.
+                val now=withContext(Dispatchers.IO){try {ServerApi(this@VoiceEnrolActivity).startVoiceEnrol(name,"","",ticket)}catch(_:Exception){null}}
+                if(now!=null){index=now.optInt("samples");complete=now.optBoolean("complete")}
+                if(++tries>=4 && !complete){button("Try again"){run()};return}
             }
         }
+        if(complete)finished()
+    }
+
+    /** Up to eight seconds, but it stops soon after they do. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun hearPhrase():ByteArray {
+        val context=kotlin.coroutines.coroutineContext
+        val minimum=AudioRecord.getMinBufferSize(RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
+        val rec=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(minimum,3200)*2)
+        recorder=rec
+        try {
+            check(rec.state==AudioRecord.STATE_INITIALIZED){"The microphone couldn't start."}
+            rec.startRecording()
+            val bytes=ByteArrayOutputStream();val part=ByteArray(3200);val end=PhraseEnd()
+            while(bytes.size()<RATE*2*8) {
+                context.ensureActive()
+                val n=rec.read(part,0,part.size);check(n>0){"The microphone stopped."}
+                bytes.write(part,0,n)
+                if(end.heard(part,n))break
+            }
+            return bytes.toByteArray()
+        }finally {try {rec.stop()}catch(_:Exception){};rec.release();recorder=null}
     }
     private fun finished() {
         complete=true;VoiceIdSettings.setEnabled(this,true)
@@ -167,9 +168,25 @@ class VoiceEnrolActivity:AppCompatActivity() {
         super.onResume();VoiceIdSettings.enrolling=true;GhostService.instance?.pauseForVoiceEnrol()
         if(consented && !complete && job?.isActive!=true) {
             if(ticket.isNotBlank())start("","")
-            else {record.text="Continue setup";record.isEnabled=true;record.setOnClickListener {details()}}
+            else button("Continue setup"){details()}
         }
     }
-    override fun onPause(){job?.cancel();try {recorder?.stop()}catch(_:Exception){};tts?.stop();VoiceIdSettings.enrolling=false;GhostService.syncWake(this);super.onPause()}
-    override fun onDestroy(){tts?.shutdown();super.onDestroy()}
+    override fun onPause(){job?.cancel();try {recorder?.stop()}catch(_:Exception){};VoiceIdSettings.enrolling=false;GhostService.syncWake(this);super.onPause()}
+    private companion object {const val RATE=16000}
+}
+
+/** Notices when somebody has said their phrase and gone quiet. Fed a tenth of a second at a time. */
+internal class PhraseEnd {
+    private var floor=1.0
+    private var spoke=0
+    private var quiet=0
+    private var parts=0
+    fun heard(pcm:ByteArray,count:Int):Boolean {
+        var sum=0.0;val n=count/2
+        for(i in 0 until n){val v=((pcm[i*2+1].toInt() shl 8) or (pcm[i*2].toInt() and 255)).toShort()/32768.0;sum+=v*v}
+        val level=if(n==0)0.0 else kotlin.math.sqrt(sum/n)
+        parts++;floor=minOf(floor*1.02,maxOf(level,.0015))
+        if(level>maxOf(.010,floor*3)){spoke++;quiet=0} else quiet++
+        return parts>=25 && spoke>=12 && quiet>=12
+    }
 }

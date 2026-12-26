@@ -48,7 +48,7 @@ internal class HubNavigation {
     fun voice(state:String):Boolean {
         val active=state in ACTIVE
         val started=active && !talking
-        if(started){voiceReturn=if(page in MEDIA)page else null;if(!withGhost)page=Page.GHOST}
+        if(started){voiceReturn=if(page in MEDIA)page else null;if(!withGhost)page=ghostPage}
         else if(!active && talking){page=voiceReturn ?: if(roomPresent==false)ghostPage else Page.HOME;voiceReturn=null}
         talking=active
         return started
