@@ -99,6 +99,8 @@ class Capabilities(private val ctx: Context) {
         if (!forModel) add("open_camera_view", "Show a live security camera view from Ghost Server full screen " +
                 "(the server sends a /cam/… link, or /track/… for a family member's live map; used by the show_camera tool).",
             obj("path" to s("Server path /cam/<token>"), "title" to s("Title")), listOf("path"))
+        if (!forModel) add("open_brushing", "Open Toothbrush mode on this tablet (the server's toothbrush_mode tool sends the link).",
+            obj("path" to s("Server path /brush/<token>"), "start" to b("true = go straight to the toothpaste countdown")), listOf("path"))
         if (!forModel) add("marquee_player", "Prepare or confirm this tablet's signed-in Marquee player for an active voice request.",
             obj("action" to s("prepare | confirm | cancel"), "voice_call_id" to s("Owning voice request"), "request_id" to s("Marquee receipt")), listOf("action", "voice_call_id"))
         return a
@@ -118,6 +120,10 @@ class Capabilities(private val ctx: Context) {
                 else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras")),
                     "Live: " + args.optString("title", "Cameras"))
                     .let { if (it == "done") "showing it on screen" else it }
+            }
+            "open_brushing" -> args.optString("path").let { path ->
+                if (!HubCameraLink.brushPath(path)) "failed: not a toothbrush link"
+                else launch(BrushActivity.intent(ctx, path, args.optBoolean("start")), "Toothbrush mode")
             }
             "ring_phone" -> ring()
             "flashlight" -> torch(args.optBoolean("on", true))

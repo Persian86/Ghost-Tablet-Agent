@@ -33,4 +33,11 @@ class HubCameraLinkTest {
                 "https://www.google.com.evil.test/maps","https://user@www.google.com/maps"))
             assertFalse(url,HubCameraLink.isGoogleMaps(url))
     }
+
+    @Test fun onlyAServerIssuedBrushPageOpens() {
+        assertTrue(HubCameraLink.brushPath("/brush/AbCdEf0123456789_-xyzABC"))
+        for(path in listOf("/brush/close","/brush/","/brush/AbCdEf0123456789/state","/cam/AbCdEf0123456789xyz","https://example.com/brush/AbCdEf0123456789xyz","/brush/../admin/AbCdEf0123456789"))
+            assertFalse(path,HubCameraLink.brushPath(path))
+        assertFalse(HubCameraLink.viewerPath("/brush/AbCdEf0123456789_-xyzABC"))
+    }
 }

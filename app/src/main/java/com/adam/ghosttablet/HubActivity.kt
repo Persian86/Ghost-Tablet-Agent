@@ -234,6 +234,7 @@ class HubActivity : AppCompatActivity() {
                 GalaxyCard("youtube","Watch","YouTube",R.drawable.ic_screen_play,GalaxyCards.CORAL,GalaxyShape.PLAY,door=true),
                 GalaxyCard("spotify","Listen","Spotify",R.drawable.ic_music,GalaxyCards.GREEN,GalaxyShape.MUSIC,door=true),
                 GalaxyCard("marquee","Films and shows","Marquee",R.drawable.ic_play,GalaxyCards.VIOLET,GalaxyShape.FILM,door=true),
+                GalaxyCard("brush","Two minutes","Toothbrush",R.drawable.ic_brush,GalaxyCards.SKY,GalaxyShape.STAR,door=true),
                 GalaxyCard("rooms","Home Assistant","Rooms",R.drawable.ic_layers,GalaxyCards.YELLOW,GalaxyShape.HOUSE,door=true),
                 GalaxyCard("notes","Notes",if(notes==0)"None" else if(notes==1)"1 note" else "$notes notes",R.drawable.ic_note,GalaxyCards.AMBER,GalaxyShape.NOTE,door=true),
                 GalaxyCard("people","Where everyone is","Family",R.drawable.ic_pin,GalaxyCards.GREEN,GalaxyShape.PIN,door=true),
@@ -259,6 +260,7 @@ class HubActivity : AppCompatActivity() {
         "plan"->hubPages.swapFloorPlan()
         "frontdoor"->hubPages.select(HubNavigation.Page.DOOR)
         "music","spotify"->hubPages.select(HubNavigation.Page.SPOTIFY)
+        "brush"->showBrushing()
         "people"->showPeople();"fires"->showFires()
         else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
     }}
@@ -1022,6 +1024,17 @@ class HubActivity : AppCompatActivity() {
             news.addView(row,LinearLayout.LayoutParams(-1,-2).apply {bottomMargin=dp(if(featured)8 else 0)})
             if(i>0)news.addView(View(this).apply {setBackgroundColor(Ui.LINE)},LinearLayout.LayoutParams(-1,dp(1)))
             NewsImages.load(this,item.optString("image"),picture)
+        }
+    }
+
+    /** Two minutes of brushing teeth along with Ghost. */
+    private fun showBrushing() {
+        lifecycleScope.launch {
+            val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).brushing())} catch(e:Exception){Result.failure(e)}}
+            val path=r.getOrNull()?.optString("path").orEmpty()
+            if(HubCameraLink.brushPath(path)){startActivity(BrushActivity.intent(this@HubActivity,path));return@launch}
+            val why=r.exceptionOrNull()?.message.orEmpty()
+            android.widget.Toast.makeText(this@HubActivity,if("404" in why || "405" in why)"Toothbrush mode arrives with the next Ghost Server update." else why.ifBlank {"Couldn't open Toothbrush mode."},android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

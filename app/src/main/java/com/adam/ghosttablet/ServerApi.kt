@@ -261,6 +261,8 @@ class ServerApi(private val ctx: Context) {
     private fun cameraLink(path: String) = HubCameraLink.resolve(base, path) ?: throw GhostServerException("That camera link isn't right")
 
     /** Family members' locations from Home Assistant (where, moving, distance and drive time home). */
+    /** A link to brush along with Ghost. */
+    fun brushing(): JSONObject = post("/api/v1/brushing", JSONObject())
     /** A live map link with everyone on it. */
     fun familyMap(): JSONObject = post("/api/v1/people/map", JSONObject())
     /** VicEmergency warnings and fires near home, most serious first. */

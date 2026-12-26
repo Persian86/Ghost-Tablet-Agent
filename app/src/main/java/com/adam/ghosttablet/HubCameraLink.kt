@@ -17,6 +17,8 @@ internal object HubCameraLink {
     }catch(_:Exception){false}
     /** Paths the full-screen viewer may open: a camera view or a family-location map. */
     fun viewerPath(path:String)=Regex("^/(cam|track|family)/[A-Za-z0-9_-]+$").matches(path)
+    /** Toothbrush mode's page (BrushActivity). */
+    fun brushPath(path:String)=Regex("^/brush/[A-Za-z0-9_-]{16,64}$").matches(path)
     fun isMap(path:String)=path.startsWith("/track/") || path.startsWith("/family/")
     /** The live map's "Open in Google Maps" / "Directions" buttons open the Maps app; nothing else leaves the viewer. */
     fun isGoogleMaps(url:String):Boolean = try {
