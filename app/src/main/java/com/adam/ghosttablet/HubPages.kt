@@ -251,8 +251,14 @@ internal class HubPages(
             LinearLayout.LayoutParams(0,dp(56),1f).apply {setMargins(dp(4),dp(8),dp(4),0)})
         panel.addView(family)
         panel.addView(label("Apps & tablet controls",16f).also {decorate(it){
-            hideNavigation();interacted();(context as? android.app.Activity)?.let {activity->GhostHome.controls(activity)}
+            hideNavigation();interacted()
+            // Other apps know nothing of the limit, so while there is one a grown-up opens them.
+            if(ChildSafe.state.limited)GrownUpActivity.open(context,"other apps") else (context as? android.app.Activity)?.let {activity->GhostHome.controls(activity)}
         }},LinearLayout.LayoutParams(-1,dp(56)))
+        panel.addView(childLine.also {decorate(it){
+            hideNavigation();interacted()
+            if(ChildSafe.state.level=="PG")Thread {try {ServerApi(context).childEnd()}catch(_:Exception){}}.start() else GrownUpActivity.open(context,"")
+        };it.visibility=View.GONE},LinearLayout.LayoutParams(-1,dp(56)).apply {setMargins(dp(4),dp(8),dp(4),0)})
         drawer.addView(panel,LayoutParams(-1,-2,Gravity.TOP).apply {setMargins(dp(8),dp(8),dp(8),0)})
         // Option F: no buttons. Swipe in from either edge (works on every page), the next page peeks in
         // with its name; small dots show where you are; pull down from the top (or tap the handle) for all.
@@ -271,10 +277,16 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
+    private val childLine by lazy {label("",16f)}
+    private fun showChildLine() {
+        val line=ChildSafe.line(ChildSafe.state,System.currentTimeMillis())
+        childLine.text=line;childLine.visibility=if(line.isEmpty())View.GONE else View.VISIBLE
+    }
+    fun childSafety(s:ChildSafe.State) {showChildLine();marquee.childSafety(s);youtube.childSafety(s)}
     fun swapFloorPlan()=floorPlan.swap()
     fun pauseEmbeddedPages(){floorPlan.setActive(false);liveCameras.setActive(false);marquee.setActive(false);youtube.setActive(false)}
     fun launcherHome(hasSession:Boolean) {navigation.home(hasSession);hideNavigation();interacted();renderPage()}
-    fun showNavigation() {interacted();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
+    fun showNavigation() {interacted();showChildLine();drawer.visibility=View.VISIBLE;drawer.bringToFront();drawer.announceForAccessibility("Page buttons")}
     fun hideNavigation():Boolean {val open=navigationOpen;drawer.visibility=View.GONE;return open}
     fun returnHomeIfIdle(elapsed:Long,seconds:Int) {if(navigation.idle(elapsed,seconds,mediaBusy)){hideNavigation();renderPage()}}
     fun swipePage(direction:Int) {

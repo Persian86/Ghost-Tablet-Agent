@@ -70,6 +70,7 @@ object AppUpdater {
                 "&problem=${URLEncoder.encode(problem.take(140), "UTF-8")}"
             val offer = get(ctx, q)
             val code = offer.optLong("version_code", 0L)
+            if (code <= BuildConfig.VERSION_CODE && problem.startsWith("Android blocked")) problem = ""     // it went in after all
             if (code <= BuildConfig.VERSION_CODE || !can) { status = "Up to date (build ${BuildConfig.VERSION_CODE})"; return }
             if (LiveSession.current != null) { lastCheck = now - EVERY_MS + 5 * 60_000L; status = "Build $code is ready; it installs when the conversation ends"; return }  // mid-conversation: try again soon
             val byHand = code == blockedBuild(ctx)
@@ -138,6 +139,7 @@ object AppUpdater {
 
     /** Android refused a quiet install. Remember that build, and if someone is waiting, let them allow it now. */
     fun onBlocked(ctx: Context, code: Long) {
+        if (code <= BuildConfig.VERSION_CODE) return      // a late answer about a build that's already here
         prefs(ctx).edit().putLong("blocked", code).apply()
         problem = blockedWords(code)
         if (file(ctx).isFile && System.currentTimeMillis() - askedAt < 2 * 60_000L) openInstaller(ctx, code)

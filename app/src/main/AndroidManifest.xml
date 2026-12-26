@@ -59,6 +59,9 @@
         android:usesCleartextTraffic="true">
         <activity android:name=".VoiceEnrolActivity" android:exported="false" />
 
+        <!-- Child safety: a grown-up's face and voice together, or ask the owner's phone -->
+        <activity android:name=".GrownUpActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <!-- Visual ID: add a person (Settings → Visual ID & photo frame) -->
         <activity android:name=".EnrolActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />

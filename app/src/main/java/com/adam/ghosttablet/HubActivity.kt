@@ -389,11 +389,13 @@ class HubActivity : AppCompatActivity() {
         drawHousehold()
         timerTick.run()
         startPresence()
+        ChildSafe.watchers+=childWatch;childWatch(ChildSafe.state)
         House.ringing?.let { showRing(it, "") }
     }
 
     override fun onPause() {
         super.onPause()
+        ChildSafe.watchers-=childWatch
         MarqueeVoiceBridge.detach()
         AppState.inForeground = false
         pullNavigation.end();pageSwipe.end()
@@ -1272,6 +1274,8 @@ class HubActivity : AppCompatActivity() {
                 if((hubNavigation.page!=HubNavigation.Page.MARQUEE && !hubPages.preparingMarquee) || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
                 if(result==null)hubPages.marqueeError("Marquee couldn't connect. Check that Ghost Server is updated and online, then tap Retry.")
                 else if(!result.optBoolean("configured"))hubPages.marqueeError("Add Marquee's app address on Ghost Server, then tap Retry. Sign in to Marquee here with your usual account.")
+                // Closed rather than unlimited: an older Marquee can't be told what a child may see.
+                else if(ChildSafe.state.limited && !result.optBoolean("limits"))hubPages.marqueeError("Child safety is on, and this Marquee can't be limited by rating yet. Update Marquee, then tap Retry.")
                 else hubPages.showMarquee(result.optString("url"))
             }finally {openingMarquee=false}
         }
@@ -1673,6 +1677,9 @@ class HubActivity : AppCompatActivity() {
             show(bmp)
         }
     }
+
+    /** Pages, Marquee and the headlines follow what child safety allows here. */
+    private val childWatch:(ChildSafe.State)->Unit={if(::hubPages.isInitialized)hubPages.childSafety(it)}
 
     // ── presence & Visual ID ─────────────────────────────────────────────────
     private fun startPresence() {

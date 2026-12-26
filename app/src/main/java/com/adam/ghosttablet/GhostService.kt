@@ -69,6 +69,7 @@ class GhostService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ChildSafe.load(this)
         instance = this
         Season.load(this)
         caps = Capabilities(this)
@@ -279,6 +280,21 @@ class GhostService : Service() {
         session.start(scope)
     }
 
+    /**
+     * What's allowed here changed. A conversation that started with more freedom than there is now ends and starts
+     * again with the new rules, because rules given at the start can't be taken back halfway.
+     */
+    private fun childSafety(msg: JSONObject) {
+        ChildSafe.apply(this, msg)
+        val live = LiveSession.current ?: return
+        if (ChildSafe.state.rank >= live.safeRank) return
+        live.stop()
+        scope.launch {
+            delay(700)
+            startVoice(90_000L, "[The conversation started again. In a few friendly words say you're listening, and ask them to say that once more.]")
+        }
+    }
+
     fun pauseForVoiceEnrol() { LiveSession.current?.stop(); wake?.stop() }
 
     // ── morning briefing ─────────────────────────────────────────────────────
@@ -371,7 +387,7 @@ class GhostService : Service() {
                     if (d.getString("name") !in Capabilities.NOT_REMOTE) capsArr.put(d)
                 }
                 webSocket.send(JSONObject().put("type", "hello").put("capabilities", capsArr)
-                    .put("info", JSONObject().put("app", "Ghost Android Agent")).toString())
+                    .put("info", JSONObject().put("app", "Ghost Android Agent").put("child_safety", 1)).toString())
                 linkUp = true
                 publishConnection("online")
                 if (LiveSession.current == null) safeForeground()
@@ -441,6 +457,11 @@ class GhostService : Service() {
             "meals" -> House.onMeals(msg.optJSONArray("days") ?: org.json.JSONArray())
             "theme" -> Season.set(this, msg)
             "modes" -> GhostModes.set(msg)
+            "child_safety" -> childSafety(msg)
+            "child_check" -> {
+                LiveSession.current?.stop()
+                caps.launchFor(GrownUpActivity.intent(this, msg.optString("what")), "Grown-up check")
+            }
             // Ghost Server says an update for this app was just approved: get it now, not at the next 30-minute check
             "app_update" -> if (msg.optString("package") == packageName) scope.launch(Dispatchers.IO) { AppUpdater.check(this@GhostService, force = true) }
             "timer" -> timerEvent(msg)
