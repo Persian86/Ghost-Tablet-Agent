@@ -196,13 +196,13 @@ internal class MusicBar(ctx: Context, private val compact: Boolean = false) : Li
         val st = MusicLive.state
         val dur = st.item?.durationMs ?: 0
         val w = track.width
-        if (dur > 0 && w > 0) progress.layoutParams = (progress.layoutParams as FrameLayout.LayoutParams).apply {
-            width = (w * st.progressAt(SystemClock.elapsedRealtime()) / dur).toInt()
-        }
-        progress.requestLayout()
+        val far = if (dur > 0 && w > 0) (w * st.progressAt(SystemClock.elapsedRealtime()) / dur).toInt() else progress.layoutParams.width
+        if (far != progress.layoutParams.width) { progress.layoutParams.width = far; progress.requestLayout() }
         ui.removeCallbacks(tick)
-        if (st.playing && isAttachedToWindow) ui.postDelayed(tick, 500)
+        // Behind another page it waits: measuring the whole screen twice a second for a hidden bar is a waste.
+        if (st.playing && isShown) ui.postDelayed(tick, 500)
     }
+    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) tickProgress() else ui.removeCallbacks(tick) }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); MusicLive.watch(context, listener) }
     override fun onDetachedFromWindow() { ui.removeCallbacks(tick); MusicLive.unwatch(listener); super.onDetachedFromWindow() }

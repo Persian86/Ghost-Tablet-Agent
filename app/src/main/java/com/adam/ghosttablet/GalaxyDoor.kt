@@ -24,9 +24,9 @@ import java.nio.ByteOrder
 
 /** Speaking through the doorbell: hold to talk, or have Ghost say something for you. */
 internal object GalaxyDoor {
-    private const val RATE=16000
+    const val RATE=16000
     private const val MOST=20
-    private val LINES=listOf("We'll be right there.","Please leave it at the door, thank you.","Sorry, we can't come to the door just now.")
+    val LINES=listOf("We'll be right there.","Please leave it at the door, thank you.","Sorry, we can't come to the door just now.")
 
     /** Plain recorded sound with the header that says how to play it. */
     fun wav(pcm:ByteArray):ByteArray {
@@ -97,7 +97,7 @@ internal object GalaxyDoor {
     }
 
     @SuppressLint("MissingPermission")      // asked for before this is called
-    private fun record(held:()->Boolean):ByteArray {
+    fun record(held:()->Boolean):ByteArray {
         val least=AudioRecord.getMinBufferSize(RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT)
         val rec=AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(least,3200)*2)
         try {

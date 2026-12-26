@@ -46,7 +46,7 @@ internal class HubPages(
     private val notesPage:View?=null,private val shoppingPage:View?=null,private val calendarPage:HubCalendar?=null,private val securityPage:HubSecurity?=null,
     private val fullscreenChanged:(Boolean)->Unit={},private val openMarquee:()->Unit={},private val retryConnection:()->Unit={},
     /** The Galaxy home screen; without it Home is the classic [dashboard]. */
-    val galaxy:GalaxyHome?=null,private val doorPage:View?=null,
+    val galaxy:HubHome?=null,private val doorPage:View?=null,
     /** With Galaxy on: its own Cameras page, and the margins and buttons it gives to ordinary pages. */
     private val camerasPage:GalaxyPage?=null,private val framed:(View,String)->View={page,_->page},
     /** With Galaxy on: Ghost's own page, instead of [conversation] and the classic character. */
@@ -102,12 +102,12 @@ internal class HubPages(
     private val liveCameras=HubLiveCameras(context,request=allCameras)
     private val marquee=HubMarquee(context,openMarquee) {full->
         movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
-        health.playback=full
+        strip()
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
     private val youtube=HubYouTube(context) {full->
         movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
-        health.playback=full
+        strip()
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
     val mediaBusy:Boolean get()=(navigation.page==HubNavigation.Page.MARQUEE && marquee.busy) ||
@@ -120,6 +120,10 @@ internal class HubPages(
     fun youtubeBack()=navigation.page==HubNavigation.Page.YOUTUBE && youtube.back()
     fun openMarqueePage(){hideNavigation();interacted();marquee.openLibrary();navigation.openMarquee();renderPage()}
     val mediaFullscreen:Boolean get()=movieFullscreen
+    /** Only cameras on the screen (the bell, or night): no connection strip over them. */
+    var camerasOnly=false
+        set(value){if(field!=value){field=value;strip()}}
+    private fun strip(){health.playback=movieFullscreen || (camerasOnly && navigation.page==HubNavigation.Page.HOME)}
     fun pageNavigationTouch(x:Float,y:Float):Boolean {
         if(indicators.visibility!=View.VISIBLE)return false
         val rect=Rect();return indicators.getGlobalVisibleRect(rect) && rect.contains(x.toInt(),y.toInt())
@@ -158,7 +162,7 @@ internal class HubPages(
         val slot=bar.indexOfChild(ghost);val params=ghost.layoutParams
         bar.removeView(ghost);bar.addView(dock,slot,params)
         column.addView(bar,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
-        pages[HubNavigation.Page.HOME]=galaxy ?: dashboard
+        pages[HubNavigation.Page.HOME]=galaxy?.view ?: dashboard
         doorPage?.let {pages[HubNavigation.Page.DOOR]=it}
         // In portrait Home scrolls; keep the single overlaid avatar on its card.
         if(dashboard is ScrollView)dashboard.setOnScrollChangeListener { _,_,_,_,_ ->
@@ -342,7 +346,7 @@ internal class HubPages(
 
     /** Dots, hints and handle follow the page; hidden while a film plays full screen. */
     private fun edgeChrome() {
-        val hidden=movieFullscreen
+        val hidden=movieFullscreen || (navigation.doorFirst && navigation.page==HubNavigation.Page.HOME)
         dots.visibility=if(hidden)View.GONE else View.VISIBLE
         grab.visibility=if(hidden)View.GONE else View.VISIBLE
         if(hidden){leftHint.alpha=0f;rightHint.alpha=0f;pageName.alpha=0f;return}
@@ -396,6 +400,7 @@ internal class HubPages(
     }
     private fun renderPage() {
         health.page(navigation.page==HubNavigation.Page.HOME)
+        strip()
         indicators.show(navigation.page)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.

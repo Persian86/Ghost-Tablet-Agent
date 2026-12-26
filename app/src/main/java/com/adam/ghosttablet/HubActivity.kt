@@ -77,6 +77,16 @@ object HubPrefs {
     /** Home is the Galaxy screen. Off brings the classic Home back. */
     fun galaxy(c: Context) = sp(c).getBoolean("galaxy_home", true)
     fun setGalaxy(c: Context, v: Boolean) = sp(c).edit().putBoolean("galaxy_home", v).apply()
+    /** Home is the front door (DoorHome), lighter than the Galaxy screen. Only with Galaxy on. */
+    fun doorFirst(c: Context) = galaxy(c) && sp(c).getBoolean("door_first", DOOR_FIRST)
+    fun setDoorFirst(c: Context, v: Boolean) = sp(c).edit().putBoolean("door_first", v).apply()
+    /** The camera beside the front door at night: its name, or part of it. */
+    fun nightCamera(c: Context) = sp(c).getString("night_camera", NIGHT_CAMERA).orEmpty()
+    fun setNightCamera(c: Context, v: String) = sp(c).edit().putString("night_camera", v).apply()
+    fun cameraNames(c: Context) = sp(c).getString("camera_names", "").orEmpty().split('\n').filter { it.isNotBlank() }
+    fun saveCameraNames(c: Context, names: List<String>) { if (names.isNotEmpty() && names != cameraNames(c)) sp(c).edit().putString("camera_names", names.joinToString("\n")).apply() }
+    private const val DOOR_FIRST = false
+    private const val NIGHT_CAMERA = ""
     /** The last time the hub slowed right down, in words, for the settings page. */
     fun slowNote(c: Context) = sp(c).getString("slow_note", "").orEmpty()
     fun slowNote(c: Context, words: String) { sp(c).edit().putString("slow_note", words.take(600)).apply() }
@@ -200,12 +210,13 @@ class HubActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        hubNavigation.galaxy=HubPrefs.galaxy(this);Ui.galaxy=hubNavigation.galaxy
+        hubNavigation.galaxy=HubPrefs.galaxy(this);Ui.galaxy=hubNavigation.galaxy;hubNavigation.doorFirst=HubPrefs.doorFirst(this)
         hubNavigation.restore(if(savedInstanceState?.getBoolean("hub_talking")==true && LiveSession.current==null)
             "HOME" else savedInstanceState?.getString("hub_page"))
         build()
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if(doorHome?.back()==true)return
                 if(hubPages.hideNavigation())return
                 if(hubPages.marqueeBack())return
                 if(hubPages.youtubeBack())return
@@ -220,6 +231,50 @@ class HubActivity : AppCompatActivity() {
         intent?.let(::showAsked)
         if(intent?.getBooleanExtra("open_youtube",false)==true)openYouTube(intent)
         if (intent?.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent)) ui.postDelayed({ toggleTalk() }, 500)
+    }
+
+    // ── the door-first home screen ───────────────────────────────────────────
+    private var doorHome:DoorHome?=null
+    private var rungAt=0L
+    private fun doorFirstHome()=DoorHome(this,object:DoorHome.Host {
+        override fun door()=doorbellView {}
+        override fun second()=secondView()
+        override fun open(id:String)=openGalaxy(id)
+        override fun talk()=toggleTalk()
+        override fun hat()=GhostStyle.accessory(this@HubActivity,Season.accessory())
+        override fun changed()=applyNight()
+        override fun failed() {
+            HubPrefs.setGalaxy(this@HubActivity,false)
+            android.widget.Toast.makeText(this@HubActivity,"This tablet couldn't draw Ghost, so the classic Home is back.",android.widget.Toast.LENGTH_LONG).show()
+            recreate()
+        }
+    }).also {doorHome=it;it.voice(LiveSession.current?.presentationState ?: "idle")}
+    /** The bell: the door over whatever is on the screen, once for each press. */
+    private fun rung() {
+        val home=doorHome ?: return
+        val ring=GalaxyMoments.door ?: return
+        if(ring.at==rungAt || !DoorRules.bell(ring.kind) || System.currentTimeMillis()-ring.at>DoorRules.FRESH)return
+        rungAt=ring.at
+        stopPhotos();home.openDoor(true)
+        if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
+        applyNight()
+    }
+    /** The camera beside the door at night, chosen in Settings. */
+    private fun secondView():HubLiveCameras {
+        lateinit var view:HubLiveCameras
+        view=HubLiveCameras(this,opening="Opening the second camera…",renew=true) {lifecycleScope.launch {
+            val r=withContext(Dispatchers.IO) {try {
+                val api=ServerApi(this@HubActivity);val cams=api.cameraStatus().optJSONArray("cameras") ?: JSONArray()
+                val name=DoorRules.camera(HubPrefs.nightCamera(this@HubActivity),(0 until cams.length()).map {cams.getJSONObject(it).optString("name")})
+                if(name==null)Result.success("") else Result.success(api.cameraView(name).getString("path"))
+            }catch(e:Exception){Result.failure(e)}}
+            r.onSuccess {if(it.isEmpty())view.error("Ghost Server doesn’t have this camera yet. Choose it in Settings, Home widgets.") else view.show(it)}
+                .onFailure {
+                    view.error("Can’t reach the second camera.")
+                    ui.removeCallbacksAndMessages(view);ui.postAtTime({if(view.isShown)view.reload()},view,android.os.SystemClock.uptimeMillis()+60_000L)
+                }
+        }}.apply {follow=true;onTapPicture={};contentDescription="Second camera, live. Tap to make it bigger."}
+        doorbells+=view;return view
     }
 
     // ── the Galaxy home screen ───────────────────────────────────────────────
@@ -261,7 +316,7 @@ class HubActivity : AppCompatActivity() {
     private fun showAsked(from:Intent) {
         val id=from.getStringExtra(OPEN_PAGE) ?: return
         from.removeExtra(OPEN_PAGE)
-        if(id !in HubPageNames.ids)return
+        if(id !in HubPageNames.ids || (hubNavigation.doorFirst && id in DoorRules.LEFT_OUT))return
         val talking=hubNavigation.talking
         stopPhotos();stopGhostSaver();awakeUntil=System.currentTimeMillis()+60_000;applyNight()
         when(id) {
@@ -273,12 +328,14 @@ class HubActivity : AppCompatActivity() {
                 GalaxyPanel.asked=talking
                 if(id=="weather")GalaxyWeather.show(this) else GalaxyNews.show(this)
             }
-            "frontdoor"->hubPages.asked(HubNavigation.Page.DOOR)
+            "frontdoor"->doorHome?.let {hubPages.select(HubNavigation.Page.HOME);it.openDoor(false)} ?: hubPages.asked(HubNavigation.Page.DOOR)
             else->hubPages.asked(HubNavigation.Page.values().first {it.name.equals(id,true)})
         }
     }
     private fun openGalaxy(id:String) {when(id) {
-        "pages"->hubPages.showNavigation()
+        "pages","more"->hubPages.showNavigation()
+        "settings"->openConsole(settings=true)
+        "wake"->{awakeUntil=System.currentTimeMillis()+60_000;applyNight()}
         "timer"->showUtilities()
         "talk"->toggleTalk()
         "plan"->hubPages.swapFloorPlan()
@@ -289,7 +346,9 @@ class HubActivity : AppCompatActivity() {
         else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
     }}
     /** The buttons beside every page but Home, which has its own. */
-    private val galaxyKeys=listOf(
+    private val galaxyKeys get()=if(hubNavigation.doorFirst)listOf(
+        GalaxyKey("home","Home",R.drawable.ic_house),GalaxyKey("cameras","Cameras",R.drawable.ic_camera),GalaxyKey("talk","Talk to Ghost",R.drawable.ic_mic),
+        GalaxyKey("rooms","Room controls",R.drawable.ic_bulb)) else listOf(
         GalaxyKey("home","Home",R.drawable.ic_house),GalaxyKey("cameras","Cameras",R.drawable.ic_camera),GalaxyKey("talk","Talk to Ghost",R.drawable.ic_mic),
         GalaxyKey("shopping","Lists",R.drawable.ic_cart),GalaxyKey("calendar","Calendar",R.drawable.ic_calendar))
     private var galaxyCameras:GalaxyCameras?=null
@@ -376,13 +435,14 @@ class HubActivity : AppCompatActivity() {
         showAsked(intent)
         if(intent.getBooleanExtra("open_youtube",false))openYouTube(intent)
         if(GhostHome.isHomeIntent(intent)) {
-            stopPhotos();stopGhostSaver()
+            stopPhotos();stopGhostSaver();doorHome?.back()
             hubPages.launcherHome(LiveSession.current!=null)
             awakeUntil=System.currentTimeMillis()+60_000;applyNight()
         }
         if (intent.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent) && LiveSession.current == null) toggleTalk()
         if(intent.getBooleanExtra("ghost_mode",false) && LiveSession.current!=null) {
-            awakeUntil=System.currentTimeMillis()+60_000;stopPhotos()
+            if(doorHome?.night!=true)awakeUntil=System.currentTimeMillis()+60_000
+            stopPhotos()
             hubPages.conversation();applyNight()
         }
     }
@@ -402,7 +462,7 @@ class HubActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if((hubPages.galaxy!=null)!=HubPrefs.galaxy(this)){recreate();return}     // changed in Settings
+        if((hubPages.galaxy!=null)!=HubPrefs.galaxy(this) || (doorHome!=null)!=HubPrefs.doorFirst(this)){recreate();return}     // changed in Settings
         AppState.inForeground = true
         MarqueeVoiceBridge.attach({hubPages.handleMarqueeVoice(it)},{hubPages.cancelMarqueeVoice(it)})
         orb.attentionEnabled=CompanionPrefs.attention(this)
@@ -419,7 +479,7 @@ class HubActivity : AppCompatActivity() {
         refresh.run()
         loadCameras()
         drawHousehold()
-        timerTick.run()
+        timerTick.run();rung()
         watch.pause();watchAt=0L;ui.removeCallbacks(watchTick);ui.postDelayed(watchTick,4_000)
         startPresence()
         ChildSafe.watchers+=childWatch;childWatch(ChildSafe.state)
@@ -460,7 +520,7 @@ class HubActivity : AppCompatActivity() {
             return true
         }
         if(::hubPages.isInitialized) {
-            val allowed=hasWindowFocus() && !hubPages.navigationOpen && (!::night.isInitialized || night.visibility!=View.VISIBLE) &&
+            val allowed=doorHome?.night!=true && doorHome?.full!=true && hasWindowFocus() && !hubPages.navigationOpen && (!::night.isInitialized || night.visibility!=View.VISIBLE) &&
                 (!::ringCard.isInitialized || ringCard.visibility!=View.VISIBLE) && (!::banner.isInitialized || banner.visibility!=View.VISIBLE)
             when(ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN->{
@@ -711,7 +771,7 @@ class HubActivity : AppCompatActivity() {
         hubPages=HubPages(this,hubNavigation,dashboard,bar,orb,
             talk={toggleTalk()},endTalk={GhostService.stopTalking(this)},settings={openConsole(settings=true)},camera={openCamera(it)},allCameras={openCameras()},
             refreshCameras={loadCameras()},makeTile={tile(it)},interacted={
-                lastActivity=android.os.SystemClock.elapsedRealtime();awakeUntil=System.currentTimeMillis()+60_000
+                lastActivity=android.os.SystemClock.elapsedRealtime();if(doorHome?.night!=true)awakeUntil=System.currentTimeMillis()+60_000
                 stopPhotos();if(::night.isInitialized)applyNight()
             },homeGhost=homeGhostDock,utilities={showUtilities()},people={showPeople()},fires={showFires()},
             securityPage=HubSecurity(this,
@@ -731,8 +791,8 @@ class HubActivity : AppCompatActivity() {
                     val r=withContext(Dispatchers.IO) {try {Result.success(ServerApi(this@HubActivity).calendar(start.toString(),days))} catch(e:Exception){Result.failure(e)}}
                     done(r.getOrNull(),r.exceptionOrNull()?.message)
                 }
-            },galaxy=if(hubNavigation.galaxy)galaxyHome() else null,
-            doorPage=if(hubNavigation.galaxy)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,
+            },galaxy=if(hubNavigation.doorFirst)doorFirstHome() else if(hubNavigation.galaxy)GalaxyHub(galaxyHome()) else null,
+            doorPage=if(hubNavigation.galaxy && !hubNavigation.doorFirst)doorbellView {doorbellName?.let {openCamera(it)} ?: openCameras()} else null,
             camerasPage=if(hubNavigation.galaxy)camerasPage() else null,ghostPage=if(hubNavigation.galaxy)ghostPage() else null,
             framed={page,here->if(hubNavigation.galaxy)GalaxyShell(this,page,if(here=="rooms" && HubFloorPlanSettings.both(this))listOf(GalaxyKey("plan","Switch between rooms and the floor plan",R.drawable.ic_layers))+galaxyKeys else galaxyKeys,here,edge=here=="rooms",go=::openGalaxy) else page},editWidgets={
                 hubPages.galaxy?.arrange() ?: HubWidgetEditor.show(this) {}
@@ -858,13 +918,23 @@ class HubActivity : AppCompatActivity() {
     }
 
     private fun applyNight() {
-        val dark = isNight() && System.currentTimeMillis() > awakeUntil && LiveSession.current == null &&
-                !(roomPresent==true && presence?.fresh==true) && !(::hubPages.isInitialized && hubPages.mediaBusy) &&
+        val cameras=doorHome                               // at night it's two cameras, whoever is in the room or talking to him
+        val dark = isNight() && System.currentTimeMillis() > awakeUntil && cameras?.full != true && (cameras != null || LiveSession.current == null) &&
+                (cameras != null || !(roomPresent==true && presence?.fresh==true)) && !(::hubPages.isInitialized && hubPages.mediaBusy) &&
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
-        night.visibility = if (dark) View.VISIBLE else View.GONE
+        night.visibility = if (dark && cameras==null) View.VISIBLE else View.GONE
+        if(cameras!=null && ::hubPages.isInitialized)hubPages.camerasOnly=dark || cameras.full
+        if(cameras!=null && ::hubPages.isInitialized && cameras.night!=dark) {
+            cameras.night(dark)
+            if(dark) {
+                presence?.close();presence=null;roomPresent=null      // nothing else runs overnight
+                GalaxyPanel.closeNow();hubPages.hideNavigation()
+                if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
+            }else startPresence()
+        }
         syncWeatherVisibility()
-        window.attributes = window.attributes.apply { screenBrightness = if (dark) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        window.attributes = window.attributes.apply { screenBrightness = if (dark) (if(cameras==null)0.02f else 0.08f) else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
     }
 
     private fun applyKeepAwake() {
@@ -912,6 +982,7 @@ class HubActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     try {withContext(Dispatchers.IO) {
                         val api=ServerApi(this@HubActivity)
+                        if(doorHome!=null)try {val a=api.security().optJSONObject("alarm");ui.post {doorHome?.alarm(a)}}catch(_:Exception){}
                         try {House.onTimers(api.timers().optJSONArray("items") ?: JSONArray())}catch(_:Exception){}
                         try {House.onLists(api.lists().optJSONObject("lists") ?: JSONObject())}catch(_:Exception){}
                         try {House.onNotes(api.notes().optJSONArray("items") ?: JSONArray())}catch(_:Exception){}
@@ -1271,6 +1342,7 @@ class HubActivity : AppCompatActivity() {
                 val cams = st?.optJSONArray("cameras") ?: JSONArray()
                 (0 until cams.length()).map { cams.getJSONObject(it).optString("name") } to (st != null)
             }
+            HubPrefs.saveCameraNames(this@HubActivity, names)
             hubPages.updateCameras(names, available)
         }
     }
@@ -1353,7 +1425,7 @@ class HubActivity : AppCompatActivity() {
                     else "Tap to talk"
         }
         if(::homeStatus.isInitialized)homeStatus.text=status.text
-        if (s != "idle") { awakeUntil = System.currentTimeMillis() + 60_000; applyNight() }
+        if (s != "idle" && doorHome?.night!=true) { awakeUntil = System.currentTimeMillis() + 60_000; applyNight() }
     }
 
     /** What Ghost last said, in a bubble under Ghost on Home. */
@@ -1369,7 +1441,7 @@ class HubActivity : AppCompatActivity() {
         // These have buttons of their own along the bottom, where the bar would sit.
         val buttons=Ui.galaxy && hubNavigation.page in setOf(HubNavigation.Page.GHOST,HubNavigation.Page.CAMERAS,HubNavigation.Page.SHOPPING,HubNavigation.Page.NOTES,HubNavigation.Page.CALENDAR,HubNavigation.Page.ROOMS)
         musicBar?.visibility=if(galaxy || buttons || hubNavigation.page==HubNavigation.Page.SPOTIFY)View.GONE else View.VISIBLE
-        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
+        if(::hubParticles.isInitialized)hubParticles.visibility=if(embeddedFullscreen || hubNavigation.doorFirst || (hubNavigation.page==HubNavigation.Page.HOME && CompanionPrefs.calmHome(this)))View.GONE else View.VISIBLE
     }
 
     private fun refreshLink(up: Boolean = GhostService.instance?.linkUp == true) {
@@ -1405,7 +1477,8 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Level -> { orb.level = e.value; hubPages.loud(e.value) }
             is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE;hubPages.heard(e.text) }
             is Bus.Event.Said -> { lastSaid.text = e.text;hubPages.said(e.text);homeSays(e.text) }
-            is Bus.Event.Announce -> { stopPhotos(); showBanner(e.text) }
+            is Bus.Event.Door -> rung()
+            is Bus.Event.Announce -> if (doorHome?.announce(e.text) != true) { stopPhotos(); showBanner(e.text) }
             is Bus.Event.Quiet -> refreshQuiet()
             is Bus.Event.Timers -> {hubPages.galaxy?.update();galaxyLists?.update();drawTimers();hubPages.timersChanged()}
             is Bus.Event.TimerRing -> showRing(e.timer, e.text)
@@ -1413,7 +1486,7 @@ class HubActivity : AppCompatActivity() {
             is Bus.Event.Lists -> { hubPages.galaxy?.update(); galaxyLists?.update(); drawLists() }
             is Bus.Event.Notes -> drawNotes()
             is Bus.Event.Alarm -> {
-                securityPage?.alarmChanged(e.msg)
+                securityPage?.alarmChanged(e.msg);doorHome?.alarm(e.msg.optJSONObject("status"))
                 val urgent=HubSecurity.urgent(e.msg)
                 if(urgent && !alarmUrgent && hubPages.onGalaxy)hubPages.select(HubNavigation.Page.SECURITY)
                 alarmUrgent=urgent
@@ -1773,7 +1846,7 @@ class HubActivity : AppCompatActivity() {
 
     // ── presence & Visual ID ─────────────────────────────────────────────────
     private fun startPresence() {
-        if (presence != null || !HubPrefs.presence(this) || !granted(Manifest.permission.CAMERA)) return
+        if (presence != null || doorHome?.night==true || !HubPrefs.presence(this) || !granted(Manifest.permission.CAMERA)) return
         if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
         presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) },
             onPresenceChanged = { value ->
@@ -1838,7 +1911,7 @@ class HubActivity : AppCompatActivity() {
 
     private fun maybeGhostSaver() {
         if(::hubPages.isInitialized && hubPages.mediaBusy){stopGhostSaver();return}
-        if(presencePagesActive() || hubPages.onGalaxy) { stopGhostSaver();return }     // Ghost already has the Galaxy screen
+        if(presencePagesActive() || hubPages.onGalaxy || hubNavigation.doorFirst) { stopGhostSaver();return }     // Ghost already has the Galaxy screen
         if(ghostSaver.visibility==View.VISIBLE) return
         val allowed=GhostIdlePolicy.shouldStart(HubPrefs.ghostSaver(this),
             android.os.SystemClock.elapsedRealtime()-lastActivity,HubPrefs.ghostDelay(this),
@@ -1855,11 +1928,12 @@ class HubActivity : AppCompatActivity() {
         if(!::ghostSaver.isInitialized || ghostSaver.visibility!=View.VISIBLE) return
         ghostSaver.setActive(false)
         main.visibility=View.VISIBLE
-        hubParticles.visibility=if(embeddedFullscreen)View.GONE else View.VISIBLE
+        hubParticles.visibility=if(embeddedFullscreen || hubNavigation.doorFirst)View.GONE else View.VISIBLE
         lastActivity=android.os.SystemClock.elapsedRealtime()
     }
 
     private fun maybePhotos() {
+        if(hubNavigation.doorFirst)return
         if(::hubPages.isInitialized && hubPages.mediaBusy)return
         if (presencePagesActive() || HubPrefs.ghostSaver(this) || photoLayer.visibility == View.VISIBLE || photoAfterMin <= 0 || !HubPrefs.photoFrame(this)) return
         val idle = android.os.SystemClock.elapsedRealtime() - lastActivity > photoAfterMin * 60_000L

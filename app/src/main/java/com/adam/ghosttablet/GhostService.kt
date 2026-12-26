@@ -445,6 +445,7 @@ class GhostService : Service() {
                 else Quiet.urgentNotify(this, msg.optString("title", "Ghost"), msg.optString("text"))
                 Bus.post(Bus.Event.Log("🔒 " + msg.optString("text")))
             }
+            "door_ring" -> doorRing(msg.optString("camera").ifBlank { "Front door" }, "bell", first = true)
             "say" -> if (msg.optBoolean("safety")) safetyAlert(msg)
                 else if (msg.has("camera")) cameraAlert(msg)
                 else deliver("[MESSAGE FROM ${msg.optString("from", "the home server").uppercase()} — say it to the user naturally] " +
@@ -527,9 +528,21 @@ class GhostService : Service() {
             PendingIntent.FLAG_IMMUTABLE) else null
         if (msg.optBoolean("urgent")) Quiet.urgentNotify(this, "📷 $camera", text, tap = tap)
         else caps.notify("📷 $camera", text, tap, high = true)
-        if(msg.has("door"))GalaxyMoments.door=GalaxyMoments.Door(msg.optString("door"),camera,System.currentTimeMillis())
+        if(msg.has("door"))doorRing(camera,msg.optString("door"))
         Bus.post(Bus.Event.Log("📷 $camera: $text"))
         Bus.post(Bus.Event.Announce("📷 $text"))
+    }
+
+    /** Someone's at the door. The first word of a ring comes ahead of who it is, and must not count as a second one. */
+    private fun doorRing(camera: String, kind: String, first: Boolean = false) {
+        val before = GalaxyMoments.door
+        val again = !first && DoorRules.bell(kind) && before != null && DoorRules.bell(before.kind) && System.currentTimeMillis() - before.at < 60_000
+        if (again) return
+        GalaxyMoments.door = GalaxyMoments.Door(kind, camera, System.currentTimeMillis())
+        if (!DoorRules.bell(kind) || !HubPrefs.doorFirst(this)) return
+        Bus.post(Bus.Event.Door(camera))
+        if (!AppState.inForeground) caps.launchFor(Intent(this, HubActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), "Front door")
     }
 
     /** Smoke, gas, a leak or the house alarm: alarm sound through Do Not Disturb, said out loud, shown big on the hub. */

@@ -58,6 +58,15 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
         if(value){recovery.begin(SystemClock.elapsedRealtime());reload()}
         else {removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()}
     }
+    /** How the picture is getting on, in the words of [DoorWatch.ASK]; null when its page doesn't answer. */
+    fun ask(answer:(String?)->Unit) {
+        val page=web
+        if(!active || page==null || pageFailed)return
+        var said=false
+        val late=Runnable {if(!said){said=true;answer(null)}}
+        ui.postDelayed(late,5_000)
+        page.evaluateJavascript(DoorWatch.ASK) {if(!said){said=true;ui.removeCallbacks(late);answer(it?.trim('"'))}}
+    }
     /** Throw the viewer away and open a new one, in case the old one has clogged up. */
     fun fresh() {
         if(!active)return
