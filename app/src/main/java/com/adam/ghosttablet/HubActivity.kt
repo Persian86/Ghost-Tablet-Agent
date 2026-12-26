@@ -255,6 +255,8 @@ class HubActivity : AppCompatActivity() {
         val ring=GalaxyMoments.door ?: return
         if(ring.at==rungAt || !DoorRules.bell(ring.kind) || System.currentTimeMillis()-ring.at>DoorRules.FRESH)return
         rungAt=ring.at
+        // Ghost often says someone is coming up the path just before they press: that must not sit over the door.
+        ui.removeCallbacks(hideBanner);banner.visibility=View.GONE
         stopPhotos();home.openDoor(true)
         if(hubNavigation.page!=HubNavigation.Page.HOME)hubPages.select(HubNavigation.Page.HOME)
         applyNight()
@@ -1446,7 +1448,7 @@ class HubActivity : AppCompatActivity() {
         stopGhostSaver()
         banner.text = text
         banner.visibility = View.VISIBLE
-        awakeUntil = System.currentTimeMillis() + 90_000
+        if (doorHome?.night != true) awakeUntil = System.currentTimeMillis() + 90_000     // at night the words show, but the cameras stay
         applyNight()
         ui.removeCallbacks(hideBanner)
         ui.postDelayed(hideBanner, 45_000)
