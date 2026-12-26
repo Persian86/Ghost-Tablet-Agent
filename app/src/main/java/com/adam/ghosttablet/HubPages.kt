@@ -60,6 +60,7 @@ internal class HubPages(
     private val health=HubHealthPanel(context,retryConnection,settings)
     private val host=FrameLayout(context)
     private val dock=FrameLayout(context)
+    private val childLine=label("",16f)
     // Navigation option F: edge swipes with a peek card, faint edge hints, page dots, a top grab handle.
     private val peekIcon=ImageView(context)
     private val peekTitle=Ui.text(context,"",24f,Ui.TEXT).apply {gravity=Gravity.CENTER}
@@ -277,7 +278,6 @@ internal class HubPages(
         drawRooms();drawCalendar();renderPage()
     }
 
-    private val childLine by lazy {label("",16f)}
     private fun showChildLine() {
         val line=ChildSafe.line(ChildSafe.state,System.currentTimeMillis())
         childLine.text=line;childLine.visibility=if(line.isEmpty())View.GONE else View.VISIBLE
