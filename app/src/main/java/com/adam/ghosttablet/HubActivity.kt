@@ -755,19 +755,19 @@ class HubActivity : AppCompatActivity() {
         ringCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             background = Ui.round(Color.parseColor("#2A1020"), dp(32).toFloat(), Color.parseColor("#FF6B81"), dp(2))
-            setPadding(dp(40), dp(30), dp(40), dp(30)); elevation = dp(16).toFloat(); visibility = View.GONE
+            setPadding(dp(28), dp(28), dp(28), dp(28)); elevation = dp(16).toFloat(); visibility = View.GONE
         }
         ringCard.addView(Ui.icon(this, R.drawable.ic_timer, 56, Color.parseColor("#FF6B81")))
-        ringText = Ui.text(this, "", 34f, Ui.TEXT, Ui.LIGHT).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(22)) }
-        ringCard.addView(ringText)
+        ringText = Ui.text(this, "", 32f, Ui.TEXT, Ui.MEDIUM).apply { gravity = Gravity.CENTER; maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(14), 0, dp(22)) }
+        ringCard.addView(ringText, LinearLayout.LayoutParams(-1, -2))
         val ringBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        ringBtns.addView(bigButton("Stop", Color.parseColor("#FF6B81"), Color.parseColor("#2A0A12")) { stopRinging() })
-        ringBtns.addView(bigButton("+1 min", Ui.SURFACE2, Ui.TEXT) { ringAddTime(60) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(14) })
-        ringBtns.addView(bigButton("Snooze 9", Ui.SURFACE2, Ui.TEXT) { ringAddTime(9 * 60) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(14) })
-        ringCard.addView(ringBtns)
-        root.addView(ringCard, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        for ((n, b) in listOf(bigButton("Stop", Color.parseColor("#FF6B81"), Color.parseColor("#2A0A12")) { stopRinging() },
+            bigButton("+1 min", Ui.SURFACE2, Ui.TEXT) { ringAddTime(60) }, bigButton("Snooze 9", Ui.SURFACE2, Ui.TEXT) { ringAddTime(9 * 60) }).withIndex()) {
+            b.minWidth = 0; b.maxLines = 1; b.setPadding(dp(8), dp(18), dp(8), dp(18))
+            ringBtns.addView(b, LinearLayout.LayoutParams(0, -2, if (n == 0) 1.3f else 1f).apply { if (n > 0) leftMargin = dp(12) })
+        }
+        ringCard.addView(ringBtns, LinearLayout.LayoutParams(-1, -2))
+        root.addView(ringCard, FrameLayout.LayoutParams(ringWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
         // photo frame: the household's photos while nobody's using the hub
         photoLayer = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
@@ -1481,12 +1481,16 @@ class HubActivity : AppCompatActivity() {
             }.setNegativeButton("Close", null).show()
     }
 
+    /** Wide enough for what it says and three buttons, on any screen. */
+    private fun ringWidth() = minOf(dp(580), resources.displayMetrics.widthPixels - dp(40))
+
     private fun showRing(t: JSONObject, text: String) {
         stopPhotos()
         ringText.text = text.ifBlank {
             val label = t.optString("label")
-            if (label.isBlank()) "Time's up" else "${label.replaceFirstChar { it.uppercase() }} — time's up"
+            if (label.isBlank()) "Time's up" else "${label.replaceFirstChar { it.uppercase() }}: time's up"
         }
+        ringCard.layoutParams = ringCard.layoutParams.apply { width = ringWidth() }     // the tablet may have been turned
         ringCard.visibility = View.VISIBLE
         ringCard.tag = t.optString("id")
         awakeUntil = System.currentTimeMillis() + 120_000
