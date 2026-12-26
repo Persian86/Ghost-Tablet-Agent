@@ -1391,8 +1391,8 @@ class HubActivity : AppCompatActivity() {
 
     private fun onBus(e: Bus.Event) {
         // These need the screen: whatever is open over it closes.
-        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera) GalaxyPanel.closeAll()
-        if (e is Bus.Event.Voice) { if (e.state == "idle") GalaxyPanel.asked = false else GalaxyPanel.closeForTalk() }
+        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera) GalaxyPanel.closeNow()
+        if (e is Bus.Event.Voice) { if (e.state == "idle") GalaxyPanel.asked = false else GalaxyPanel.closeAll() }
         when (e) {
             is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
             is Bus.Event.Action -> hubPages.actionFeedback()

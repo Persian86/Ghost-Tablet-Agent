@@ -67,8 +67,8 @@ internal class GalaxyPanel(ctx:Context,private val whole:Boolean=false):Dialog(c
         /** The sheet that's up was asked for out loud, so Ghost talking about it doesn't close it. */
         var asked=false
         /** Ghost started listening or talking. */
-        fun closeForTalk() {if(!asked)closeAll()}
+        fun closeAll() {if(!asked)closeNow()}
         /** Something more important needs the screen. */
-        fun closeAll() {shown.toList().forEach {it.dismiss()}}
+        fun closeNow() {asked=false;shown.toList().forEach {it.dismiss()}}
     }
 }
