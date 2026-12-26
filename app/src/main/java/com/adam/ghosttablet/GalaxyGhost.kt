@@ -76,7 +76,7 @@ internal class GalaxyGhost(ctx:Context,keys:List<GalaxyKey>,go:(String)->Unit,pr
         if(state!="speaking")field.loud(0f)
         talk?.text=if(talking)"Stop talking" else "Talk to Ghost"
         for(t in tricks){t.alpha=if(talking).4f else 1f;t.isEnabled=!talking}
-        line?.text=said.ifBlank {when(state){"idle"->"Say “Hey Ghost”, or tap him";"listening","connecting"->"Go ahead, he's listening";"speaking"->"";else->"Thinking"}}
+        line?.text=said.ifBlank {when(state){"idle"->"Say “Hey Ghost”, or tap him for a tickle";"listening","connecting"->"Go ahead, he's listening";"speaking"->"";else->"Thinking"}}
     }
 }
 
