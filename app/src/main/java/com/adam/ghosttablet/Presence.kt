@@ -52,12 +52,15 @@ class Presence(
     private var useCase: ImageAnalysis? = null
     private val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
         .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-        .setMinFaceSize(0.15f)
+        .setMinFaceSize(0.1f)
         .build())
     @Volatile private var lastCheck = 0L
     @Volatile private var lastSeen = 0L
     @Volatile private var lastSent = 0L
     @Volatile var recognise = true
+    /** Whether the last face sent was matched. Until it is, look again sooner, but not for ever. */
+    @Volatile var known = false
+    @Volatile private var tries = 0
     @Volatile var running = false
         private set
 
@@ -73,7 +76,7 @@ class Presence(
                 provider = p
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(ResolutionSelector.Builder()
-                        .setResolutionStrategy(ResolutionStrategy(Size(640, 480),
+                        .setResolutionStrategy(ResolutionStrategy(Size(1280, 960),
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build())
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
@@ -129,10 +132,10 @@ class Presence(
         val state=room.observe(faces.isNotEmpty(),now)
         if(state!=delivered) { delivered=state;post(ticket){onPresenceChanged(state.present)} }
         val face=faces.maxByOrNull { it.boundingBox.width()*it.boundingBox.height() } ?: return
-        if(now-lastSeen>20_000)post(ticket){onArrive()}
+        if(now-lastSeen>20_000){known=false;tries=0;post(ticket){onArrive()}}
         lastSeen=now
-        if(recognise && now-lastSent>6_000) {
-            lastSent=now
+        if(recognise && now-lastSent>if(!known && tries<8)1_500 else 6_000) {
+            lastSent=now;tries=if(known)0 else tries+1
             crop(frame,face.boundingBox)?.let { if(!closed && ticket==runId)onFace(it) }
         }
     }

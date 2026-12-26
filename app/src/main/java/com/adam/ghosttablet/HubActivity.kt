@@ -1798,6 +1798,7 @@ class HubActivity : AppCompatActivity() {
     private fun identify(jpeg: ByteArray) {
         val r = try { ServerApi(this).identify(jpeg) } catch (_: Exception) { return }
         if (r.optBoolean("disabled")) { facesOn = false; presence?.recognise = false; return }
+        presence?.known = r.optString("for").isNotBlank()
         val who = r.optString("for").takeIf { it.isNotBlank() } ?: return
         ui.post {
             val changed = !who.equals(person, ignoreCase = true)
