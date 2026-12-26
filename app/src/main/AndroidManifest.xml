@@ -63,6 +63,8 @@
         <!-- Toothbrush mode: two minutes of brushing along with Ghost -->
         <activity android:name=".BrushActivity" android:exported="false" android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" android:theme="@style/Theme.Ghost" />
+        <activity android:name=".LookActivity" android:exported="false" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" android:theme="@style/Theme.Ghost" />
         <activity android:name=".GrownUpActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <!-- Visual ID: add a person (Settings → Visual ID & photo frame) -->

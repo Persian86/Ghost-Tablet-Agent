@@ -608,7 +608,7 @@ class MainActivity : AppCompatActivity() {
                 isOn = { HubPrefs.recognise(ctx) }) { on -> HubPrefs.setRecognise(ctx, on) }
             toggle(R.drawable.ic_assistant, "Say hello out loud", "“Good morning, Adam” when they walk up (not at night)",
                 isOn = { HubPrefs.sayHello(ctx) }) { on -> HubPrefs.setSayHello(ctx, on) }
-            link(R.drawable.ic_plus, "Add a person", { "Takes 5 photos. Needs the server's admin password" }) {
+            link(R.drawable.ic_plus, "Add a person", { "Scans their face by itself, like a phone does. Needs the server's admin password" }) {
                 if (!granted(Manifest.permission.CAMERA)) cameraPermission.launch(Manifest.permission.CAMERA)
                 else startActivity(Intent(ctx, EnrolActivity::class.java))
             }
@@ -719,6 +719,11 @@ class MainActivity : AppCompatActivity() {
             cameraFrontPending = front
             cameraVisionPending = true
             cameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
+        if (HubPrefs.galaxy(this)) {
+            startActivity(LookActivity.intent(this))
+            if (intent?.getBooleanExtra("camera", false) == true || intent?.action == Shortcuts.ACTION_LOOK) finish()   // only opened for this
             return
         }
         c.stop()

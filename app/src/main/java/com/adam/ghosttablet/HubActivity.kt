@@ -1386,7 +1386,7 @@ class HubActivity : AppCompatActivity() {
                 if(urgent && !alarmUrgent && hubPages.onGalaxy)hubPages.select(HubNavigation.Page.SECURITY)
                 alarmUrgent=urgent
             }
-            is Bus.Event.Camera -> if (e.on) startActivity(Intent(this, MainActivity::class.java)
+            is Bus.Event.Camera -> if (e.on && hubNavigation.galaxy) startActivity(LookActivity.intent(this)) else if (e.on) startActivity(Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_CONSOLE, true).putExtra("camera", true).putExtra("front", true))
             is Bus.Event.Status -> { lastSaid.text = e.text;hubPages.said(e.text); if (!Prefs.isPaired(this)) { startActivity(Intent(this, MainActivity::class.java)); finish() } }
             is Bus.Event.Log -> {}

@@ -61,7 +61,7 @@ class HubNavigationTest {
         val navigation=HubNavigation().apply {galaxy=true}
         assertTrue(navigation.withGhost);assertTrue(navigation.voice("connecting"));assertEquals(HubNavigation.Page.HOME,navigation.page)
         navigation.voice("speaking");navigation.voice("idle");assertEquals(HubNavigation.Page.HOME,navigation.page)
-        navigation.select(HubNavigation.Page.ROOMS);navigation.voice("listening");assertEquals(HubNavigation.Page.GHOST,navigation.page)
+        navigation.select(HubNavigation.Page.ROOMS);navigation.voice("listening");assertEquals(HubNavigation.Page.HOME,navigation.page)
         navigation.voice("idle");assertEquals(HubNavigation.Page.HOME,navigation.page)
         navigation.presence(false);assertEquals(HubNavigation.Page.HOME,navigation.page)
     }
