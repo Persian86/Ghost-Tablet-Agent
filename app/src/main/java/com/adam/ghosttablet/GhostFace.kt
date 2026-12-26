@@ -145,7 +145,7 @@ class GhostFace(ctx: Context) : FrameLayout(ctx) {
         accent=Season.accent(Ui.ACCENT),season=Season.id(),palette=GhostStyle.palette(context),wisp=GhostStyle.wisp(context),
         translucent=GhostStyle.translucent(context),glasses=dressUp && GhostStyle.glasses(context),bowTie=dressUp && GhostStyle.bowTie(context),temperament=GhostStyle.temperament(context))
     private fun snapshotKey(a:GhostAppearance)=listOf(
-        minOf(width,height)>=240*resources.displayMetrics.density,a.accessory,a.accent,a.season,a.palette,
+        minOf(width,height)>=240*resources.displayMetrics.density,width*4/height.coerceAtLeast(1),a.accessory,a.accent,a.season,a.palette,
         a.wisp,a.translucent,a.glasses,a.bowTie).joinToString("|")
     private fun updatePreview(large:Boolean) {
         val frame=if(large)GhostPreviewFrames.get(snapshotKey(readAppearance())) else null

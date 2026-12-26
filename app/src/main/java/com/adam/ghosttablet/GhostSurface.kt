@@ -36,10 +36,12 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
         if(verified || worker==null) return
         // eglSwapBuffers only submits a buffer. Wait for the TextureView's
         // actual update and check that it contains the character, not a clear.
-        val image=try { getBitmap(16,16) } catch(_:Exception) { null }
+        // In proportion: squeezed into a square, he'd be a sliver on a wide strip and never be noticed.
+        val (sw,sh)=GhostFrameCheck.within(width,height,32,160)
+        val image=try { getBitmap(sw,sh) } catch(_:Exception) { null }
         val visible=if(image!=null) try {
-            val pixels=IntArray(256)
-            image.getPixels(pixels,0,16,0,0,16,16)
+            val pixels=IntArray(sw*sh)
+            image.getPixels(pixels,0,sw,0,0,sw,sh)
             GhostFrameCheck.hasCharacter(pixels)
         } finally { image.recycle() } else false
         if(visible) { verified=true; rememberFrame(); ready() }
@@ -52,12 +54,11 @@ internal class GhostSurface(context: Context, private val renderer: GhostRendere
     private fun rememberFrame() {
         if(width<16 || height<16)return
         // Only this avatar texture is copied, never the Activity or camera.
-        // Keep each process-memory preview bounded to at most 256 x 256.
-        val scale=256f/maxOf(width,height,1)
-        val w=(width*minOf(1f,scale)).toInt().coerceAtLeast(1)
-        val h=(height*minOf(1f,scale)).toInt().coerceAtLeast(1)
+        // Sharp enough to stand in for him while he loads: he is as tall as the short side, whatever the shape.
+        val (w,h)=GhostFrameCheck.within(width,height,360,1280)
         val image=try { getBitmap(w,h) } catch(_:Exception) { null } ?: return
-        val sample=IntArray(256) { n -> image.getPixel(((n%16+.5f)*w/16).toInt().coerceAtMost(w-1),((n/16+.5f)*h/16).toInt().coerceAtMost(h-1)) }
+        val (cols,rows)=GhostFrameCheck.within(w,h,24,120)
+        val sample=IntArray(cols*rows) { n -> image.getPixel(((n%cols+.5f)*w/cols).toInt().coerceAtMost(w-1),((n/cols+.5f)*h/rows).toInt().coerceAtMost(h-1)) }
         if(GhostFrameCheck.hasCharacter(sample)) remember(image,renderer.appearance)
         else image.recycle()
     }
