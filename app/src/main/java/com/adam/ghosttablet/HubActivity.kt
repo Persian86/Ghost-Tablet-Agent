@@ -911,7 +911,7 @@ class HubActivity : AppCompatActivity() {
         val cameras=doorHome                               // at night it's two cameras, whoever is in the room or talking to him
         val dark = isNight() && System.currentTimeMillis() > awakeUntil && cameras?.full != true && (cameras != null || LiveSession.current == null) &&
                 (cameras != null || !(roomPresent==true && presence?.fresh==true)) && !(::hubPages.isInitialized && hubPages.mediaBusy) &&
-                banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
+                (cameras != null || banner.visibility != View.VISIBLE) && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark && cameras==null) View.VISIBLE else View.GONE
         if(cameras!=null && ::hubPages.isInitialized)hubPages.camerasOnly=dark || cameras.full
