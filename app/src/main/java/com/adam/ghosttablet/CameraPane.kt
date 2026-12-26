@@ -52,7 +52,7 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
                         val live = LiveSession.current
                         if (live != null && now - lastSent >= 1_000) {
                             lastSent = now
-                            live.sendFrame(jpeg(img.toBitmap(), img.imageInfo.rotationDegrees))
+                            jpeg(img.toBitmap(), img.imageInfo.rotationDegrees).let { live.sendFrame(it); onFrame?.invoke(it) }
                         }
                     } catch (_: Exception) {
                     } finally {

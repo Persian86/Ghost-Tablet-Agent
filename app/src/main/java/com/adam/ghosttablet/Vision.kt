@@ -20,7 +20,8 @@ class Vision(private val ctx: Context) : PhoneSkill {
 
     override fun declare(d: Decls) {
         d.add("look", "Turn on this tablet's FRONT camera so you can SEE who you're talking to and what they hold up " +
-                "to the screen (a label, a plant, a drawing…). Use it for 'can you see me', 'look at this', 'who's here'. " +
+                "to the screen (a label, a plant, a drawing…). Use it for 'can you see me', 'look at this', 'what am I holding'. For 'who am I' or 'who's here' use " +
+                "who_is_here instead: pictures alone can't tell you who somebody is. " +
                 "Frames start arriving a second later. Turn it off when done. (The tablet is wall-mounted, so its back " +
                 "camera is never used.)",
             "on" to Decls.b("true = camera on, false = off"), required = listOf("on"))

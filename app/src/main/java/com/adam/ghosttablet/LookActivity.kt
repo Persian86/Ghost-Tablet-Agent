@@ -16,6 +16,8 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.view.PreviewView
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -81,8 +83,28 @@ class LookActivity:AppCompatActivity() {
         camera.start(true){said.text=it}
         val live=LiveSession.current
         if(live==null)GhostService.talk(this)
-        else live.injectText("[CAMERA ON — the user is now showing you something through this tablet's front camera. Look at the frames; if they asked about it, answer.]")
+        else lifecycleScope.launch {
+            // Visual ID says who it is; the picture on its own can't.
+            val who=if(HubPrefs.recognise(this@LookActivity))kotlinx.coroutines.withTimeoutOrNull(4_000) {name()} else null
+            live.injectText("[CAMERA ON — the user is now showing you something through this tablet's front camera. Look at the frames; if they asked about it, answer."+
+                (who?.let {" Visual ID recognises $it in front of the camera."} ?: "")+"]")
+        }
         voice(LiveSession.current?.presentationState ?: "connecting")
+    }
+
+    /** Who the first few pictures show, if it's somebody set up in Visual ID. */
+    private suspend fun name():String? {
+        val frames=kotlinx.coroutines.channels.Channel<ByteArray>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        camera.onFrame={frames.trySend(it)}
+        try {
+            repeat(4) {
+                val picture=frames.receive()
+                val r=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {try {ServerApi(this@LookActivity).identify(picture)}catch(_:Exception){null}} ?: return null
+                if(r.optBoolean("disabled"))return null
+                r.optString("for").takeIf {it.isNotBlank()}?.let {return it.take(40)}
+            }
+            return null
+        }finally {camera.onFrame=null}
     }
 
     private fun voice(state:String) {
