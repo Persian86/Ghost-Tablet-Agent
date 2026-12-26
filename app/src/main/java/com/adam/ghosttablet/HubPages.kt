@@ -48,7 +48,9 @@ internal class HubPages(
     /** The Galaxy home screen; without it Home is the classic [dashboard]. */
     val galaxy:GalaxyHome?=null,private val doorPage:View?=null,
     /** With Galaxy on: its own Cameras page, and the margins and buttons it gives to ordinary pages. */
-    private val camerasPage:GalaxyPage?=null,private val framed:(View,String)->View={page,_->page}
+    private val camerasPage:GalaxyPage?=null,private val framed:(View,String)->View={page,_->page},
+    /** With Galaxy on: Ghost's own page, instead of [conversation] and the classic character. */
+    val ghostPage:GalaxyGhost?=null
 ):FrameLayout(context) {
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
     private fun label(s:String,size:Float=18f)=Ui.text(context,s,size,Ui.TEXT,Ui.REGULAR)
@@ -188,7 +190,7 @@ internal class HubPages(
         decorate(gestures) { interacted();ghost.showGestures(gestures) }
         actions.addView(gestures,LinearLayout.LayoutParams(-2,dp(52)).apply {leftMargin=dp(10)})
         conversation.addView(actions,LinearLayout.LayoutParams(-1,-2))
-        pages[HubNavigation.Page.GHOST]=conversation
+        pages[HubNavigation.Page.GHOST]=ghostPage ?: conversation
         pages[HubNavigation.Page.CAMERAS]=camerasPage ?: liveCameras
         pages[HubNavigation.Page.MARQUEE]=marquee
         pages[HubNavigation.Page.YOUTUBE]=youtube
@@ -436,11 +438,11 @@ internal class HubPages(
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int) {
         super.onLayout(changed,left,top,right,bottom)
         val target=when(navigation.page) {
-            HubNavigation.Page.GHOST->viewport
+            HubNavigation.Page.GHOST->if(ghostPage==null)viewport else dock
             HubNavigation.Page.HOME->if(attachedToPages(homeGhost))homeGhost!! else dock
             else->dock
         }
-        ghost.visibility=if(navigation.page!=HubNavigation.Page.GHOST && (navigation.page!=HubNavigation.Page.HOME || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
+        ghost.visibility=if((navigation.page!=HubNavigation.Page.GHOST || ghostPage!=null) && (navigation.page!=HubNavigation.Page.HOME || !attachedToPages(homeGhost)))View.GONE else View.VISIBLE
         val bounds=Rect(0,0,target.width,target.height)
         offsetDescendantRectToMyCoords(target,bounds)
         // Keep FrameLayout's next pass at the real size too, avoiding a 1px
@@ -466,12 +468,13 @@ internal class HubPages(
         gestures.visibility=if(navigation.talking)View.GONE else View.VISIBLE
         action.text=if(navigation.talking)"End conversation" else "Talk to Ghost"
         ghost.contentDescription=if(navigation.talking)"Ghost — tap to end the conversation" else "Ghost — tap to talk"
-        galaxy?.voice(state)
+        galaxy?.voice(state);ghostPage?.voice(state)
         renderPage()
         if(wasTalking && !navigation.talking)marquee.voiceEnded()
     }
     /** "Hey Ghost" was heard: show him, unless he's on the screen already. */
-    fun conversation(){if(!onGalaxy)select(HubNavigation.Page.GHOST)}
+    fun conversation(){if(galaxy==null)select(HubNavigation.Page.GHOST) else if(!onGalaxy && navigation.page!=HubNavigation.Page.GHOST)select(HubNavigation.Page.HOME)}
+    fun loud(level:Float){galaxy?.loud(level);ghostPage?.loud(level)}
     fun roomPresence(present:Boolean?) {
         if(navigation.presence(present,mediaBusy)) {
             if(present==false) { heard.text="";said.text="Say “Ghost” to talk." }
@@ -506,7 +509,7 @@ internal class HubPages(
     fun actionFeedback(){health.render()}
     fun timersChanged(){response.timersChanged()}
     fun said(text:String){said.text=text;updateCaptions();galaxyWords(text)}
-    private fun galaxyWords(text:String){if(CompanionPrefs.captions(context))galaxy?.say(text)}
+    private fun galaxyWords(text:String){if(CompanionPrefs.captions(context)){galaxy?.say(text);ghostPage?.say(text)}}
     fun updateDashboard(data:JSONObject){dashboardData=data;galaxy?.data(data);response.update(data);drawCalendar();drawRooms()}
     fun showLiveCameras(path:String){liveCameras.show(path)}
     fun cameraError(text:String){liveCameras.error(text)}

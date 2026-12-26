@@ -65,6 +65,8 @@ internal class GalaxyField(ctx:Context,speed:Float,spot:GalaxySpot?,failed:()->U
     fun drag(x:Float,y:Float) {queueEvent {sky.flight.drag(x,y)}}
     fun drop(vx:Float,vy:Float) {queueEvent {sky.drop(vx,vy)}}
     fun poke() {queueEvent {sky.poke()}}
+    /** Ask for one of his tricks by name. */
+    fun perform(trick:String) {queueEvent {sky.soul.perform(trick)}}
     /** He looks at whatever was touched, and may fly over to it. */
     fun look(x:Float,y:Float,visit:Boolean=false) {queueEvent {sky.watch(x,y);if(visit)sky.visit(x,y)}}
 
