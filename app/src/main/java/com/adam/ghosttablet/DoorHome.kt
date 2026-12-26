@@ -55,7 +55,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         fun failed()
     }
     override val view get()=this
-    private val field=GalaxyField(activity,GalaxyMotion.speed(activity),GalaxySpot(640f,392f,4.7f,195f,430f,1.62f),{host.failed()}) {}
+    private val field=GalaxyField(activity,GalaxyMotion.speed(activity),GalaxySpot(640f,405f,2.75f,195f,430f,1.62f),{host.failed()}) {}
     private val door=host.door();private val second=host.second()
     private val doorWatch=DoorWatch();private val secondWatch=DoorWatch()
 
@@ -253,9 +253,9 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         date=put(words(21f,SOFT).apply {gravity=Gravity.END;setLineSpacing(0f,1.2f)},if(wide)1090f else 560f,if(wide)34f else 48f,if(wide)162f else 212f,-2f)
         said=put(words(21f,Color.WHITE).apply {
             gravity=Gravity.CENTER_HORIZONTAL;maxLines=3;ellipsize=TextUtils.TruncateAt.END;setLineSpacing(0f,1.15f);accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
-        },if(wide)936f else 420f,if(wide)452f else 850f,if(wide)316f else 352f,82f)
-        haze=put(Haze(context),if(wide)924f else 420f,if(wide)112f else 640f,if(wide)344f else 352f,if(wide)306f else 300f)
-        ghostTap=put(View(context).apply {isFocusable=true;contentDescription="Ghost. Tap to talk to him";setOnClickListener {busy();host.talk()}},if(wide)940f else 440f,if(wide)130f else 640f,312f,if(wide)280f else 200f)
+        },if(wide)936f else 28f,if(wide)452f else 735f,if(wide)316f else 372f,82f)
+        haze=put(Haze(context),if(wide)924f else 420f,if(wide)112f else 612f,if(wide)344f else 352f,if(wide)306f else 328f)
+        ghostTap=put(View(context).apply {isFocusable=true;contentDescription="Ghost. Tap to talk to him";setOnClickListener {busy();host.talk()}},if(wide)940f else 440f,if(wide)130f else 630f,312f,if(wide)280f else 300f)
         val row=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL}
         val kinds=listOf(Card("cameras","Cameras",R.drawable.ic_camera,0xFF8E9BFF),Card("rooms","Room controls",R.drawable.ic_bulb,0xFFFFD46B),Card("people","Family",R.drawable.ic_pin,0xFF4FE6A4),
             Card("security","Security",R.drawable.ic_lock,0xFF4FE6A4),Card("weather","Weather",R.drawable.ic_wx_partly,0xFF58CCFF),Card("pages","Everything else",R.drawable.ic_layers,0xFFB79BFF))
@@ -293,7 +293,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         private val left=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,FADE);private val right=GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,FADE)
         init {importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO}
         override fun onSizeChanged(w:Int,h:Int,oldW:Int,oldH:Int) {
-            val x=w/4;val y=h/5
+            val x=w/6;val y=h/8
             top.setBounds(0,0,w,y);bottom.setBounds(0,h-y,w,h);left.setBounds(0,0,x,h);right.setBounds(w-x,0,w,h)
         }
         override fun onDraw(canvas:android.graphics.Canvas){for(edge in listOf(top,bottom,left,right))edge.draw(canvas)}
@@ -320,7 +320,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
             addView(line,LayoutParams(-1,-1))
             addView(View(context).apply {background=Ui.round(0x26FFFFFF,3*s)},LayoutParams(-1,(5*s).toInt(),Gravity.BOTTOM).apply {setMargins((20*s).toInt(),0,(20*s).toInt(),(10*s).toInt())})
             addView(played,LayoutParams(-1,(5*s).toInt(),Gravity.BOTTOM).apply {setMargins((20*s).toInt(),0,(20*s).toInt(),(10*s).toInt())})
-        },if(wide)936f else 420f,if(wide)421f else 838f,if(wide)316f else 352f,102f)
+        },if(wide)936f else 28f,if(wide)421f else 725f,if(wide)316f else 372f,102f)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -365,7 +365,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         val whole=LayoutParams(-1,-1);val still=LayoutParams(1,1)
         home.forEach {it.visibility=if(full || night)GONE else VISIBLE}
         bar.visibility=if(full)VISIBLE else GONE
-        this.field.layoutParams=if(wide)box(924f,112f,344f,306f) else box(420f,640f,352f,300f)
+        this.field.layoutParams=if(wide)box(924f,112f,344f,306f) else box(420f,612f,352f,328f)
         door.background=Ui.round(Color.BLACK,if(full || big==0)0f else (if(night)18 else 26)*s);second.background=Ui.round(Color.BLACK,if(big==1)0f else 18*s)
         second.visibility=if(night && !full)VISIBLE else GONE
         door.layoutParams=when {
