@@ -24,7 +24,9 @@ internal class WakePause {
         waiting=0
         var word=0;while(i<=db.size && back(i)>=quiet) {i++;word++}
         var before=0;while(i<=db.size && back(i)<quiet) {i++;before++}
-        return word in 2..LONGEST && before>=BEFORE
+        val alone=word in 2..LONGEST && before>=BEFORE
+        if(alone)reset()                                          // the same word doesn't count twice
+        return alone
     }
     /** 1 = the newest. */
     private fun back(n:Int)=db[Math.floorMod(at-n,db.size)]
