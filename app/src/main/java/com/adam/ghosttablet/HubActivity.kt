@@ -214,6 +214,7 @@ class HubActivity : AppCompatActivity() {
         GhostService.start(this)
         if (!granted(Manifest.permission.RECORD_AUDIO)) micPermission.launch(Manifest.permission.RECORD_AUDIO)
         if(intent?.getBooleanExtra("open_marquee",false)==true)hubPages.openMarqueePage()
+        intent?.let(::showAsked)
         if(intent?.getBooleanExtra("open_youtube",false)==true)openYouTube(intent)
         if (intent?.action == Shortcuts.ACTION_TALK && IntentGuard.trusted(this, intent)) ui.postDelayed({ toggleTalk() }, 500)
     }
@@ -253,6 +254,28 @@ class HubActivity : AppCompatActivity() {
         }
     }).also {it.voice(LiveSession.current?.presentationState ?: "idle")}
 
+    /** A sheet somebody asked Ghost for: his own talking doesn't close it. */
+    private var askedPanel=false
+    /** "Show me Spotify": one of our own pages, by the names in [HubPageNames]. */
+    private fun showAsked(from:Intent) {
+        val id=from.getStringExtra(OPEN_PAGE) ?: return
+        from.removeExtra(OPEN_PAGE)
+        if(id !in HubPageNames.ids)return
+        val talking=hubNavigation.talking
+        stopPhotos();stopGhostSaver();awakeUntil=System.currentTimeMillis()+60_000;applyNight()
+        when(id) {
+            "marquee"->hubPages.openMarqueePage()
+            "youtube"->hubPages.openYouTubePage()
+            "fires"->{askedPanel=talking;showFires()}
+            "people"->showPeople()
+            "weather","news"->if(!Ui.galaxy)hubPages.asked(HubNavigation.Page.HOME) else {
+                askedPanel=talking
+                if(id=="weather")GalaxyWeather.show(this) else GalaxyNews.show(this)
+            }
+            "frontdoor"->hubPages.asked(HubNavigation.Page.DOOR)
+            else->hubPages.asked(HubNavigation.Page.values().first {it.name.equals(id,true)})
+        }
+    }
     private fun openGalaxy(id:String) {when(id) {
         "pages"->hubPages.showNavigation()
         "timer"->showUtilities()
@@ -349,6 +372,7 @@ class HubActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if(intent.getBooleanExtra("open_marquee",false))hubPages.openMarqueePage()
+        showAsked(intent)
         if(intent.getBooleanExtra("open_youtube",false))openYouTube(intent)
         if(GhostHome.isHomeIntent(intent)) {
             stopPhotos();stopGhostSaver()
@@ -1369,7 +1393,8 @@ class HubActivity : AppCompatActivity() {
 
     private fun onBus(e: Bus.Event) {
         // These need the screen: whatever is open over it closes.
-        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera || (e is Bus.Event.Voice && e.state != "idle")) GalaxyPanel.closeAll()
+        if (e is Bus.Event.TimerRing || e is Bus.Event.Announce || e is Bus.Event.Alarm || e is Bus.Event.Camera || (e is Bus.Event.Voice && e.state != "idle" && !askedPanel)) GalaxyPanel.closeAll()
+        if (e is Bus.Event.Voice && e.state == "idle") askedPanel = false
         when (e) {
             is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
             is Bus.Event.Action -> hubPages.actionFeedback()
@@ -1859,10 +1884,9 @@ class HubActivity : AppCompatActivity() {
             ui.postDelayed(this, 20_000)
         }
     }
+
+    companion object {
+        /** Which page to open: see [HubPageNames]. */
+        const val OPEN_PAGE="open_page"
+    }
 }
-
-
-
-
-
-

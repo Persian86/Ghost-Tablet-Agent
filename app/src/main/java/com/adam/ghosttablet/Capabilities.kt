@@ -71,7 +71,10 @@ class Capabilities(private val ctx: Context) {
             obj("title" to s("Short title"), "text" to s("The message")), listOf("text"))
         add("speak_on_phone", "Say something out loud through this phone's speaker.",
             obj("text" to s("What to say")), listOf("text"))
-        add("open_app", "Open an app on this phone by name, e.g. WhatsApp, Spotify, Maps.",
+        add("show_page", "Show one of this tablet's own built-in pages. ALWAYS use this for 'show', 'open' or 'go to' any of them: Ghost has " +
+                "his own Spotify, cameras, calendar and so on, and people want those, not the separate apps. It only shows the page; to play a song use play_music.",
+            obj("page" to s("One of: " + HubPageNames.ids.joinToString(", "))), listOf("page"))
+        add("open_app", "Open some OTHER app installed on this tablet, by name, e.g. Maps or a game. Never for Spotify or anything else show_page has.",
             obj("name" to s("App name")), listOf("name"))
         add("open_link", "Open a web page, a file link from the home server, or any URL on this phone.",
             obj("url" to s("The address")), listOf("url"))
@@ -129,7 +132,8 @@ class Capabilities(private val ctx: Context) {
             "flashlight" -> torch(args.optBoolean("on", true))
             "show_notification" -> { notify(args.optString("title", "Ghost"), args.optString("text")); "shown" }
             "speak_on_phone" -> { speak(args.optString("text")); "spoken" }
-            "open_app" -> openApp(args.optString("name"))
+            "show_page" -> showPage(args.optString("page"))
+            "open_app" -> args.optString("name").let { if (HubPageNames.match(it) != null) showPage(it) else openApp(it) }
             "open_link" -> launch(Intent(Intent.ACTION_VIEW, Uri.parse(fixUrl(args.optString("url")))), "Open link")
             "navigate" -> launch(Intent(Intent.ACTION_VIEW,
                 Uri.parse("google.navigation:q=" + Uri.encode(args.optString("destination")))), "Navigate")
@@ -225,6 +229,15 @@ class Capabilities(private val ctx: Context) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         notify("Ghost", "$label — tap to open", pi, high = true)
         return "the phone was in the background, so it shows a notification to tap"
+    }
+
+    /** One of the hub's own pages, not an app. */
+    private fun showPage(name: String): String {
+        val id = HubPageNames.match(name) ?: return "failed: no page called $name. The pages are: ${HubPageNames.ids.joinToString(", ")}"
+        if (id == "youtube" && ChildSafe.blocks("youtube")) return "failed: ${ChildSafe.REFUSED}"
+        val r = launch(Intent(ctx, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(HubActivity.OPEN_PAGE, id), "Show $id")
+        return if (r == "done") "showing the $id page on this tablet" else r
     }
 
     private fun openApp(name: String): String {
