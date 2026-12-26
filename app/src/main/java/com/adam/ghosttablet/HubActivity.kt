@@ -924,6 +924,7 @@ class HubActivity : AppCompatActivity() {
                 banner.visibility != View.VISIBLE && ringCard.visibility != View.VISIBLE
         if(dark) stopGhostSaver()
         night.visibility = if (dark && cameras==null) View.VISIBLE else View.GONE
+        if(cameras!=null && ::hubPages.isInitialized)hubPages.camerasOnly=dark || cameras.full
         if(cameras!=null && ::hubPages.isInitialized && cameras.night!=dark) {
             cameras.night(dark)
             if(dark) {

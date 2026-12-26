@@ -55,7 +55,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         fun failed()
     }
     override val view get()=this
-    private val field=GalaxyField(activity,GalaxyMotion.speed(activity),GalaxySpot(640f,400f,2.6f,195f,430f,1.62f),{host.failed()}) {}
+    private val field=GalaxyField(activity,GalaxyMotion.speed(activity),GalaxySpot(640f,392f,4.7f,195f,430f,1.62f),{host.failed()}) {}
     private val door=host.door();private val second=host.second()
     private val doorWatch=DoorWatch();private val secondWatch=DoorWatch()
 
@@ -75,7 +75,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
     private lateinit var clock:TextView;private lateinit var date:TextView;private lateinit var said:TextView
     private lateinit var doorName:TextView;private lateinit var speak:TextView;private lateinit var ghostTap:View
     private lateinit var title:TextView;private lateinit var note:TextView;private lateinit var hold:TextView
-    private lateinit var bar:LinearLayout;private lateinit var widget:FrameLayout
+    private lateinit var bar:LinearLayout;private lateinit var haze:View;private lateinit var widget:FrameLayout
     private lateinit var song:TextView;private lateinit var band:TextView;private lateinit var art:ImageView;private lateinit var pause:ImageView;private lateinit var played:View
     private var cards=listOf<Pair<TextView,TextView>>();private var home=listOf<View>();private val made=ArrayList<View>()
 
@@ -254,7 +254,8 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         said=put(words(21f,Color.WHITE).apply {
             gravity=Gravity.CENTER_HORIZONTAL;maxLines=3;ellipsize=TextUtils.TruncateAt.END;setLineSpacing(0f,1.15f);accessibilityLiveRegion=ACCESSIBILITY_LIVE_REGION_POLITE
         },if(wide)936f else 420f,if(wide)452f else 850f,if(wide)316f else 352f,82f)
-        ghostTap=put(View(context).apply {isFocusable=true;contentDescription="Ghost. Tap to talk to him";setOnClickListener {busy();host.talk()}},if(wide)940f else 440f,if(wide)130f else 640f,312f,if(wide)300f else 200f)
+        haze=put(Haze(context),if(wide)924f else 420f,if(wide)112f else 640f,if(wide)344f else 352f,if(wide)306f else 300f)
+        ghostTap=put(View(context).apply {isFocusable=true;contentDescription="Ghost. Tap to talk to him";setOnClickListener {busy();host.talk()}},if(wide)940f else 440f,if(wide)130f else 640f,312f,if(wide)280f else 200f)
         val row=LinearLayout(context).apply {orientation=LinearLayout.VERTICAL}
         val kinds=listOf(Card("cameras","Cameras",R.drawable.ic_camera,0xFF8E9BFF),Card("rooms","Room controls",R.drawable.ic_bulb,0xFFFFD46B),Card("people","Family",R.drawable.ic_pin,0xFF4FE6A4),
             Card("security","Security",R.drawable.ic_lock,0xFF4FE6A4),Card("weather","Weather",R.drawable.ic_wx_partly,0xFF58CCFF),Card("pages","Everything else",R.drawable.ic_layers,0xFFB79BFF))
@@ -281,10 +282,23 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         speak=put(words(21f,Color.rgb(11,13,28),true).apply {
             text="Speak";gravity=Gravity.CENTER;background=Ui.round(Color.rgb(238,240,255),30*s);isFocusable=true;contentDescription="Speak at the front door";setOnClickListener {openDoor(false)}
         },0f,0f,150f,60f)
-        home=listOf(clock,date,said,ghostTap,row,widget)
+        home=listOf(clock,date,said,haze,ghostTap,row,widget)
         furnishDoor()
     }
     private class Card(val id:String,val title:String,val icon:Int,tint:Long) {val tint=tint.toInt()}
+
+    /** His window fades into the screen instead of ending in a straight edge. */
+    private class Haze(c:Context):View(c) {
+        private val top=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,FADE);private val bottom=GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,FADE)
+        private val left=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,FADE);private val right=GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,FADE)
+        init {importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_NO}
+        override fun onSizeChanged(w:Int,h:Int,oldW:Int,oldH:Int) {
+            val x=w/4;val y=h/5
+            top.setBounds(0,0,w,y);bottom.setBounds(0,h-y,w,h);left.setBounds(0,0,x,h);right.setBounds(w-x,0,w,h)
+        }
+        override fun onDraw(canvas:android.graphics.Canvas){for(edge in listOf(top,bottom,left,right))edge.draw(canvas)}
+        private companion object {val FADE=intArrayOf(GalaxyHome.SKY,GalaxyHome.SKY and 0xFFFFFF)}
+    }
 
     private fun furnishMusic() {
         song=words(20f,Color.WHITE,true).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END};band=words(16f,Color.rgb(185,216,200)).apply {maxLines=1;ellipsize=TextUtils.TruncateAt.END}
@@ -351,7 +365,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         val whole=LayoutParams(-1,-1);val still=LayoutParams(1,1)
         home.forEach {it.visibility=if(full || night)GONE else VISIBLE}
         bar.visibility=if(full)VISIBLE else GONE
-        this.field.layoutParams=if(wide)box(924f,110f,344f,430f) else box(420f,640f,352f,300f)
+        this.field.layoutParams=if(wide)box(924f,112f,344f,306f) else box(420f,640f,352f,300f)
         door.background=Ui.round(Color.BLACK,if(full || big==0)0f else (if(night)18 else 26)*s);second.background=Ui.round(Color.BLACK,if(big==1)0f else 18*s)
         second.visibility=if(night && !full)VISIBLE else GONE
         door.layoutParams=when {
@@ -361,7 +375,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
             else->if(wide)box(28f,28f,880f,495f) else box(28f,180f,744f,419f)
         }
         second.layoutParams=when {big==1->whole;big==0->still;else->if(wide)box(646f,174f,634f,452f) else box(0f,650f,800f,460f)}
-        doorName.layoutParams=if(full)box(28f,24f,-2f,-2f) else if(wide)box(46f,46f,-2f,-2f) else box(46f,198f,-2f,-2f)
+        doorName.layoutParams=if(full)LayoutParams(-2,-2).apply {leftMargin=(28*s).toInt();topMargin=(24*s).toInt()} else if(wide)box(46f,46f,-2f,-2f) else box(46f,198f,-2f,-2f)
         speak.layoutParams=if(wide)box(738f,443f,150f,60f) else box(602f,519f,150f,60f)
         val dim=if(night && !full)NIGHT_DIM else 1f
         door.alpha=dim;second.alpha=dim

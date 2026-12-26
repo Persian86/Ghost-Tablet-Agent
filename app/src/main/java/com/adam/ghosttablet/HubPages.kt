@@ -102,12 +102,12 @@ internal class HubPages(
     private val liveCameras=HubLiveCameras(context,request=allCameras)
     private val marquee=HubMarquee(context,openMarquee) {full->
         movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
-        health.playback=full
+        strip()
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
     private val youtube=HubYouTube(context) {full->
         movieFullscreen=full;indicators.visibility=View.GONE;edgeChrome()
-        health.playback=full
+        strip()
         requestLayout()
     }.apply {onPlaybackStarted={if(navigation.talking)endTalk()}}
     val mediaBusy:Boolean get()=(navigation.page==HubNavigation.Page.MARQUEE && marquee.busy) ||
@@ -120,6 +120,10 @@ internal class HubPages(
     fun youtubeBack()=navigation.page==HubNavigation.Page.YOUTUBE && youtube.back()
     fun openMarqueePage(){hideNavigation();interacted();marquee.openLibrary();navigation.openMarquee();renderPage()}
     val mediaFullscreen:Boolean get()=movieFullscreen
+    /** Only cameras on the screen (the bell, or night): no connection strip over them. */
+    var camerasOnly=false
+        set(value){if(field!=value){field=value;strip()}}
+    private fun strip(){health.playback=movieFullscreen || (camerasOnly && navigation.page==HubNavigation.Page.HOME)}
     fun pageNavigationTouch(x:Float,y:Float):Boolean {
         if(indicators.visibility!=View.VISIBLE)return false
         val rect=Rect();return indicators.getGlobalVisibleRect(rect) && rect.contains(x.toInt(),y.toInt())
@@ -396,6 +400,7 @@ internal class HubPages(
     }
     private fun renderPage() {
         health.page(navigation.page==HubNavigation.Page.HOME)
+        strip()
         indicators.show(navigation.page)
         pages.forEach { (page,view)->view.visibility=if(page==navigation.page)View.VISIBLE else View.GONE }
         // Home keeps its space for the dashboard; talk still opens the full Ghost page.
