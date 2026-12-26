@@ -168,8 +168,6 @@ class Messaging(private val ctx: Context) : PhoneSkill {
     }
 
     companion object {
-        val PERMISSIONS = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS,
-            Manifest.permission.CALL_PHONE)
         /** Never usable by other devices. */
         val PRIVATE = setOf("read_messages", "reply_to_message", "find_contact", "send_text", "call")
     }

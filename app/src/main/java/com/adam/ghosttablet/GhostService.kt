@@ -541,7 +541,7 @@ class GhostService : Service() {
         GalaxyMoments.door = GalaxyMoments.Door(kind, camera, System.currentTimeMillis())
         if (!DoorRules.bell(kind) || !HubPrefs.doorFirst(this)) return
         Bus.post(Bus.Event.Door(camera))
-        if (!AppState.inForeground) caps.launchFor(Intent(this, HubActivity::class.java)
+        if (!AppState.hub) caps.launchFor(Intent(this, HubActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), "Front door")
     }
 

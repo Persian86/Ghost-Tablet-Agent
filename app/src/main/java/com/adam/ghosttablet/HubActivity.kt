@@ -463,7 +463,7 @@ class HubActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if((hubPages.galaxy!=null)!=HubPrefs.galaxy(this) || (doorHome!=null)!=HubPrefs.doorFirst(this)){recreate();return}     // changed in Settings
-        AppState.inForeground = true
+        AppState.inForeground = true;AppState.hub = true
         MarqueeVoiceBridge.attach({hubPages.handleMarqueeVoice(it)},{hubPages.cancelMarqueeVoice(it)})
         orb.attentionEnabled=CompanionPrefs.attention(this)
         applyAmbientEffects()
@@ -490,7 +490,7 @@ class HubActivity : AppCompatActivity() {
         super.onPause()
         ChildSafe.watchers-=childWatch
         MarqueeVoiceBridge.detach()
-        AppState.inForeground = false
+        AppState.inForeground = false;AppState.hub = false
         pullNavigation.end();pageSwipe.end()
         val peeking=edgeDrag.dragging;edgeDrag.end(0f)
         if(::hubPages.isInitialized){if(peeking)hubPages.endPeek(edgeDirection,false);hubPages.hideNavigation();hubPages.pauseEmbeddedPages()}
@@ -690,21 +690,9 @@ class HubActivity : AppCompatActivity() {
         weatherPanel.addView(weatherBody,LinearLayout.LayoutParams(-1,0,1f))
         renderFire(null)
 
-        fun householdCard(title:String,icon:Int,content:LinearLayout,add:(()->Unit)?=null):LinearLayout {
-            val card=panel()
-            card.addView(if(add==null)heading(title,icon) else headingWithAdd(title,icon,"Add to $title",add))
-            card.addView(ScrollView(this).apply {isVerticalScrollBarEnabled=false;addView(content)},LinearLayout.LayoutParams(-1,0,1f))
-            return card
-        }
         agenda=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         notesBox=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
         listBox=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
-        val todayCard=householdCard("Today",R.drawable.ic_calendar,agenda)
-        val notesCard=householdCard("Notes",R.drawable.ic_note,notesBox){askNote()}
-        val shoppingCard=householdCard("Shopping",R.drawable.ic_cart,listBox){askListItem()}
-        // The Home cards are previews: tapping one opens its full page.
-        notesCard.isClickable=true;notesCard.setOnClickListener {hubPages.select(HubNavigation.Page.NOTES)}
-        shoppingCard.isClickable=true;shoppingCard.setOnClickListener {hubPages.select(HubNavigation.Page.SHOPPING)}
         notesBoard=HubNotesBoard(this,add={noteComposer(it)},done={id->noteDone(id)},loadInk={name,show->loadInk(name,show)})
         shoppingBoard=HubShoppingBoard(this,add={shoppingComposer(it)},pantry={openPantry()},
             tick={id->listItem(id,done=true)},remove={id->listItem(id,done=false,delete=true)})
@@ -1499,12 +1487,6 @@ class HubActivity : AppCompatActivity() {
     }
 
     // ── household: timers, notes, shopping ───────────────────────────────────
-    private fun headingWithAdd(s: String, icon: Int, what: String, onAdd: () -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(heading(s, icon), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(Ui.iconButton(this@HubActivity, R.drawable.ic_plus, what, 36, Ui.SURFACE2, Ui.TEXT2) { onAdd() },
-            LinearLayout.LayoutParams(dp(36), dp(36)))
-    }
 
     private fun bigButton(text: String, bg: Int, fg: Int, onTap: () -> Unit) =
         Ui.text(this, text, 22f, fg, Ui.MEDIUM).apply {
@@ -1707,7 +1689,6 @@ class HubActivity : AppCompatActivity() {
         }
     }
 
-    private fun askListItem() = shoppingComposer(HubComposer.Mode.TYPE)
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     private fun interacted() {
@@ -1806,7 +1787,6 @@ class HubActivity : AppCompatActivity() {
         if (shown.size > 4) notesBox.addView(tv("+ ${shown.size - 4} more — ask Ghost to read them", 13f, Ui.DIM).apply { setPadding(0, dp(6), 0, 0) })
     }
 
-    private fun askNote() = noteComposer(HubComposer.Mode.TYPE)
 
     // ── notes: type, say, write (pen/finger) ────────────────────────────────
     private fun noteComposer(mode: HubComposer.Mode) {
