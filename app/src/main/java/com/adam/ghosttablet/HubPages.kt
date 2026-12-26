@@ -387,9 +387,11 @@ internal class HubPages(
         content.addView(label(title,28f))
         content.addView(label(description,15f).apply { setTextColor(Ui.DIM);setPadding(0,dp(6),0,dp(16)) })
     }
-    fun select(page:HubNavigation.Page) {
+    /** Somebody asked Ghost for this page, so it stays when he has finished talking. */
+    fun asked(page:HubNavigation.Page)=select(page,true)
+    fun select(page:HubNavigation.Page,asked:Boolean=false) {
         val alreadyCameras=navigation.page==HubNavigation.Page.CAMERAS
-        hideNavigation();interacted();navigation.select(page);renderPage()
+        hideNavigation();interacted();if(asked)navigation.asked(page) else navigation.select(page);renderPage()
         if(page==HubNavigation.Page.CAMERAS) {refreshCameras();if(alreadyCameras)liveCameras.reload()}
     }
     private fun renderPage() {

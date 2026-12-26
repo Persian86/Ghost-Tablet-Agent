@@ -19,6 +19,8 @@ internal class HubNavigation {
     }
     fun openMarquee(){page=Page.MARQUEE;voiceReturn=if(talking)Page.MARQUEE else null}
     fun openYouTube(){page=Page.YOUTUBE;voiceReturn=if(talking)Page.YOUTUBE else null}
+    /** Asked for out loud: it stays up when the conversation ends. */
+    fun asked(value:Page){select(value);voiceReturn=if(talking && value!=Page.HOME)value else null}
     fun select(value:Page){page=if(value==Page.DOOR && !galaxy)Page.HOME else value;if(value!=Page.GHOST)voiceReturn=null}
     fun home(hasSession:Boolean) {voiceReturn=null;page=if(hasSession)ghostPage else Page.HOME}
     fun swipe(direction:Int) {
