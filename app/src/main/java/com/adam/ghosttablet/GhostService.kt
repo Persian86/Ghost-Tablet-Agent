@@ -521,7 +521,7 @@ class GhostService : Service() {
         if (live != null) {
             live.injectText("[CAMERA ALERT from the $camera camera — tell the user right away, in a sentence] $text")
         } else {
-            scope.launch(Dispatchers.IO) { GhostVoice.say(this@GhostService, api, text) { caps.speak(it) } }
+            scope.launch(Dispatchers.IO) { GhostVoice.say(this@GhostService, api, text) { caps.plainVoice(it) } }
         }
         val tap = if (pic.startsWith("/files/")) PendingIntent.getActivity(this, (System.currentTimeMillis() % 100000).toInt(),
             Intent(Intent.ACTION_VIEW, android.net.Uri.parse(api.fileUrl(pic))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -551,7 +551,7 @@ class GhostService : Service() {
         Quiet.urgentNotify(this, "⚠ Safety alert", text, safety = true)
         val live = LiveSession.current
         if (live != null) live.injectText("[SAFETY ALERT — tell everyone in the room immediately and clearly] $text")
-        else scope.launch(Dispatchers.IO) { GhostVoice.say(this@GhostService, api, "Safety alert. $text") { caps.speak(it) } }
+        else scope.launch(Dispatchers.IO) { GhostVoice.say(this@GhostService, api, "Safety alert. $text") { caps.plainVoice(it) } }
         Bus.post(Bus.Event.Log("⚠ $text"))
         Bus.post(Bus.Event.Announce("⚠ $text"))
     }
@@ -561,7 +561,7 @@ class GhostService : Service() {
         if (live != null) {
             live.injectText(prompt)
         } else {
-            scope.launch(Dispatchers.IO) { GhostVoice.say(this@GhostService, api, plain) { caps.speak(it) } }
+            scope.launch(Dispatchers.IO) { GhostVoice.say(this@GhostService, api, plain) { caps.plainVoice(it) } }
             caps.notify("Ghost", plain)
         }
         Bus.post(Bus.Event.Log("📣 $plain"))

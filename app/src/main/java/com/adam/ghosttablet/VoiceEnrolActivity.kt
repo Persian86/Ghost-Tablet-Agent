@@ -115,7 +115,7 @@ class VoiceEnrolActivity:AppCompatActivity() {
                 said=index                                   // after one miss, just let them say it again
                 hint.text="Listen to Ghost first"
                 withContext(Dispatchers.IO){GhostVoice.say(this@VoiceEnrolActivity,ServerApi(this@VoiceEnrolActivity),phrases[index]){
-                    (caps ?: Capabilities(applicationContext).also {c->caps=c}).speak(it);Thread.sleep(1_500L+it.length*70L)}}
+                    (caps ?: Capabilities(applicationContext).also {c->caps=c}).plainVoice(it);Thread.sleep(1_500L+it.length*70L)}}
                 kotlinx.coroutines.delay(300)
             }
             hint.text="Now you say it"
