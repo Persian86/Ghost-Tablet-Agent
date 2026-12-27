@@ -10,7 +10,7 @@ internal class HubHealthPanel(context:Context,private val retry:()->Unit,private
     var playback=false
         set(value){field=value;render()}
     private var connection=ConnectionHealth()
-    private var savedHome=false
+    private val savedHome=SavedHome()
     private var homeVisible=true
     private val linkText=Ui.text(context,"",14f,Ui.TEXT).apply {maxLines=3}
     private val actionText=Ui.text(context,"",14f,Ui.TEXT).apply {maxLines=4}
@@ -36,16 +36,17 @@ internal class HubHealthPanel(context:Context,private val retry:()->Unit,private
         visibility=GONE
     }
     fun connection(value:ConnectionHealth){connection=value;render()}
-    fun home(saved:Boolean){savedHome=saved;render()}
+    fun home(saved:Boolean){savedHome.set(saved,android.os.SystemClock.elapsedRealtime());render()}
     fun page(home:Boolean){homeVisible=home;render()}
     fun render() {
         removeCallbacks(tick)
         if(playback){visibility=GONE;return}
         val now=android.os.SystemClock.elapsedRealtime()
         val problem=connection.phase!="online"
-        val showHome=homeVisible && savedHome
+        val old=if(homeVisible)savedHome.message(now) else null
+        val showHome=old!=null
         linkRow.visibility=if(problem || showHome)VISIBLE else GONE
-        linkText.text=if(problem)connection.message(now) else "Showing saved Home information · refresh to check for changes"
+        linkText.text=if(problem)connection.message(now) else old.orEmpty()
         retryButton.text=if(connection.phase=="signin")"Settings" else if(connection.phase=="approval")"Check again" else "Retry"
         val receipt=CompanionActions.state.snapshot(now)
         actionRow.visibility=if(receipt!=null)VISIBLE else GONE

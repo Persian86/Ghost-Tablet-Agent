@@ -19,6 +19,18 @@ internal class ConnectionRetry(private val gap:Long=5000L) {
     }
 }
 
+/** Whether Home is showing information that couldn't be refreshed. One missed refresh isn't worth a message: it tries again in seconds. */
+internal class SavedHome {
+    private var since:Long?=null
+    fun set(saved:Boolean,now:Long) {since=if(saved)since ?: now else null}
+    /** What to show, or null while there's nothing worth saying. */
+    fun message(now:Long):String? {
+        val minutes=(now-(since ?: return null))/60_000L
+        return if(minutes<QUIET_MINUTES)null else "Home hasn't updated for $minutes minutes. Still trying."
+    }
+    private companion object {const val QUIET_MINUTES=3L}
+}
+
 /** One transient receipt, without arguments or raw tool text. Nothing is written to disk. */
 internal class ActionFeedback {
     data class Receipt(val id:String,val phase:String,val label:String,val detail:String,val at:Long) {
