@@ -13,6 +13,10 @@ class HubPageNamesTest {
             assertEquals(said,id,HubPageNames.match(said))
         for(id in HubPageNames.ids)assertEquals(id,HubPageNames.match(id))
     }
+    @Test fun theMapIsWhereTheFamilyIsAndNotHomeAssistant() {
+        for(said in listOf("map","the map","Maps","live map","map page","family map","the family","where everyone is"))assertEquals(said,"people",HubPageNames.match(said))
+        assertEquals("fires",HubPageNames.match("fire map"));assertEquals("rooms",HubPageNames.match("floor plan"));assertNull(HubPageNames.match("Google Maps"))
+    }
     @Test fun everyPlainPageExists() {
         val sheets=setOf("weather","news","people","fires","frontdoor")
         for(id in HubPageNames.ids-sheets)assertTrue(id,HubNavigation.Page.values().any {it.name.equals(id,true)})

@@ -14,7 +14,7 @@ internal object HubPageNames {
         "shopping" to listOf("shopping","shoppinglist","lists","todolist","todo"),
         "calendar" to listOf("calendar"),
         "notes" to listOf("notes","familynotes"),
-        "people" to listOf("people","family","familymap","life360"),
+        "people" to listOf("people","family","map","maps","familymap","livemap","locationmap","trackingmap","mapofeveryone","location","locations","familylocation","familylocations","everyone","whereeveryoneis","life360"),
         "security" to listOf("security","alarm","housealarm"),
         "weather" to listOf("weather","forecast","weatherforecast"),
         "news" to listOf("news","headlines"),

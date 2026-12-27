@@ -74,9 +74,10 @@ class Capabilities(private val ctx: Context) {
         add("speak_on_phone", "Say something out loud through this phone's speaker.",
             obj("text" to s("What to say")), listOf("text"))
         add("show_page", "Show one of this tablet's own built-in pages. ALWAYS use this for 'show', 'open' or 'go to' any of them: Ghost has " +
-                "his own Spotify, cameras, calendar and so on, and people want those, not the separate apps. It only shows the page; to play a song use play_music.",
+                "his own Spotify, cameras, calendar and so on, and people want those, not the separate apps. It only shows the page; to play a song use play_music. " +
+                "'The map' is people: the live map of where the family is. rooms is Home Assistant and its floor plan, only when they ask for that.",
             obj("page" to s("One of: " + HubPageNames.ids.joinToString(", "))), listOf("page"))
-        add("open_app", "Open some OTHER app installed on this tablet, by name, e.g. Maps or a game. Never for Spotify or anything else show_page has.",
+        add("open_app", "Open some OTHER app installed on this tablet, by name, e.g. Google Maps or a game. Never for Spotify, the map or anything else show_page has.",
             obj("name" to s("App name")), listOf("name"))
         add("open_link", "Open a web page, a file link from the home server, or any URL on this phone.",
             obj("url" to s("The address")), listOf("url"))
@@ -245,7 +246,8 @@ class Capabilities(private val ctx: Context) {
 
     /** One of the hub's own pages, not an app. */
     private fun showPage(name: String): String {
-        val id = HubPageNames.match(name) ?: return "failed: no page called $name. The pages are: ${HubPageNames.ids.joinToString(", ")}"
+        val id = HubPageNames.match(name) ?: return "failed: no page called $name, so nothing was opened. Don't open a different one instead: say so, or ask which they mean. " +
+            "The pages are: ${HubPageNames.ids.joinToString(", ")}"
         if (id == "youtube" && ChildSafe.blocks("youtube")) return "failed: ${ChildSafe.REFUSED}"
         if (id in DoorRules.LEFT_OUT && HubPrefs.doorFirst(ctx)) return "that page isn't on this tablet. Look it up and tell them out loud instead."
         val r = launch(Intent(ctx, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
