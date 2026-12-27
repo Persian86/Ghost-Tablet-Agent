@@ -344,7 +344,7 @@ class HubActivity : AppCompatActivity() {
         "music","spotify"->hubPages.select(HubNavigation.Page.SPOTIFY)
         "brush"->showBrushing()
         "people"->showPeople();"fires"->showFires()
-        else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.ROOMS)
+        else->hubPages.select(HubNavigation.Page.values().firstOrNull {it.name.equals(id,true)} ?: HubNavigation.Page.HOME)
     }}
     /** The buttons beside every page but Home, which has its own. */
     private val galaxyKeys get()=if(hubNavigation.doorFirst)listOf(
