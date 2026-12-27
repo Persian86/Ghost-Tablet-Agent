@@ -142,7 +142,7 @@ class Capabilities(private val ctx: Context) {
             "ring_phone" -> ring()
             "flashlight" -> torch(args.optBoolean("on", true))
             "show_notification" -> { notify(args.optString("title", "Ghost"), args.optString("text")); "shown" }
-            "speak_on_phone" -> { speak(args.optString("text")); "spoken" }
+            "speak_on_phone" -> args.optString("text").let { words -> Thread { speak(words) }.start(); "saying it" }
             "scan_face" -> FaceEyes.scan()
             "show_page" -> showPage(args.optString("page"))
             "open_app" -> args.optString("name").let { if (HubPageNames.match(it) != null) showPage(it) else openApp(it) }
@@ -290,7 +290,14 @@ class Capabilities(private val ctx: Context) {
         return "ringing for 20 seconds"
     }
 
+    /** Out loud in Ghost's own voice; it gives way if somebody starts talking to him. Blocks, so not on the main thread. */
     fun speak(text: String) {
+        val quiet = LiveSession.current == null
+        GhostVoice.say(ctx, ServerApi(ctx), text, { !quiet || LiveSession.current == null }) { plainVoice(it) }
+    }
+
+    /** Android's own voice: for when Ghost's can't be made, and for words that must not leave this tablet. */
+    fun plainVoice(text: String) {
         val latch = CountDownLatch(1)
         onMain {
             val t = tts

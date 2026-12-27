@@ -175,7 +175,6 @@ class HubActivity : AppCompatActivity() {
     private var photoIdsAt = 0L
     private var photoIndex = 0
     private var photoShowingA = true
-    private var tts: android.speech.tts.TextToSpeech? = null
     private var wakeListening = false
     private var awakeUntil = 0L
     private var plugged = false
@@ -507,7 +506,6 @@ class HubActivity : AppCompatActivity() {
     override fun onDestroy() {
         Season.unwatch(seasonWatch)
         super.onDestroy()
-        tts?.shutdown(); tts = null
     }
 
     /** Any touch counts as someone using the hub: it ends the photo frame and resets the idle clock. */
@@ -1883,7 +1881,7 @@ class HubActivity : AppCompatActivity() {
             greetLbl.visibility = View.VISIBLE
             if (changed) { drawNotes(); HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } } }
             if (greet.isNotBlank() && HubPrefs.sayHello(this) && LiveSession.current == null && !isNight())
-                speak(greet + if (mine > 0) ". You've got $mine note${if (mine == 1) "" else "s"}." else ".")
+                greetAloud(greet + if (mine > 0) ". You've got $mine note${if (mine == 1) "" else "s"}." else ".")
         }
     }
 
@@ -1894,12 +1892,13 @@ class HubActivity : AppCompatActivity() {
         HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
     }
 
-    private fun speak(text: String) {
-        val t = tts
-        if (t != null) { t.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "greet"); return }
-        tts = android.speech.tts.TextToSpeech(this) { ok ->
-            if (ok == android.speech.tts.TextToSpeech.SUCCESS) tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "greet")
-        }
+    /** Hello in Ghost's own voice. If it can't be made in time it stays on the screen: better quiet than somebody else's voice. */
+    private fun greetAloud(text: String) {
+        val late = android.os.SystemClock.elapsedRealtime() + 20_000
+        Thread {
+            GhostVoice.say(applicationContext, ServerApi(applicationContext), text,
+                { AppState.hub && LiveSession.current == null && android.os.SystemClock.elapsedRealtime() < late }) { }
+        }.start()
     }
 
     // ── photo frame ──────────────────────────────────────────────────────────
