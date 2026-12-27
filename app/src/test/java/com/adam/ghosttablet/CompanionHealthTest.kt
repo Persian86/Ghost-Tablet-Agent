@@ -61,4 +61,12 @@ class CompanionHealthTest {
         val state=ActionFeedback();state.begin("one","Home action",0);state.finish("one","confirmed","x".repeat(100),"y".repeat(1000)+"\n",1)
         assertEquals(80,state.snapshot(2)!!.label.length);assertEquals(240,state.snapshot(2)!!.detail.length)
     }
+    @Test fun savedHomeOnlySpeaksUpWhenRefreshingKeepsFailing() {
+        val home=SavedHome();assertNull(home.message(0))
+        home.set(true,1_000);assertNull(home.message(60_000))
+        home.set(true,100_000)                                  // a second miss doesn't start the count again
+        assertTrue(home.message(181_000)!!.contains("3 minutes"))
+        home.set(false,190_000);assertNull(home.message(900_000))
+        home.set(true,900_000);assertNull(home.message(901_000))
+    }
 }

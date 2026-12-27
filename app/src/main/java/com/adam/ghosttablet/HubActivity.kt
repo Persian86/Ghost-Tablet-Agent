@@ -1879,7 +1879,7 @@ class HubActivity : AppCompatActivity() {
             greetLbl.text = (greet.ifBlank { "Hi ${who.substringBefore(' ')}" }) +
                     if (mine > 0) "  ·  $mine note${if (mine == 1) "" else "s"} for you" else ""
             greetLbl.visibility = View.VISIBLE
-            if (changed) { drawNotes(); HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } } }
+            if (changed) { drawNotes(); HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } } }
             if (greet.isNotBlank() && HubPrefs.sayHello(this) && LiveSession.current == null && !isNight())
                 greetAloud(greet + if (mine > 0) ". You've got $mine note${if (mine == 1) "" else "s"}." else ".")
         }
@@ -1889,7 +1889,7 @@ class HubActivity : AppCompatActivity() {
         person = null; personAgenda = JSONArray()
         greetLbl.visibility = View.GONE
         drawNotes()
-        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it));hubPages.savedHome(true) } catch (_: Exception) { } }
+        HubPrefs.lastDashboard(this)?.let { try { render(JSONObject(it)) } catch (_: Exception) { } }
     }
 
     /** Hello in Ghost's own voice. If it can't be made in time it stays on the screen: better quiet than somebody else's voice. */
