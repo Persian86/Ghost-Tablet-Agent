@@ -1557,6 +1557,7 @@ class HubActivity : AppCompatActivity() {
                 }
                 watchAt=now;watchDrawn=drawn
             }
+            checkPresence()
             ui.postDelayed(this,2_000)
         }
     }
@@ -1827,9 +1828,22 @@ class HubActivity : AppCompatActivity() {
     private val childWatch:(ChildSafe.State)->Unit={if(::hubPages.isInitialized)hubPages.childSafety(it)}
 
     // ── presence & Visual ID ─────────────────────────────────────────────────
+    private var presenceAt = 0L
+    private val PRESENCE_RETRY = 20_000L
+    /** The camera can be refused or stop by itself, for one while another screen lets go of it. Try again rather than stay blind. */
+    private fun checkPresence() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - presenceAt < PRESENCE_RETRY) return
+        if (presence?.fresh == true) return
+        presence?.close(); presence = null; roomPresent = null
+        startPresence()
+    }
+
     private fun startPresence() {
         if (presence != null || doorHome?.night==true || !HubPrefs.presence(this) || !granted(Manifest.permission.CAMERA)) return
-        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        // Not the lifecycle: it only says RESUMED after onResume has finished, so asking from there was always turned down.
+        if (!AppState.hub) return
+        presenceAt = android.os.SystemClock.elapsedRealtime()
         presence = Presence(this, this, onArrive = { someoneArrived() }, onFace = { identify(it) },
             onPresenceChanged = { value ->
                 roomPresent=value

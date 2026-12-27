@@ -29,8 +29,8 @@ import kotlin.math.min
  * face to Ghost Server, which works out who it is. That happens at most every few
  * seconds, and photos are never stored.
  *
- * Runs only while the hub screen is open; it stops when you open the console (which
- * has its own camera) or leave the app.
+ * Runs while the hub screen is open, and behind the camera view (with [view] and [onPicture]), so faces are still
+ * recognised while Ghost is looking. It stops when you leave the app.
  */
 class Presence(
     private val owner: LifecycleOwner,
@@ -38,6 +38,8 @@ class Presence(
     private val onArrive: () -> Unit,              // main thread: someone just stepped up
     private val onFace: (ByteArray) -> Unit,       // worker thread: a cropped face to identify
     private val onPresenceChanged:(Boolean?)->Unit = {},
+    private val view: androidx.camera.view.PreviewView? = null,     // shows the camera on screen too
+    private val onPicture:(Bitmap)->Unit = {},                      // worker thread: the whole picture, to use before returning
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private val room=RoomPresenceFilter()
@@ -50,6 +52,7 @@ class Presence(
         android.os.SystemClock.elapsedRealtime()-lastValidFrame<=RoomPresenceFilter.STALE_MS
     private var provider: ProcessCameraProvider? = null
     private var useCase: ImageAnalysis? = null
+    private var shown: androidx.camera.core.Preview? = null
     private val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
         .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
         .setMinFaceSize(0.1f)
@@ -96,7 +99,7 @@ class Presence(
                 analysis.setAnalyzer(worker) { img ->
                     if(closed || ticket!=runId) { img.close();return@setAnalyzer }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastCheck < (if(scan!=null)150 else 700)) { img.close(); return@setAnalyzer }
+                    if (now - lastCheck < (if(scan!=null)150 else if(view!=null)450 else 700)) { img.close(); return@setAnalyzer }
                     lastCheck = now
                     val bitmap=try { img.toBitmap() } catch(_:Exception) { null }
                     val rotation=img.imageInfo.rotationDegrees
@@ -110,7 +113,12 @@ class Presence(
                     }
                 }
                 useCase = analysis
-                p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                if(view==null)p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
+                else {
+                    val picture=androidx.camera.core.Preview.Builder().build().also {it.setSurfaceProvider(view.surfaceProvider)}
+                    shown=picture
+                    p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, picture, analysis)
+                }
                 running = true
                 starting=false
                 FaceEyes.scanner=scanner
@@ -128,7 +136,8 @@ class Presence(
         runId++;running = false;starting=false;lastValidFrame= -1;room.reset();delivered=null
         // only our own feed: the console and "Add a person" have their own cameras
         try { useCase?.clearAnalyzer();useCase?.let { provider?.unbind(it) } } catch (_: Exception) { }
-        useCase = null
+        try { shown?.let { provider?.unbind(it) } } catch (_: Exception) { }
+        useCase = null;shown = null
     }
 
     fun close() {
@@ -141,6 +150,7 @@ class Presence(
         ContextCompat.getMainExecutor(ctx).execute { if(!closed && running && ticket==runId)action() }
     }
     private fun look(frame: Bitmap,ticket:Int) {
+        try {onPicture(frame)}catch(_:Exception){}
         val faces=try { Tasks.await(detector.process(InputImage.fromBitmap(frame,0))) }
         catch(_:Exception) { room.reset();lastValidFrame= -1;delivered=null;post(ticket){onPresenceChanged(null)};return }
         if(closed || ticket!=runId)return
@@ -160,8 +170,10 @@ class Presence(
         if(face==null)return
         if(now-lastSeen>20_000){known=false;tries=0;post(ticket){onArrive()}}
         lastSeen=now
-        if(recognise && now-lastSent>if(!known && tries<8)1_500 else 6_000) {
+        if(recognise && now-lastSent>(if(view!=null)(if(known)20_000 else 1_500) else if(!known && tries<8)1_500 else 6_000)) {
             lastSent=now;tries=if(known)0 else tries+1
+            // While somebody is being looked at, only the sharpest of a few pictures is worth sending.
+            if(view!=null) {synchronized(this) {if(scan==null)scan=Scan(SharpestFace(now+1_200),now+1_200)};return}
             crop(frame,face.boundingBox)?.let { if(!closed && ticket==runId)onFace(it) }
         }
     }

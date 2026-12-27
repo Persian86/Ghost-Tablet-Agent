@@ -49,7 +49,10 @@ class Vision(private val ctx: Context) : PhoneSkill {
         }
         if (!on) { Bus.post(Bus.Event.Camera(false, front)); return "camera off" }
         if (HubPrefs.galaxy(ctx)) Capabilities(ctx).launchFor(LookActivity.intent(ctx), "Open Ghost's camera").let {
-            return if (it == "done") "camera on — frames arriving shortly." + visualId() else "$it. Ask the user to open Ghost (Android only allows the camera with Ghost on screen)."
+            return if (it == "done" && !ChildSafe.sees) "camera view open: they can see themselves on this tablet. Child safety is on and no grown-up has been " +
+                    "recognised yet, so its pictures are NOT shared with you: never describe or guess what's there. Say Visual ID is checking who it is, and that " +
+                    "you can look once it knows a grown-up is there." + visualId()
+            else if (it == "done") "camera on — frames arriving shortly." + visualId() else "$it. Ask the user to open Ghost (Android only allows the camera with Ghost on screen)."
         }
         if (AppState.inForeground) { Bus.post(Bus.Event.Camera(true, front)); return "camera on — frames arriving shortly" }
         // Android only lets the camera run with Ghost on screen.
