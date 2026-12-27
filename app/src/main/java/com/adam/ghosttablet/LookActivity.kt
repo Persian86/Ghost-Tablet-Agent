@@ -87,7 +87,7 @@ class LookActivity:AppCompatActivity() {
             // Visual ID says who it is; the picture on its own can't.
             val who=if(HubPrefs.recognise(this@LookActivity))kotlinx.coroutines.withTimeoutOrNull(4_000) {name()} else null
             live.injectText("[CAMERA ON — the user is now showing you something through this tablet's front camera. Look at the frames; if they asked about it, answer."+
-                (who?.let {" Visual ID recognises $it in front of the camera."} ?: "")+"]")
+                (who?.let {" Visual ID recognises $it in front of the camera."} ?: " Visual ID hasn't matched the face yet; if they ask who they are, call who_is_here rather than going by the picture.")+"]")
         }
         voice(LiveSession.current?.presentationState ?: "connecting")
     }

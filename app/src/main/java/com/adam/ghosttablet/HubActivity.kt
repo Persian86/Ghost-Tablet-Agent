@@ -1462,7 +1462,7 @@ class HubActivity : AppCompatActivity() {
         when (e) {
             is Bus.Event.Link -> {refreshLink(e.up);hubPages.connectionHealth(ConnectionHealth(e.phase,e.retryAt))}
             is Bus.Event.Action -> hubPages.actionFeedback()
-            is Bus.Event.Voice -> { setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
+            is Bus.Event.Voice -> { if (e.state == "connecting") presence?.talking(); setVoice(e.state); if (e.state != "idle") { lastActivity = android.os.SystemClock.elapsedRealtime(); stopPhotos() } }
             is Bus.Event.Wake -> { wakeListening = e.listening; if (LiveSession.current == null) setVoice("idle") }
             is Bus.Event.Level -> { orb.level = e.value; hubPages.loud(e.value) }
             is Bus.Event.Heard -> { lastHeard.text = "You: ${e.text}"; lastHeard.visibility = View.VISIBLE;hubPages.heard(e.text) }

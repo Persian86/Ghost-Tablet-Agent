@@ -63,6 +63,19 @@ class Presence(
     @Volatile private var tries = 0
     @Volatile var running = false
         private set
+    private class Scan(val pick:SharpestFace,val until:Long) {val finished=java.util.concurrent.CountDownLatch(1);@Volatile var found=false}
+    @Volatile private var scan:Scan?=null
+    private val scanner:(Long)->Boolean={scanNow(it)}
+    /** A careful look now: several pictures close together, and only the sharpest goes to Visual ID. Not on the main thread. */
+    private fun scanNow(millis:Long):Boolean {
+        if(!running || closed || !recognise)return false
+        val mine=synchronized(this) {scan ?: (android.os.SystemClock.elapsedRealtime()+millis).let {Scan(SharpestFace(it),it)}.also {scan=it}}
+        mine.finished.await(millis+2_500,java.util.concurrent.TimeUnit.MILLISECONDS)
+        synchronized(this) {if(scan===mine)scan=null}
+        return mine.found
+    }
+    /** Somebody has started talking: look again straight away, and keep looking until the face is matched. */
+    fun talking() {known=false;tries=0;lastSent=0}
 
     fun start(onError: (String) -> Unit = {}) {
         if (running || starting || closed) return
@@ -83,7 +96,7 @@ class Presence(
                 analysis.setAnalyzer(worker) { img ->
                     if(closed || ticket!=runId) { img.close();return@setAnalyzer }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastCheck < 700) { img.close(); return@setAnalyzer }
+                    if (now - lastCheck < (if(scan!=null)150 else 700)) { img.close(); return@setAnalyzer }
                     lastCheck = now
                     val bitmap=try { img.toBitmap() } catch(_:Exception) { null }
                     val rotation=img.imageInfo.rotationDegrees
@@ -100,6 +113,7 @@ class Presence(
                 p.bindToLifecycle(owner, CameraSelector.DEFAULT_FRONT_CAMERA, analysis)
                 running = true
                 starting=false
+                FaceEyes.scanner=scanner
             } catch (e: Exception) {
                 running = false;starting=false;lastValidFrame= -1
                 onPresenceChanged(null)
@@ -109,6 +123,8 @@ class Presence(
     }
 
     fun stop() {
+        if(FaceEyes.scanner===scanner)FaceEyes.scanner=null
+        scan?.finished?.countDown();scan=null
         runId++;running = false;starting=false;lastValidFrame= -1;room.reset();delivered=null
         // only our own feed: the console and "Add a person" have their own cameras
         try { useCase?.clearAnalyzer();useCase?.let { provider?.unbind(it) } } catch (_: Exception) { }
@@ -131,13 +147,33 @@ class Presence(
         val now=android.os.SystemClock.elapsedRealtime();lastValidFrame=now
         val state=room.observe(faces.isNotEmpty(),now)
         if(state!=delivered) { delivered=state;post(ticket){onPresenceChanged(state.present)} }
-        val face=faces.maxByOrNull { it.boundingBox.width()*it.boundingBox.height() } ?: return
+        val face=faces.maxByOrNull { it.boundingBox.width()*it.boundingBox.height() }
+        scan?.let {s->
+            if(face!=null)s.pick.add(sharpness(frame,face.boundingBox)) {crop(frame,face.boundingBox)}
+            if(s.pick.done(now)) {
+                s.pick.take()?.let {lastSent=now;onFace(it);s.found=true}
+                scan=null;s.finished.countDown()
+            }
+            if(face!=null)lastSeen=now
+            return
+        }
+        if(face==null)return
         if(now-lastSeen>20_000){known=false;tries=0;post(ticket){onArrive()}}
         lastSeen=now
         if(recognise && now-lastSent>if(!known && tries<8)1_500 else 6_000) {
             lastSent=now;tries=if(known)0 else tries+1
             crop(frame,face.boundingBox)?.let { if(!closed && ticket==runId)onFace(it) }
         }
+    }
+
+    private fun sharpness(src:Bitmap,box:Rect):Double {
+        val l=max(0,box.left);val t=max(0,box.top);val r=min(src.width,box.right);val b=min(src.height,box.bottom)
+        if(r-l<48 || b-t<48)return 0.0
+        val face=Bitmap.createBitmap(src,l,t,r-l,b-t);val small=Bitmap.createScaledBitmap(face,SIDE,SIDE,true)
+        return try {
+            val px=IntArray(SIDE*SIDE);small.getPixels(px,0,SIDE,0,0,SIDE,SIDE)
+            SharpestFace.sharpness(IntArray(px.size) {i->val c=px[i];((c shr 16 and 255)*3+(c shr 8 and 255)*6+(c and 255))/10},SIDE)
+        }finally {if(small!==face)small.recycle();if(face!==src)face.recycle()}
     }
 
     /** The face with some room around it, as a JPEG no bigger than 480 px. */
@@ -158,6 +194,7 @@ class Presence(
     }
 
     companion object {
+        private const val SIDE=96
         fun upright(src: Bitmap, rotation: Int): Bitmap =
             if (rotation == 0) src else Bitmap.createBitmap(src, 0, 0, src.width, src.height,
                 Matrix().apply { postRotate(rotation.toFloat()) }, true)
