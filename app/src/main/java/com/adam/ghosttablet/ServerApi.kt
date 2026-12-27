@@ -326,6 +326,8 @@ class ServerApi(private val ctx: Context) {
 
     // ── Visual ID ───────────────────────────────────────────────────────────
     /** {people:[{name,score,box}], guests, faces, greet?, for?, notes?, agenda?} */
+    /** In words: who Visual ID says is in front of this tablet. */
+    fun faceNow(): String = get("/api/v1/faces/now").optString("text")
     fun identify(jpeg: ByteArray): JSONObject = post("/api/v1/faces/identify",
         JSONObject().put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)), QUICK)
     fun enroll(name: String, jpeg: ByteArray, adminPassword: String, code: String = "", ticket: String = ""): JSONObject =

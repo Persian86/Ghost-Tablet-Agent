@@ -37,6 +37,10 @@ class Vision(private val ctx: Context) : PhoneSkill {
         else -> null
     }
 
+    /** Said along with the picture, so the picture is never used to work out who somebody is. */
+    private fun visualId(): String = try { ServerApi(ctx).faceNow() } catch (_: Exception) { "" }
+        .let { if (it.isBlank()) "" else " Who it is comes from Visual ID, never from the picture: $it" }
+
     private fun look(on: Boolean, front: Boolean): String {
         if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED && on) {
             return Capabilities(ctx).launchFor(IntentGuard.stamp(ctx, Intent(ctx, MainActivity::class.java)).putExtra("camera", true)
@@ -45,7 +49,7 @@ class Vision(private val ctx: Context) : PhoneSkill {
         }
         if (!on) { Bus.post(Bus.Event.Camera(false, front)); return "camera off" }
         if (HubPrefs.galaxy(ctx)) Capabilities(ctx).launchFor(LookActivity.intent(ctx), "Open Ghost's camera").let {
-            return if (it == "done") "camera on — frames arriving shortly" else "$it. Ask the user to open Ghost (Android only allows the camera with Ghost on screen)."
+            return if (it == "done") "camera on — frames arriving shortly." + visualId() else "$it. Ask the user to open Ghost (Android only allows the camera with Ghost on screen)."
         }
         if (AppState.inForeground) { Bus.post(Bus.Event.Camera(true, front)); return "camera on — frames arriving shortly" }
         // Android only lets the camera run with Ghost on screen.

@@ -104,6 +104,7 @@ class Capabilities(private val ctx: Context) {
         if (!forModel) add("open_camera_view", "Show a live security camera view from Ghost Server full screen " +
                 "(the server sends a /cam/… link, or /track/… for a family member's live map; used by the show_camera tool).",
             obj("path" to s("Server path /cam/<token>"), "title" to s("Title")), listOf("path"))
+        if (!forModel) add("scan_face", "Scan the face in front of this tablet now and send it to Visual ID (the server's who_is_here tool asks for it).", obj(), emptyList())
         if (!forModel) add("open_brushing", "Open Toothbrush mode on this tablet (the server's toothbrush_mode tool sends the link).",
             obj("path" to s("Server path /brush/<token>"), "start" to b("true = go straight to the toothpaste countdown")), listOf("path"))
         if (!forModel) add("marquee_player", "Prepare or confirm this tablet's signed-in Marquee player for an active voice request.",
@@ -142,6 +143,7 @@ class Capabilities(private val ctx: Context) {
             "flashlight" -> torch(args.optBoolean("on", true))
             "show_notification" -> { notify(args.optString("title", "Ghost"), args.optString("text")); "shown" }
             "speak_on_phone" -> { speak(args.optString("text")); "spoken" }
+            "scan_face" -> FaceEyes.scan()
             "show_page" -> showPage(args.optString("page"))
             "open_app" -> args.optString("name").let { if (HubPageNames.match(it) != null) showPage(it) else openApp(it) }
             "open_link" -> launch(Intent(Intent.ACTION_VIEW, Uri.parse(fixUrl(args.optString("url")))), "Open link")
