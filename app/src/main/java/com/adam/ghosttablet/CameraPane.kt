@@ -25,8 +25,7 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
     private val worker = Executors.newSingleThreadExecutor()
     private var provider: ProcessCameraProvider? = null
     @Volatile private var lastSent = 0L
-    /** Each picture as it is sent, for anyone else who needs it (Visual ID). */
-    @Volatile var onFrame: ((ByteArray) -> Unit)? = null
+    private var bound = emptyArray<androidx.camera.core.UseCase>()
     var isOn = false
         private set
     var front = false
@@ -52,9 +51,9 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
                     try {
                         val now = System.currentTimeMillis()
                         val live = LiveSession.current
-                        if (live != null && now - lastSent >= 1_000) {
+                        if (live != null && ChildSafe.sees && now - lastSent >= 1_000) {
                             lastSent = now
-                            jpeg(img.toBitmap(), img.imageInfo.rotationDegrees).let { live.sendFrame(it); onFrame?.invoke(it) }
+                            live.sendFrame(jpeg(img.toBitmap(), img.imageInfo.rotationDegrees))
                         }
                     } catch (_: Exception) {
                     } finally {
@@ -63,6 +62,7 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
                 }
                 val selector = if (useFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 p.bindToLifecycle(owner, selector, preview, analysis)
+                bound = arrayOf(preview, analysis)
                 isOn = true
             } catch (e: Exception) {
                 isOn = false
@@ -73,10 +73,14 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
 
     fun stop() {
         isOn = false
-        try { provider?.unbindAll() } catch (_: Exception) { }
+        // Only this camera view: the hub may already have the camera back for noticing faces.
+        try { if (bound.isNotEmpty()) provider?.unbind(*bound) } catch (_: Exception) { }
+        bound = emptyArray()
     }
 
-    private fun jpeg(src: Bitmap, rotation: Int): ByteArray {
+    companion object {
+    /** What Gemini is sent: upright, longest side 768 px. */
+    fun jpeg(src: Bitmap, rotation: Int): ByteArray {
         val scale = 768f / max(src.width, src.height)
         val m = Matrix().apply {
             if (scale < 1f) postScale(scale, scale)
@@ -87,5 +91,6 @@ class CameraPane(private val owner: LifecycleOwner, val view: PreviewView) {
         bmp.compress(Bitmap.CompressFormat.JPEG, 65, out)
         if (bmp !== src) bmp.recycle()
         return out.toByteArray()
+    }
     }
 }

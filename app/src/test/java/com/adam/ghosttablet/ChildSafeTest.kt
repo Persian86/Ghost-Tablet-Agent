@@ -36,4 +36,11 @@ class ChildSafeTest {
         assertTrue(ChildSafe.line(state("""{"on":true,"level":"PG","until":1800}"""),600_000L).contains("21 more min"))
         assertTrue(ChildSafe.line(state("""{"on":true,"level":"G"}"""),0).startsWith("Rated G"))
     }
+    @Test fun theCameraViewOpensAtGButItsPicturesStayOnTheTablet() {
+        val g=state("""{"on":true,"level":"G","why":"unsure","blocked":["youtube","open_app","open_link","look"]}""")
+        assertFalse(ChildSafe.blocks(g,"look"));assertFalse(ChildSafe.sees(g));assertTrue(ChildSafe.blocks(g,"youtube"))
+        assertFalse(ChildSafe.sees(ChildSafe.asleep("")))
+        assertTrue(ChildSafe.sees(state("""{"on":true,"level":"all"}""")));assertTrue(ChildSafe.sees(ChildSafe.State()))
+        assertTrue(LookWords.known("Sam Example",false).contains("grown-up"));assertEquals("I can see you, Sam",LookWords.known("Sam Example",true))
+    }
 }

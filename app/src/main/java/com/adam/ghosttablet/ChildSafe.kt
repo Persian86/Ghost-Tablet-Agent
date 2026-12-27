@@ -48,7 +48,15 @@ internal object ChildSafe {
         if(old!=new)ui.post {watchers.forEach {it(new)}}
         return new.rank<old.rank
     }
-    fun blocks(name:String)=state.limited && name in state.blocked
+    /**
+     * The camera view itself may always open: it only shows people themselves, and it's how a grown-up gets recognised.
+     * What [sees] stops is the pictures going to the assistant.
+     */
+    fun blocks(name:String)=blocks(state,name)
+    fun blocks(s:State,name:String)=s.limited && name in s.blocked && name!="look"
+    /** Whether the assistant may be sent pictures from the camera. */
+    val sees get()=sees(state)
+    fun sees(s:State)=!s.limited || "look" !in s.blocked
     const val REFUSED="Child safety is on at this tablet, so that wasn't done. A grown-up there can allow it."
 
     /** One line for the pages panel. */
