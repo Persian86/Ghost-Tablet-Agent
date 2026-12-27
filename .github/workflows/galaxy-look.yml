@@ -1,0 +1,72 @@
+name: Camera view (temporary)
+on:
+  push:
+    branches: [look/ghost]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { ref: [fix/tablet-camera, main] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ matrix.ref }}' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - run: |
+          python3 - <<'EOF'
+          b='app/src/main/java/com/adam/ghosttablet/'
+          def e(f,a,c,need=True):
+              s=open(f).read(); assert not need or a in s,(f,a); open(f,'w').write(s.replace(a,c))
+          e(b+'HubActivity.kt','Prefs.isPaired(this)','true')
+          e(b+'HubActivity.kt','if (!HubPrefs.nightMode(this)) return false','if (true) return false')
+          e(b+'MainActivity.kt','Prefs.isPaired(this)','true')
+          e(b+'Presence.kt','                    lastCheck = now\n','                    lastCheck = now;android.util.Log.i("ASKLOG","eyes")\n')
+          e(b+'LookActivity.kt','if(live==null)GhostService.talk(this)','if(live==null){}',False)
+          e(b+'LookActivity.kt','GhostService.talk(this)','Unit',False)
+          e(b+'ChildSafe.kt','var state=State();private set','var state=asleep("");private set')
+          e('app/src/main/AndroidManifest.xml','android:name=".LookActivity" android:exported="false"','android:name=".LookActivity" android:exported="true"')
+          EOF
+      - run: python3 tools/check_hub_pages.py --output app/src/test/java/com/adam/ghosttablet/pagelayout/HubPageLayoutTest.kt
+      - run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug -q
+      - name: Run it on a simulated tablet
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          yes | sdkmanager "system-images;android-34;google_apis;x86_64" emulator platform-tools >/dev/null
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p $ANDROID_AVD_HOME out
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" >/dev/null
+          printf 'hw.lcd.width=1280\nhw.lcd.height=800\nhw.lcd.density=200\nhw.initialOrientation=landscape\nhw.ramSize=3072\n' >> $ANDROID_AVD_HOME/t.avd/config.ini
+          C=$(find ~/.android ~/.config/.android $ANDROID_AVD_HOME -name config.ini 2>/dev/null | head -1); sed -i "/hw.camera/d" $C; printf "hw.camera.front=emulated\nhw.camera.back=emulated\n" >> $C
+          emulator -avd t -no-window -camera-front emulated -camera-back emulated -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          sleep 15; adb shell wm size; adb install -r $(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          adb logcat -c
+          for p in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant com.adam.ghosttablet android.permission.$p || true; done
+          shot(){ adb exec-out screencap -p > out/$1.png; }
+          turn(){ for k in $(seq 1 $1); do adb shell input swipe 700 640 510 640 200; sleep 1; done; }
+          adb shell settings put secure immersive_mode_confirmations confirmed
+          n(){ adb logcat -d | grep -c "ASKLOG.*eyes" || true; }
+          adb shell am start -W -n com.adam.ghosttablet/.HubActivity; sleep 20; shot 1
+          a=$(n); sleep 10; echo "RESULT hub before: $(( $(n)-a )) looks in 10s"
+          adb shell am start -W -n com.adam.ghosttablet/.LookActivity; sleep 12; shot 2
+          a=$(n); sleep 10; echo "RESULT camera view open: $(( $(n)-a )) looks in 10s"
+          adb shell input keyevent BACK; sleep 12; shot 3; adb shell dumpsys activity activities | grep -m1 -i "ResumedActivity"
+          a=$(n); sleep 10; echo "RESULT hub after: $(( $(n)-a )) looks in 10s"
+          adb logcat -d | grep -iE "Presence camera|CameraX|Camera2|ASKLOG|CameraValidator" | tail -40; adb shell dumpsys media.camera | head -12; adb shell pidof com.adam.ghosttablet && echo STILL_RUNNING
+          adb logcat -d | grep -E "AndroidRuntime|FATAL|ghosttablet.*(E |Exception)|GLSL|shader" | head -40 | tee out/log.txt
+      - name: Print small pictures
+        run: |
+          pip install -q pillow
+          python3 - <<'PY'
+          import base64,io
+          from PIL import Image
+          for n in range(1,4):
+              im=Image.open(f'out/{n}.png').convert('RGB'); im.thumbnail((560,560)); b=io.BytesIO(); im.save(b,'JPEG',quality=82)
+              d=base64.b64encode(b.getvalue()).decode()
+              for k in range(0,len(d),3000): print(f'PIC{n}:'+d[k:k+3000])
+          PY
