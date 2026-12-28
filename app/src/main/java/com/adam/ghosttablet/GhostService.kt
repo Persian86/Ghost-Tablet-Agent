@@ -438,6 +438,8 @@ class GhostService : Service() {
                 socket.send(reply.toString())
             }
             "wake_result" -> WakeClaim.result(msg)
+            // what this device just "heard" was another Ghost in the room, not a person
+            "hush" -> LiveSession.current?.stop()
             "quiet" -> Quiet.apply(this, msg)
             // security alerts and other server notices: always shown, Do Not Disturb or not
             "notify" -> {
