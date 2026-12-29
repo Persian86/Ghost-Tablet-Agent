@@ -58,6 +58,8 @@ class EnrolActivity : AppCompatActivity() {
     @Volatile private var scanning=false
     private var finished=false
     private val scan=FaceScan()                 // only touched on the main thread
+    private val eye=CameraWatch()               // is the camera really sending pictures?
+    private var watched:androidx.lifecycle.LiveData<androidx.camera.core.CameraState>?=null
     private val shots=Channel<Shot>(Channel.UNLIMITED)
     private val worker=Executors.newSingleThreadExecutor()
     private val detector=FaceDetection.getClient(FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -133,10 +135,25 @@ class EnrolActivity : AppCompatActivity() {
         hint.text = "Look at the tablet"
         button.text = "Cancel"; button.setOnClickListener { finish() }
         scanning = true
-        startCamera()
+        eye.begin(SystemClock.elapsedRealtime()); startCamera()
+        ring.removeCallbacks(eyeCheck); ring.postDelayed(eyeCheck, 1_000)
     }
 
-    private fun startCamera() {
+    /** A camera can start and still send nothing, or only black. Start it again, then say what's wrong instead of waiting for ever. */
+    private val eyeCheck = object : Runnable {
+        override fun run() {
+            if (finished || isFinishing || isDestroyed) return
+            val now = SystemClock.elapsedRealtime()
+            if (scanning) when (eye.check(now)) {
+                CameraWatch.Do.AGAIN -> { hint.text = "Starting the camera again…"; startCamera(first = false) }
+                CameraWatch.Do.GIVE_UP -> stuck(eye.words(now))
+                CameraWatch.Do.NOTHING -> {}
+            }
+            ring.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun startCamera(first: Boolean = true) {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             if (isFinishing || isDestroyed) return@addListener
@@ -148,11 +165,17 @@ class EnrolActivity : AppCompatActivity() {
                         ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build()).build()
                 watch.setAnalyzer(worker) { frame -> try { look(frame) } catch (_: Exception) { } finally { frame.close() } }
                 p.unbindAll()
-                p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, pv, watch)
-            } catch (e: Exception) {
-                scanning = false
-                hint.text = "The camera couldn't start: ${e.message}"
-            }
+                val bind = {
+                    if (!isFinishing && !isDestroyed) try {
+                        val state = p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, pv, watch).cameraInfo.cameraState
+                        watched?.removeObservers(this); watched = state
+                        state.observe(this) { it.error?.let { e -> eye.error = e.code; android.util.Log.w("Enrol", "camera error ${e.code}", e.cause) } }
+                        eye.rebound(SystemClock.elapsedRealtime())
+                    } catch (e: Exception) { stuck("The camera couldn't start: ${e.message}") }
+                }
+                // Again: give whatever had it a moment to let go.
+                if (first) bind() else ring.postDelayed({ bind() }, 1_200)
+            } catch (e: Exception) { stuck("The camera couldn't start: ${e.message}") }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -160,6 +183,7 @@ class EnrolActivity : AppCompatActivity() {
     private fun look(frame: ImageProxy) {
         if (!scanning) return
         val raw = frame.toBitmap()
+        eye.picture(SystemClock.elapsedRealtime(), brightest(raw))
         val photo = Presence.upright(raw, frame.imageInfo.rotationDegrees)
         val found = Tasks.await(detector.process(InputImage.fromBitmap(photo, 0)))
         // the round preview shows the middle square of the picture, mirrored
@@ -197,6 +221,16 @@ class EnrolActivity : AppCompatActivity() {
         val scale = 800f / max(cut.width, cut.height)
         val out = if (scale < 1f) Bitmap.createScaledBitmap(cut, (cut.width * scale).toInt(), (cut.height * scale).toInt(), true) else cut
         return ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+    }
+
+    /** The brightest of a few points: nothing at all from a camera that's covered or switched off. */
+    private fun brightest(b: Bitmap): Float {
+        var most = 0
+        for (i in 1..12) for (j in 1..12) {
+            val c = b.getPixel(b.width * i / 13, b.height * j / 13)
+            most = max(most, max(c shr 16 and 255, max(c shr 8 and 255, c and 255)))
+        }
+        return most / 255f
     }
 
     /** How bright the face is, 0 to 1, from a few points. */
@@ -258,7 +292,12 @@ class EnrolActivity : AppCompatActivity() {
         }
     }
 
+    // Ghost mustn't answer, or open the camera himself, while somebody is being added
+    override fun onResume() { super.onResume(); VoiceIdSettings.enrolling = true; GhostService.instance?.pauseForVoiceEnrol() }
+    override fun onPause() { VoiceIdSettings.enrolling = false; GhostService.syncWake(this); super.onPause() }
+
     override fun onDestroy() {
+        ring.removeCallbacks(eyeCheck)
         scanning = false; shots.close(); worker.execute { detector.close() }; worker.shutdown()
         super.onDestroy()
     }
