@@ -1982,7 +1982,7 @@ class HubActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val bmp = withContext(Dispatchers.IO) {
                     try {
-                        ServerApi.HTTP.newCall(okhttp3.Request.Builder().url(ServerApi(this@HubActivity).photoUrl(n, width)).build())
+                        ServerApi.HTTP.newCall(ServerApi(this@HubActivity).photo(n, width))
                             .execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } else null }
                     } catch (_: Exception) { null }
                 }

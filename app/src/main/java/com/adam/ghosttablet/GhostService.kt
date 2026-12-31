@@ -375,9 +375,9 @@ class GhostService : Service() {
                         }
                     }
                 }
-                val url = api.base.replaceFirst("http", "ws") + "/api/v1/agent?key=" + Prefs.key(this@GhostService)
+                val url = api.base.replaceFirst("http", "ws") + "/api/v1/agent"
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                ServerApi.LINK.newWebSocket(Request.Builder().url(url).build(),listener)
+                ServerApi.LINK.newWebSocket(Request.Builder().url(url).header("Authorization","Bearer "+Prefs.key(this@GhostService)).build(),listener)
             },
             opened={webSocket ->
                 val capsArr = JSONArray()

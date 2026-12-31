@@ -149,12 +149,16 @@ internal object GalaxyGlass {
     val FILL=Color.rgb(19,20,30)
     fun of(radius:Float):Drawable=object:Drawable() {
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG);private val box=RectF()
+        private var r=0f;private var edge:android.graphics.Shader?=null
+        override fun onBoundsChange(b:android.graphics.Rect) {
+            r=min(radius,min(b.width(),b.height())/2f)
+            edge=android.graphics.LinearGradient(0f,b.top+.75f,0f,b.top+.75f+min(b.height()-1.5f,r*1.4f).coerceAtLeast(1f),0x3DFFFFFF,0x12FFFFFF,android.graphics.Shader.TileMode.CLAMP)
+        }
         override fun draw(c:Canvas) {
             box.set(bounds);paint.style=Paint.Style.FILL;paint.shader=null;paint.color=FILL
-            val r=min(radius,min(box.width(),box.height())/2)
             c.drawRoundRect(box,r,r,paint)
             box.inset(.75f,.75f);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f
-            paint.shader=android.graphics.LinearGradient(0f,box.top,0f,box.top+min(box.height(),r*1.4f).coerceAtLeast(1f),0x3DFFFFFF,0x12FFFFFF,android.graphics.Shader.TileMode.CLAMP)
+            paint.shader=edge
             c.drawRoundRect(box,r,r,paint)
         }
         override fun getOutline(o:android.graphics.Outline){o.setRoundRect(bounds,min(radius,bounds.height()/2f))}

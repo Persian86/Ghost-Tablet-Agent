@@ -340,7 +340,8 @@ class ServerApi(private val ctx: Context) {
 
     // ── photo frame ─────────────────────────────────────────────────────────
     fun photos(): JSONObject = get("/api/v1/photos")
-    fun photoUrl(n: Int, width: Int): String = "$base/photos/$n?w=$width&k=${Prefs.key(ctx)}"
+    /** The key goes in the header, never in the address. */
+    fun photo(n: Int, width: Int): Request = Request.Builder().url("$base/photos/$n?w=$width").header("Authorization", "Bearer " + Prefs.key(ctx)).build()
 
     // ── child safety ─────────────────────────────────────────────────────────
     fun child(request:String=""):JSONObject = get("/api/v1/childsafe"+if(request.isBlank())"" else "?request_id="+java.net.URLEncoder.encode(request,"UTF-8"))
