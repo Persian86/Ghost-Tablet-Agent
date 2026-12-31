@@ -52,11 +52,21 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
     private val retryFetch=Runnable {if(active && recovery.remaining(SystemClock.elapsedRealtime())>0)reload()}
     private val loadTimeout=Runnable {if(active && !pageFailed)connectionError("The camera view did not open in time.")}
     init {setBackgroundColor(Color.BLACK);addView(status,LayoutParams(-2,-2,Gravity.CENTER))}
+    /** The viewer was stopped. One that has been paused can come back black, so [renew]ed pictures get a new one. */
+    private var stale=false
+    /** Look after itself: when the picture stops, open it again. (The door-first screen watches its own.) */
+    var watched=false
+    private val watch=DoorWatch()
+    private val check=object:Runnable {override fun run() {
+        if(!active)return
+        ask {answer->if(active && watch.heard(answer,SystemClock.elapsedRealtime())){android.util.Log.w("HubLiveCameras","The picture stopped, opening it again");fresh()}}
+        ui.removeCallbacks(this);ui.postDelayed(this,DoorWatch.EVERY)
+    }}
     fun setActive(value:Boolean) {
         if(active==value)return
         active=value
-        if(value){recovery.begin(SystemClock.elapsedRealtime());reload()}
-        else {removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()}
+        if(value){recovery.begin(SystemClock.elapsedRealtime());watch.fresh();ui.removeCallbacks(check);if(watched)ui.postDelayed(check,DoorWatch.EVERY);reload()}
+        else {stale=true;ui.removeCallbacks(check);removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()}
     }
     /** How the picture is getting on, in the words of [DoorWatch.ASK]; null when its page doesn't answer. */
     fun ask(answer:(String?)->Unit) {
@@ -95,6 +105,8 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
         if(!active)return
         val base=ServerApi(context).base
         val url=HubCameraLink.resolve(base,path,bare=onTapPicture!=null) ?: return error("The live camera link was invalid. Tap Retry to try again.")
+        if(stale && renew)web?.let {removeView(it);it.destroy();web=null}
+        stale=false
         val view=web ?: WebView(context).also {v->
             v.settings.javaScriptEnabled=true;v.settings.domStorageEnabled=true
             v.settings.mediaPlaybackRequiresUserGesture=false
@@ -155,7 +167,7 @@ internal class HubLiveCameras(context:Context,private val opening:String="Openin
     }
     private fun stopStream(){currentLink="";web?.apply {stopLoading();loadUrl("about:blank");onPause()}}
     override fun onDetachedFromWindow() {
-        removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()
+        removeCallbacks(fetch);scheduled=false;ui.removeCallbacks(check);ui.removeCallbacks(expire);ui.removeCallbacks(retryFetch);ui.removeCallbacks(loadTimeout);stopStream()
         web?.let {removeView(it);it.destroy()};web=null;active=false
         super.onDetachedFromWindow()
     }

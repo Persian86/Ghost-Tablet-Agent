@@ -67,6 +67,6 @@ internal class DoorWatch {
         const val EVERY=8_000L
         private const val TIMES=3;private const val GAP=60_000L
         /** Asks the camera page how it's going. */
-        const val ASK="(function(){var v=document.querySelector('video:not([hidden])');if(v)return 'v'+v.currentTime;var c=document.querySelector('figcaption');return 'i'+(c?c.textContent:'')})()"
+        const val ASK="(function(){var v=document.querySelector('video:not([hidden])');if(v)return 'v'+((v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality().totalVideoFrames)||v.currentTime);var c=document.querySelector('figcaption');return 'i'+(c?c.textContent:'')})()"
     }
 }

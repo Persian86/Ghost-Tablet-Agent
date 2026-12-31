@@ -1183,7 +1183,7 @@ class HubActivity : AppCompatActivity() {
     private fun doorbellView(tapped:()->Unit):HubLiveCameras {
         lateinit var view:HubLiveCameras
         view=HubLiveCameras(this,opening="Opening the front door camera…",renew=true) {loadDoorbell(view)}.apply {
-            follow=true;onTapPicture=tapped;contentDescription="Front door camera, live. Tap to open it."
+            watched=!HubPrefs.doorFirst(this@HubActivity);follow=true;onTapPicture=tapped;contentDescription="Front door camera, live. Tap to open it."
         }
         doorbells+=view;return view
     }
