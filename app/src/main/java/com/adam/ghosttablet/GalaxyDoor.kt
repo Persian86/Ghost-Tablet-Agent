@@ -35,6 +35,58 @@ internal object GalaxyDoor {
         return b.put("data".toByteArray()).putInt(pcm.size).put(pcm).array()
     }
 
+    /** Under the live front door: hold to speak, and what Ghost can say for you. */
+    @SuppressLint("ClickableViewAccessibility")
+    class Bar(private val a:AppCompatActivity) {
+        private var recording:Job?=null
+        @Volatile private var held=false
+        private var micTaken=false
+        private fun dp(v:Int)=Ui.dp(a,v)
+        private val note=Ui.text(a,HINT,16f,Ui.TEXT2).apply {gravity=Gravity.CENTER_VERTICAL;maxLines=3;accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE}
+        private val hold=Ui.text(a,"Hold to speak",20f,Color.rgb(28,3,8),Ui.MEDIUM).apply {
+            gravity=Gravity.CENTER;isFocusable=true;background=Ui.round(Color.rgb(255,107,129),dp(36).toFloat());contentDescription="Hold to speak at the front door"
+            setOnTouchListener {v,e->
+                when(e.actionMasked) {
+                    MotionEvent.ACTION_DOWN->{v.parent.requestDisallowInterceptTouchEvent(true);v.scaleX=.97f;v.scaleY=.97f;begin()}
+                    MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL->{v.scaleX=1f;v.scaleY=1f;held=false}
+                };true
+            }
+            // With a screen reader there's no holding: one tap starts, the next one ends.
+            setOnClickListener {if(held)held=false else begin()}
+        }
+        val view:View=LinearLayout(a).apply {
+            gravity=Gravity.CENTER_VERTICAL;setPadding(dp(20),dp(12),dp(20),dp(14));setBackgroundColor(Color.rgb(4,5,15))
+            addView(note,LinearLayout.LayoutParams(0,-2,1f))
+            addView(Ui.text(a,"Ghost can say it",16f,Ui.TEXT).apply {
+                gravity=Gravity.CENTER;maxLines=2;setPadding(dp(18),dp(6),dp(18),dp(6));background=Ui.round(Color.rgb(27,30,54),dp(28).toFloat(),0x4DFFFFFF,dp(1));isFocusable=true;setOnClickListener {stop();show(a)}
+            },LinearLayout.LayoutParams(-2,dp(56)).apply {leftMargin=dp(12)})
+            addView(hold,LinearLayout.LayoutParams(dp(210),dp(72)).apply {leftMargin=dp(12)})
+        }
+        /** "Hey Ghost" stays off the microphone from the press until the recording is done. */
+        private fun takeMic(){micTaken=true;VoiceIdSettings.enrolling=true;GhostService.instance?.pauseForVoiceEnrol()}
+        private fun giveBack(){if(micTaken){micTaken=false;VoiceIdSettings.enrolling=false;GhostService.syncWake(a)}}
+        fun stop(){held=false;recording?.cancel();recording=null;giveBack()}
+        private fun begin() {
+            if(a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){note.text="Ghost needs the microphone. Allow it in Settings, Voice.";return}
+            if(recording?.isActive==true)return
+            held=true;note.text="Speak now. Let go when you're done.";takeMic()
+            recording=a.lifecycleScope.launch {
+                val pcm=try {withContext(Dispatchers.IO) {record {held}}}catch(e:kotlinx.coroutines.CancellationException){throw e}catch(_:Exception){null}
+                held=false;giveBack()
+                note.text=when {
+                    pcm==null->"The microphone didn't start. Try again."
+                    pcm.size<RATE->"That was very short. Hold the button while you speak."
+                    else->{
+                        note.text="Sending…"
+                        try {withContext(Dispatchers.IO) {ServerApi(a).doorTalk(wav(pcm))};"Said at the door."}catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(e:Exception){e.message?.replace(Regex("^Ghost Server error \\d+: "),"")?.ifBlank {null} ?: "That didn't get through. Try again."}
+                    }
+                }
+            }
+        }
+        private companion object {const val HINT="Whoever's outside hears you through the doorbell."}
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun show(a:AppCompatActivity) {
         fun dp(v:Int)=Ui.dp(a,v)

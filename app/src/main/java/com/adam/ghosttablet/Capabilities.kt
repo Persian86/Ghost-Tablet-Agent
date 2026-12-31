@@ -104,7 +104,7 @@ class Capabilities(private val ctx: Context) {
         skills.forEach { it.declare(d) }
         if (!forModel) add("open_camera_view", "Show a live security camera view from Ghost Server full screen " +
                 "(the server sends a /cam/… link, or /track/… for a family member's live map; used by the show_camera tool).",
-            obj("path" to s("Server path /cam/<token>"), "title" to s("Title")), listOf("path"))
+            obj("path" to s("Server path /cam/<token>"), "title" to s("Title"), "door" to b("true = the front door, so show Hold to speak")), listOf("path"))
         if (!forModel) add("scan_face", "Scan the face in front of this tablet now and send it to Visual ID (the server's who_is_here tool asks for it).", obj(), emptyList())
         if (!forModel) add("open_brushing", "Open Toothbrush mode on this tablet (the server's toothbrush_mode tool sends the link).",
             obj("path" to s("Server path /brush/<token>"), "start" to b("true = go straight to the toothpaste countdown")), listOf("path"))
@@ -132,7 +132,8 @@ class Capabilities(private val ctx: Context) {
                 if (HubPrefs.doorFirst(ctx) && ring != null && DoorRules.bell(ring.kind) && System.currentTimeMillis() - ring.at < 60_000 &&
                     args.optString("title").equals(ring.camera, true)) "showing it on screen"
                 else if (!path.startsWith("/cam/") && !path.startsWith("/track/") && !path.startsWith("/family/")) "failed: not a camera or map link"
-                else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras")),
+                else launch(CameraFeedActivity.intent(ctx, path, args.optString("title", "Cameras"),
+                    args.optBoolean("door") || ring != null && args.optString("title").equals(ring.camera, true)),
                     "Live: " + args.optString("title", "Cameras"))
                     .let { if (it == "done") "showing it on screen" else it }
             }
