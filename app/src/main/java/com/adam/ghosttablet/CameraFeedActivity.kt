@@ -10,11 +10,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
@@ -31,6 +33,8 @@ import androidx.core.view.WindowInsetsControllerCompat
  */
 class CameraFeedActivity : AppCompatActivity() {
     private lateinit var web: WebView
+    private lateinit var close: TextView
+    private lateinit var speak: GalaxyDoor.Bar
     private val ui = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -67,23 +71,32 @@ class CameraFeedActivity : AppCompatActivity() {
                 }
             }
         }
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // The front door has its Speak bar under the picture, never over it.
+        speak = GalaxyDoor.Bar(this)
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(speak.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val d = resources.displayMetrics.density
         // a map has its list along the bottom, so its ✕ is at the top
         val map = HubCameraLink.isMap(intent.getStringExtra(EXTRA_PATH).orEmpty())
-        root.addView(TextView(this).apply {
+        close = TextView(this).apply {
             text = "✕"; contentDescription = "Close"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#99000000")) }
             setOnClickListener { finish() }
-        }, FrameLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt(), (if (map) Gravity.TOP else Gravity.BOTTOM) or Gravity.END).apply {
+        }
+        root.addView(close, FrameLayout.LayoutParams((52 * d).toInt(), (52 * d).toInt(), (if (map) Gravity.TOP else Gravity.BOTTOM) or Gravity.END).apply {
             setMargins(0, (16 * d).toInt(), (16 * d).toInt(), (20 * d).toInt())
         })
         setContentView(root)
+        open = java.lang.ref.WeakReference(this)
         load(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         load(intent)
     }
 
@@ -91,13 +104,23 @@ class CameraFeedActivity : AppCompatActivity() {
         val path = i.getStringExtra(EXTRA_PATH) ?: return finish()
         if (!HubCameraLink.viewerPath(path)) return finish()
         title = i.getStringExtra(EXTRA_TITLE) ?: "Cameras"
+        val door = i.getBooleanExtra(EXTRA_DOOR, false) && path.startsWith("/cam/")
+        speak.view.visibility = if (door) View.VISIBLE else View.GONE
+        // out of the way of the bar
+        (close.layoutParams as FrameLayout.LayoutParams).let {
+            it.gravity = (if (door || HubCameraLink.isMap(path)) Gravity.TOP else Gravity.BOTTOM) or Gravity.END
+            close.layoutParams = it
+        }
         web.loadUrl(Prefs.server(this).trimEnd('/') + path)
         ui.removeCallbacksAndMessages(null)
         // camera feeds close after 10 minutes; a family-location map stays for its hour
         ui.postDelayed({ finish() }, if (HubCameraLink.isMap(path)) 60 * 60_000L else 10 * 60_000L)
     }
 
+    override fun onStop() { speak.stop(); super.onStop() }
+
     override fun onDestroy() {
+        if (open?.get() === this) open = null
         ui.removeCallbacksAndMessages(null)
         web.loadUrl("about:blank")                      // stop the streams straight away
         web.destroy()
@@ -107,10 +130,14 @@ class CameraFeedActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PATH = "path"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_DOOR = "door"
+        private var open: java.lang.ref.WeakReference<CameraFeedActivity>? = null
+        /** From any thread. The hub is about to show the front door itself. */
+        fun closeNow() { Handler(Looper.getMainLooper()).post { open?.get()?.finish() } }
 
-        fun intent(ctx: Context, path: String, title: String): Intent =
+        fun intent(ctx: Context, path: String, title: String, door: Boolean = false): Intent =
             Intent(ctx, CameraFeedActivity::class.java)
-                .putExtra(EXTRA_PATH, path).putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_PATH, path).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_DOOR, door)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

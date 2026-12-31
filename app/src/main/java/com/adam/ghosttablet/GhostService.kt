@@ -540,8 +540,11 @@ class GhostService : Service() {
         val before = GalaxyMoments.door
         val again = !first && DoorRules.bell(kind) && before != null && DoorRules.bell(before.kind) && System.currentTimeMillis() - before.at < 60_000
         if (again) return
+        // "someone's walking up" can arrive after they pressed: the bell stays the one that counts
+        if (!DoorRules.bell(kind) && before != null && DoorRules.bell(before.kind) && System.currentTimeMillis() - before.at < 60_000) return
         GalaxyMoments.door = GalaxyMoments.Door(kind, camera, System.currentTimeMillis())
         if (!DoorRules.bell(kind) || !HubPrefs.doorFirst(this)) return
+        CameraFeedActivity.closeNow()          // opened as they walked up: it would sit over the door and its Speak button
         Bus.post(Bus.Event.Door(camera))
         if (!AppState.hub) caps.launchFor(Intent(this, HubActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), "Front door")
