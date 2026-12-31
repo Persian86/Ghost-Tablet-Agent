@@ -28,7 +28,7 @@ import java.util.Locale
 object Offline {
     private const val FILE = "ghost_offline"
     // newest-first; the next one is tried if Google retires a name
-    private val TEXT_MODELS = listOf("gemini-flash-latest", "gemini-2.5-flash")
+    private val TEXT_MODELS = listOf("gemini-flash-latest", "gemini-3.8-flash", "gemini-2.5-flash")
     const val REMEMBER_TOOL = "remember"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -73,7 +73,7 @@ object Offline {
         sp(ctx).edit().putBoolean("search_blocked_" + key(ctx).takeLast(6), v).apply()
     }
 
-    fun liveModel(ctx: Context) = sp(ctx).getString("model", null) ?: "gemini-3.1-flash-live-preview"
+    fun liveModel(ctx: Context) = sp(ctx).getString("model", null) ?: GeminiModel.LIVE
     fun voice(ctx: Context) = sp(ctx).getString("voice", null) ?: "Fenrir"
 
     fun instruction(ctx: Context): String {
