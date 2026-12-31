@@ -299,7 +299,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
             val x=w/6;val y=h/8
             top.setBounds(0,0,w,y);bottom.setBounds(0,h-y,w,h);left.setBounds(0,0,x,h);right.setBounds(w-x,0,w,h)
         }
-        override fun onDraw(canvas:android.graphics.Canvas){for(edge in listOf(top,bottom,left,right))edge.draw(canvas)}
+        override fun onDraw(canvas:android.graphics.Canvas){top.draw(canvas);bottom.draw(canvas);left.draw(canvas);right.draw(canvas)}
         private companion object {val FADE=intArrayOf(GalaxyHome.SKY,GalaxyHome.SKY and 0xFFFFFF)}
     }
 

@@ -10,23 +10,8 @@ internal object FrostedUi {
     fun glass(context: Context, radius: Int = 24, selected: Boolean = false): Drawable =
         GlassDrawable(context.resources.displayMetrics.density * radius, selected)
 
-    fun backdrop(): Drawable = object : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun draw(c: Canvas) {
-            val w = bounds.width().toFloat(); val h = bounds.height().toFloat()
-            if (w <= 0 || h <= 0) return
-            paint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xff000000.toInt(), 0xff000000.toInt(), 0xff000000.toInt()), null, Shader.TileMode.CLAMP)
-            c.drawRect(bounds, paint)
-            paint.shader = RadialGradient(w*.17f, h*.15f, w*.65f, intArrayOf(0x00000000, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawRect(bounds, paint)
-            paint.shader = RadialGradient(w*.85f, h*.9f, w*.65f, intArrayOf(0x00000000, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawRect(bounds, paint)
-            paint.shader = null
-        }
-        override fun setAlpha(alpha: Int) { paint.alpha=alpha }
-        override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter=filter }
-        @Deprecated("Drawable API") override fun getOpacity() = PixelFormat.TRANSLUCENT
-    }
+    /** Plain black: one coat, and Android can skip whatever is under it. */
+    fun backdrop(): Drawable = android.graphics.drawable.ColorDrawable(Color.BLACK)
 
     fun card(view: View, radius: Int = 24) {
         view.background = glass(view.context, radius)
