@@ -264,8 +264,10 @@ class LiveSession(
                     "goodbye, thanks that's all, never mind, stop listening, or otherwise signals they're done. " +
                     "Say a very short sign-off first."))
 
-        var model = g.optString("model", "gemini-3.1-flash-live-preview")
+        var model = g.optString("model", GeminiModel.LIVE)
         if (!model.startsWith("models/")) model = "models/$model"
+        // Ghost must not say "the lights are on" before they are: from 3.8 on each tool has to ask to be waited for
+        if (GeminiModel.waitsNot(model)) for (i in 0 until decls.length()) decls.getJSONObject(i).put("behavior", "BLOCKING")
         val instruction = s.optString("system_instruction") +
                 "\n\n[THIS DEVICE]\nYou are talking through the household's shared Ghost Hub tablet. Tools that are not server tools " +
                 "act on THIS tablet. Keep spoken answers brief and conversational. When interrupted, focus on the user's new request. " +
