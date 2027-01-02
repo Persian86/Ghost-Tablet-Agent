@@ -204,15 +204,27 @@ class LiveSession(
                 }
                 val asked = android.os.SystemClock.elapsedRealtime()
                 postSession(Bus.Event.Level(0f)); postSession(Bus.Event.Voice("thinking"))
-                val r = api.localCommand(ear.audio())
+                val voice = LocalVoice.Speaker(::going) { postSession(Bus.Event.Level(it)) }
+                var spoke = false
+                val r = try {
+                    api.localCommand(ear.audio()) { p ->
+                        if (!going()) throw kotlinx.coroutines.CancellationException("stopped")
+                        p.optString("heard").takeIf { it.isNotBlank() }?.let { postSession(Bus.Event.Heard(it)) }
+                        if (p.optString("audio").isNotEmpty()) {
+                            if (!spoke) {
+                                spoke = true
+                                postSession(Bus.Event.Voice("speaking"))
+                                timing("local", android.os.SystemClock.elapsedRealtime() - asked)
+                            }
+                            p.optString("say").takeIf { it.isNotBlank() }?.let { postSession(Bus.Event.Said(it)) }
+                            voice.add(p)
+                        }
+                    }
+                } finally { voice.finish() }
                 if (!going()) return
                 if (!first && r.optString("heard").isBlank()) { stop(); return }      // a noise, not a question
-                r.optString("heard").takeIf { it.isNotBlank() }?.let { postSession(Bus.Event.Heard(it)) }
-                postSession(Bus.Event.Said(r.optString("text")))
-                postSession(Bus.Event.Voice("speaking"))
-                timing("local", android.os.SystemClock.elapsedRealtime() - asked)
-                LocalVoice.play(r, ::going) { postSession(Bus.Event.Level(it)) }
-                if (r.optString("audio").isEmpty()) delay(2_500)      // no voice: leave the words up to read
+                postSession(Bus.Event.Said(r.optString("text")))       // all of it, to read
+                if (!spoke) delay(2_500)                      // no voice: leave the words up to read
                 if (!ownPc || !going() || r.optBoolean("over")) break
                 first = false
                 delay(250); early.drain()                     // the end of his own voice isn't a question

@@ -47,4 +47,21 @@ class LocalVoiceTest {
         assertEquals(1_100L, c.answered(1_500))
         assertNull(c.answered(1_600))                          // the rest of the same reply
     }
+
+    @Test fun anAnswerInPieces() {
+        val seen = mutableListOf<String>()
+        val lines = sequenceOf("""{"heard":"hi"}""", """{"audio":"AAAA","rate":24000,"say":"Hello."}""", "", """{"text":"Hello. Bye.","over":true,"done":true}""")
+        val r = LocalVoice.parts(lines) { p -> seen += listOf("heard", "audio", "text").first { p.has(it) } }
+        assertEquals(listOf("heard", "audio", "text"), seen)
+        assertEquals("hi", r.getString("heard")); assertTrue(r.getBoolean("over")); assertTrue(!r.has("audio"))
+    }
+
+    @Test fun anOlderServerSendsItAllAtOnce() {
+        val r = LocalVoice.parts(sequenceOf("""{"heard":"hi","text":"Hello.","audio":"AAAA","rate":16000}""")) { }
+        assertEquals("Hello.", r.getString("text"))
+    }
+
+    @Test fun halfAnAnswerIsAnError() {
+        try { LocalVoice.parts(sequenceOf("""{"heard":"hi"}""")) { }; throw AssertionError("accepted") } catch (_: java.io.IOException) { }
+    }
 }

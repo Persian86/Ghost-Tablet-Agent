@@ -81,17 +81,19 @@ class ServerApi(private val ctx: Context) {
         b.header("Authorization", "Bearer " + Prefs.key(ctx))
 
     private fun exec(req: Request, client: OkHttpClient = HTTP): JSONObject {
-        client.newCall(req).execute().use { r ->
-            val text = r.body?.string().orEmpty()
-            if (r.code == 403 && text.contains("approval")) throw GhostServerException(
-                "Waiting for approval — approve this tablet on the Ghost Server admin page (Security).")
-            if (r.code == 401) throw GhostServerException("Ghost Server doesn't recognise this phone — pair it again.", true)
-            if (!r.isSuccessful) {
-                val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
-                throw GhostServerException("Ghost Server error ${r.code}: ${detail.take(200)}")
-            }
-            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        client.newCall(req).execute().use { return answer(it) }
+    }
+
+    private fun answer(r: okhttp3.Response): JSONObject {
+        val text = r.body?.string().orEmpty()
+        if (r.code == 403 && text.contains("approval")) throw GhostServerException(
+            "Waiting for approval — approve this tablet on the Ghost Server admin page (Security).")
+        if (r.code == 401) throw GhostServerException("Ghost Server doesn't recognise this phone — pair it again.", true)
+        if (!r.isSuccessful) {
+            val detail = try { JSONObject(text).optString("detail", text) } catch (e: Exception) { text }
+            throw GhostServerException("Ghost Server error ${r.code}: ${detail.take(200)}")
         }
+        return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
     fun pair(server: String, code: String): JSONObject = pair(server, code, "")
@@ -179,12 +181,17 @@ class ServerApi(private val ctx: Context) {
     }
 
     /** A spoken command for the AI PC to hear and do when Gemini can't be reached: 16 kHz mono PCM in. */
-    fun localCommand(pcm: ByteArray): JSONObject {
+    /** [part] gets {heard}, then each piece of the spoken answer as soon as it's ready; what it all came to is returned. */
+    fun localCommand(pcm: ByteArray, part: (JSONObject) -> Unit): JSONObject {
         // it may already have switched something when a reply is lost, so it is never sent twice
         val once = HTTP.newBuilder().retryOnConnectionFailure(false)
             .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)).build()      // and never down an old line that may be closing
-        return exec(auth(Request.Builder().url("$base/api/v1/local/command"))
-            .post(pcm.toRequestBody("application/octet-stream".toMediaType())).build(), once)
+        val req = auth(Request.Builder().url("$base/api/v1/local/command?stream=1"))
+            .post(pcm.toRequestBody("application/octet-stream".toMediaType())).build()
+        once.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) return answer(r)
+            return LocalVoice.parts(generateSequence { r.body?.source()?.readUtf8Line() }, part)
+        }
     }
 
     /** How long someone waited for Ghost. Times only. */
