@@ -27,7 +27,6 @@ internal class GhostRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private var motion=GhostMotion()
     private val pendingAction=java.util.concurrent.atomic.AtomicReference<String?>(null)
     fun cancelQueuedSwoop(){pendingAction.set(null)}
-    fun requestSwoop()=requestAction("swoop")
     fun requestGreeting()=requestAction("wave")
     fun requestGesture(name:String)=requestAction(name)
     private fun requestAction(name:String):Boolean {

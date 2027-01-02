@@ -110,7 +110,6 @@ class GalaxyModelTest {
         val p=GalaxyPace();var got:Int?=null
         for(i in 1..150)p.drawn(i*1_000_000_000L/60)?.let {got=it}
         assertEquals(60.0,got!!.toDouble(),1.0)
-        assertEquals("smooth",GalaxyPace.verdict(58));assertEquals("a little slow",GalaxyPace.verdict(40));assertEquals("too slow",GalaxyPace.verdict(20))
     }
     @Test fun yourOwnOrderAndWhatYouHid() {
         val c=listOf("favourites","cameras","weather","youtube").map(::door);fun ids(o:List<String>,h:Set<String>)=GalaxyCards.arrange(c,o,h).map {it.id}

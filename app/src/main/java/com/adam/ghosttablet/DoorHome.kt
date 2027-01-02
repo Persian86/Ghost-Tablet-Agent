@@ -309,7 +309,7 @@ internal class DoorHome(private val activity:AppCompatActivity,private val host:
         fun key(icon:Int,label:String,tap:()->Unit)=ImageView(context).apply {
             setImageResource(icon);imageTintList=ColorStateList.valueOf(Color.WHITE);contentDescription=label;isFocusable=true;val p=(12*s).toInt();setPadding(p,p,p,p);setOnClickListener {busy();tap()}
         }
-        pause=key(R.drawable.ic_pause,"Pause") {MusicLive.control(context,JSONObject().put("action",if(music.playing)"pause" else "resume"))}
+        pause=key(R.drawable.ic_pause,"Pause") {PlayHere.toggle(context,music)}
         val line=LinearLayout(context).apply {
             gravity=Gravity.CENTER_VERTICAL;setPadding((12*s).toInt(),0,(6*s).toInt(),(8*s).toInt())
             addView(art,LinearLayout.LayoutParams((58*s).toInt(),(58*s).toInt()))
