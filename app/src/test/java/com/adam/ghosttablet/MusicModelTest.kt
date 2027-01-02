@@ -43,6 +43,33 @@ class MusicModelTest {
         assertFalse(Music.isHere(speakers[0], listOf("", "SM-T870")))
     }
 
+    @Test fun playPlaysHereUnlessASpeakerWasPicked() {
+        fun sp(id: String, name: String, type: String = "Speaker") = Speaker(id, name, type, false, null, true)
+        val echo = sp("e", "Kitchen Echo"); val tab = sp("t", "Kitchen Tab", "Tablet"); val here = listOf("kitchen tab")
+        assertEquals(tab, Music.target(listOf(echo, tab), null, here))
+        assertEquals(echo, Music.target(listOf(echo, tab), "e", here))
+        assertEquals("a picked speaker that has gone", tab, Music.target(listOf(tab), "e", here))
+        assertNull("it has to join Spotify first", Music.target(listOf(echo), null, here))
+    }
+
+    @Test fun aTabletThatJustJoinedIsFoundByNameOrBecauseItIsNew() {
+        fun sp(id: String, name: String, type: String) = Speaker(id, name, type, false, null, true)
+        val old = sp("p", "A phone", "Smartphone"); val new = sp("n", "SM-X", "Tablet"); val echo = sp("e", "Echo", "Speaker")
+        assertEquals(new, Music.justJoined(listOf(old, echo, new), setOf("p"), listOf("something else")))
+        assertNull(Music.justJoined(listOf(old, echo), setOf("p"), listOf("something else")))
+        assertNull("two at once: don't guess", Music.justJoined(listOf(old, new), emptySet(), listOf("something else")))
+    }
+
+    @Test fun whatIsSentDependsOnWhereItWasPlaying() {
+        val echo = Speaker("e", "Echo", "Speaker", true, null, true); val tab = echo.copy(id = "t", name = "Tab")
+        val song = MusicItem("spotify:track:1", "track", "A", "", "", 1)
+        val on = MusicState(true, false, song, 0, echo, false, 0)
+        assertEquals("play", Music.playBody("spotify:track:2", tab, on).getString("action"))
+        assertEquals("transfer", Music.playBody(null, tab, on).getString("action"))
+        assertEquals("resume", Music.playBody(null, echo, on).getString("action"))
+        assertEquals("resume", Music.playBody(null, tab, on.copy(item = null)).getString("action"))
+    }
+
     @Test fun timesAndLabels() {
         assertEquals("4:36", Music.mmss(276_000)); assertEquals("0:00", Music.mmss(-5))
         assertEquals("Playlist", Music.kindLabel("playlist"))
