@@ -99,8 +99,66 @@ internal object MusicLive {
 
     /** Names Spotify might give this device's own speaker. */
     fun hereNames(ctx: Context): List<String> = listOfNotNull(
+        PlayHere.learnedName(ctx),
         try { Settings.Global.getString(ctx.contentResolver, "device_name") } catch (_: Exception) { null },
         Build.MODEL, "${Build.MANUFACTURER} ${Build.MODEL}")
+}
+
+/**
+ * Play on this screen plays on this screen. Somewhere else only when a speaker was picked here, and that lasts for half an
+ * hour after it was last used. Spotify only knows this device while its app runs, so the app is opened for a moment if needed.
+ */
+internal object PlayHere {
+    private const val LASTS = 30 * 60_000L
+    private var picked: String? = null
+    private var at = 0L
+    private val waking = Any()
+
+    @Synchronized fun pick(id: String?) { picked = id; at = SystemClock.elapsedRealtime() }
+    @Synchronized fun picked(): String? = picked.takeIf { SystemClock.elapsedRealtime() - at < LASTS }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("spotify_here", Context.MODE_PRIVATE)
+    fun learnedName(ctx: Context): String? = prefs(ctx).getString("name", null)
+
+    /** The play button, a song or a playlist. [onError] gets a sentence to show. */
+    fun play(ctx: Context, uri: String?, onError: (String) -> Unit = {}) {
+        val app = ctx.applicationContext
+        MusicLive.background({ playNow(app, uri) }) { r ->
+            r.onSuccess { (_, j) ->
+                j.optJSONObject("state")?.let { MusicLive.set(Music.state(it, SystemClock.elapsedRealtime())) }
+                LiveSession.current?.musicStarted()       // Ghost stops listening so the song isn't heard as talk
+            }.onFailure { MusicLive.refresh(); onError(MusicLive.friendly(it)) }
+        }
+    }
+
+    /** Blocking: off the main thread. Returns where it's playing and the server's answer. */
+    fun playNow(ctx: Context, uri: String?): Pair<Speaker, JSONObject> {
+        val api = ServerApi(ctx)
+        val now = Music.state(api.music(), SystemClock.elapsedRealtime())
+        val all = Music.speakers(api.musicDevices())
+        val to = Music.target(all, picked(), MusicLive.hereNames(ctx)) ?: synchronized(waking) { wake(ctx, api) }
+        if (to.id == picked()) pick(to.id)                // still using it
+        return to to api.musicControl(Music.playBody(uri, to, now))
+    }
+
+    /** Open Spotify on this device, come straight back, and wait until Spotify lists it. */
+    private fun wake(ctx: Context, api: ServerApi): Speaker {
+        val before = Music.speakers(api.musicDevices())
+        before.firstOrNull { Music.isHere(it, MusicLive.hereNames(ctx)) }?.let { return it }
+        val open = ctx.packageManager.getLaunchIntentForPackage("com.spotify.music")
+            ?: throw IllegalStateException("Spotify isn't installed on this tablet. Install it, or pick a speaker.")
+        try { ctx.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { throw IllegalStateException("Couldn't open Spotify here. Pick a speaker.") }
+        SystemClock.sleep(2_500)
+        try { ctx.startActivity(Intent(ctx, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        val ids = before.map { it.id }.toSet()
+        repeat(6) {
+            val me = runCatching { Music.justJoined(Music.speakers(api.musicDevices()), ids, MusicLive.hereNames(ctx)) }.getOrNull()
+            if (me != null) { prefs(ctx).edit().putString("name", me.name).apply(); return me }
+            SystemClock.sleep(1_200)
+        }
+        throw IllegalStateException("Spotify didn't show this tablet. Check it's signed in to Spotify here, or pick a speaker.")
+    }
 }
 
 /** Album art from Spotify's image server, cached. */
@@ -168,7 +226,8 @@ internal class MusicBar(ctx: Context, private val compact: Boolean = false) : Li
 
     private fun toggle() {
         val st = MusicLive.state
-        MusicLive.control(context, JSONObject().put("action", if (st.playing) "pause" else "resume"))
+        if (st.playing) { PlayHere.pick(st.device?.id); MusicLive.control(context, JSONObject().put("action", "pause")) }   // Play carries on where it was
+        else PlayHere.play(context, null) { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
         MusicLive.set(st.copy(playing = !st.playing, progressMs = st.progressAt(SystemClock.elapsedRealtime()),
             fetchedAt = SystemClock.elapsedRealtime()))
     }
@@ -250,7 +309,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
     private lateinit var shuffle: FrameLayout
     private var dragging = false
     private var searchSeq = 0
-    private var pendingPlay: JSONObject? = null
+    private var pendingPlay: String? = null       // a song that had nowhere to play: it starts on the speaker picked next
     private val listener: (MusicState) -> Unit = { show(it) }
 
     init { build() }
@@ -381,7 +440,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
 
     private fun toggle() {
         val st = MusicLive.state
-        MusicLive.control(ctx, JSONObject().put("action", if (st.playing) "pause" else "resume"), ::say)
+        if (st.playing) { PlayHere.pick(st.device?.id); act("pause") } else PlayHere.play(ctx, null, ::say)
         MusicLive.set(st.copy(playing = !st.playing, progressMs = st.progressAt(SystemClock.elapsedRealtime()),
             fetchedAt = SystemClock.elapsedRealtime()))
     }
@@ -406,7 +465,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
         play.contentDescription = if (st.playing) "Pause" else "Play"
         shuffle.background = Ui.round(if (st.shuffle) Ui.ON_BG else Ui.SURFACE2, dp(24).toFloat())
         (shuffle.getChildAt(0) as? ImageView)?.imageTintList = android.content.res.ColorStateList.valueOf(if (st.shuffle) Ui.ACCENT else Ui.TEXT2)
-        playOn.text = st.device?.let { "Playing on ${it.name}" } ?: "Choose a speaker"
+        playOn.text = st.device?.let { "Playing on ${it.name}" } ?: "Plays on this tablet"
         val dev = st.device
         volumeRow.visibility = if (dev != null && dev.canVolume && dev.volume != null) View.VISIBLE else View.GONE
         if (dev?.volume != null) volume.progress = dev.volume
@@ -441,7 +500,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
             val here = MusicLive.hereNames(ctx)
             list.forEach { s -> speakerList.addView(speakerRow(s.name, Music.speakerKind(s.type) + if (Music.isHere(s, here)) " · this device" else "", s.active) { moveTo(s) }) }
             if (list.none { Music.isHere(it, here) }) {
-                speakerList.addView(speakerRow("This device", "Opens Spotify here for a moment so it can join", false) { wakeSpotifyHere() })
+                speakerList.addView(speakerRow("This device", "Opens Spotify here for a moment so it can join", false) { playOnThisDevice() })
             }
             if (list.isEmpty()) speakerList.addView(Ui.text(ctx, "No speakers found. Open Spotify on a device, or make sure your Echos are linked to Spotify in the Alexa app.", 13f, Ui.DIM)
                 .apply { setPadding(dp(6), dp(8), dp(6), 0) })
@@ -465,34 +524,20 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
     private fun moveTo(s: Speaker) {
         val waiting = pendingPlay
         pendingPlay = null
-        val body = if (waiting != null) waiting.put("device_id", s.id) else JSONObject().put("action", "transfer").put("device_id", s.id)
-        MusicLive.control(ctx, body, ::say)
+        PlayHere.pick(s.id)
+        if (waiting != null) PlayHere.play(ctx, waiting, ::say)
+        else MusicLive.control(ctx, JSONObject().put("action", "transfer").put("device_id", s.id), ::say)
         speakerList.visibility = View.GONE
         playOn.text = "Playing on ${s.name}"
     }
 
-    /** This phone/tablet only appears to Spotify while its app runs: start it, come straight back, then move here. */
-    private fun wakeSpotifyHere() {
-        val launch = ctx.packageManager.getLaunchIntentForPackage("com.spotify.music")
-        if (launch == null) { say("Spotify isn't installed on this device."); return }
-        try { ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { say("Couldn't open Spotify here."); return }
-        val back = Intent(ctx, ctx.javaClass).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)
-        ui.postDelayed({ try { ctx.startActivity(back) } catch (_: Exception) {} }, 2500)
-        var tries = 0
-        val here = MusicLive.hereNames(ctx)
-        val look = object : Runnable {
-            override fun run() {
-                MusicLive.background({ Music.speakers(ServerApi(ctx).musicDevices()) }) { r ->
-                    val mine = r.getOrNull()?.firstOrNull { Music.isHere(it, here) }
-                    when {
-                        mine != null -> moveTo(mine)
-                        ++tries < 8 -> ui.postDelayed(this, 1500)
-                        else -> say("Spotify didn't show this device yet. Try again in a moment.")
-                    }
-                }
-            }
-        }
-        ui.postDelayed(look, 3000)
+    private fun playOnThisDevice() {
+        val waiting = pendingPlay
+        pendingPlay = null
+        PlayHere.pick(null)
+        speakerList.visibility = View.GONE
+        playOn.text = "Starting Spotify here…"
+        PlayHere.play(ctx, waiting, ::say)
     }
 
     // ── search & playlists ──
@@ -573,13 +618,8 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
     }
 
     private fun playItem(item: MusicItem) {
-        val body = JSONObject().put("action", "play").put("uri", item.uri)
-        val dev = MusicLive.state.device
-        if (dev != null) body.put("device_id", dev.id)
-        MusicLive.control(ctx, body) { err ->
-            // Nothing is active: remember the choice and ask where to play it.
-            if (err.contains("pick one", true)) { pendingPlay = body; say("Where should it play? Pick a speaker.") } else say(err)
-        }
+        pendingPlay = null
+        PlayHere.play(ctx, item.uri) { err -> if (err.contains("pick", true)) pendingPlay = item.uri; say(err) }
         title.text = item.title; sub.text = item.subtitle
         MusicArt.into(art, item.art, note)
     }

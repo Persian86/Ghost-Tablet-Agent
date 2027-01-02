@@ -70,6 +70,24 @@ internal object Music {
         return n.isNotEmpty() && deviceNames.any { it.isNotBlank() && it.trim().lowercase() == n }
     }
 
+    /** Where Play plays: the speaker picked on this screen while that choice lasts, otherwise here. Null: this device has to join Spotify first. */
+    fun target(all: List<Speaker>, picked: String?, here: List<String>): Speaker? =
+        all.firstOrNull { it.id.isNotEmpty() && it.id == picked } ?: all.firstOrNull { it.id.isNotEmpty() && isHere(it, here) }
+
+    /** This device just opened Spotify: which speaker is it? By name, or the one phone or tablet that wasn't there [before]. */
+    fun justJoined(all: List<Speaker>, before: Set<String>, here: List<String>): Speaker? =
+        all.firstOrNull { it.id.isNotEmpty() && isHere(it, here) }
+            ?: all.filter { it.id.isNotEmpty() && it.id !in before && it.type.lowercase() in setOf("tablet", "smartphone") }.singleOrNull()
+
+    /** What to send so [to] plays [uri], or carries on with what was on. */
+    fun playBody(uri: String?, to: Speaker, now: MusicState): JSONObject = JSONObject().put("device_id", to.id).apply {
+        when {
+            uri != null -> put("action", "play").put("uri", uri)
+            now.item != null && now.device?.id != to.id -> put("action", "transfer")
+            else -> put("action", "resume")
+        }
+    }
+
     /** What "play <query>" most likely means: an exact artist, playlist or album name, else the top song. */
     fun best(r: SearchResults, query: String): MusicItem? {
         val q = query.trim().lowercase().split(Regex("\\s+")).joinToString(" ")

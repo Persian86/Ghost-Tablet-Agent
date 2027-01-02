@@ -129,28 +129,22 @@ class MediaModes(private val ctx: Context) : PhoneSkill {
 
     /**
      * Spotify connected on Ghost Server: play through it and never open the Spotify app.
-     * Here if this device is a Spotify speaker, else wherever Spotify is already playing,
-     * else ask which speaker. Null only when Spotify isn't connected (or the server can't be reached).
+     * Here, unless another speaker was picked on this screen (PlayHere). Null only when Spotify isn't connected (or the server can't be reached).
      */
     private fun spotifyHere(query: String): String? = try {
         val api = ServerApi(ctx)
         val now = api.music()
         if (!now.optBoolean("connected")) null else {
-            val here = Music.speakers(api.musicDevices()).firstOrNull { Music.isHere(it, MusicLive.hereNames(ctx)) }
-            val target = here ?: Music.state(now, 0).device
             val item = Music.best(Music.results(api.musicSearch(query)), query)
-            when {
-                item == null -> "I couldn't find $query on Spotify."
-                target == null -> "Nothing is playing Spotify right now. Which speaker should it play on — " +
-                    "for example the kitchen Echo, or everywhere? (Use speaker_music with where set to that speaker.)"
-                else -> {
-                    api.musicControl(JSONObject().put("action", "play").put("uri", item.uri).put("device_id", target.id))
-                    MusicLive.refresh()
-                    if (here != null) MusicHandoff.startedHere()
-                    val by = if (item.kind == "track" || item.kind == "album") item.subtitle.takeIf { it.isNotBlank() }?.let { " by $it" } ?: "" else ""
-                    "Playing ${item.title}$by " + (if (here != null) "here." else "on ${target.name}.")
-                }
-            }
+            if (item == null) "I couldn't find $query on Spotify."
+            else try {
+                val (to, _) = PlayHere.playNow(ctx, item.uri)
+                val here = Music.isHere(to, MusicLive.hereNames(ctx))
+                MusicLive.refresh()
+                if (here) MusicHandoff.startedHere()
+                val by = if (item.kind == "track" || item.kind == "album") item.subtitle.takeIf { it.isNotBlank() }?.let { " by $it" } ?: "" else ""
+                "Playing ${item.title}$by " + (if (here) "here." else "on ${to.name}.")
+            } catch (e: IllegalStateException) { "Couldn't play it here. ${e.message} (Use speaker_music with where set to the speaker they pick.)" }
         }
     } catch (_: Exception) { null }
 
