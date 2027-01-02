@@ -133,6 +133,7 @@ class LiveSession(
                 if (s != null) Offline.saveFromSession(ctx, s)
                 localOk = s?.optBoolean("local_commands") == true
                 val g = s?.optJSONObject("gemini")
+                ownPc = g?.optBoolean("local") == true
                 if (s != null && g != null && !g.has("error")) {
                     connect(s, g, scope)
                 } else if (goLocal(scope)) {
@@ -159,6 +160,8 @@ class LiveSession(
     // ── when Gemini can't be reached: the AI PC does the basics (LocalVoice.kt) ──
     @Volatile private var localOk = false
     @Volatile private var localUsed = false
+    /** This device is set to talk to the AI on the family's own PC: nothing is broken, and it's a conversation. */
+    @Volatile private var ownPc = false
     private val clock = VoiceClock()
     @Volatile private var startedAt = 0L
 
@@ -180,33 +183,40 @@ class LiveSession(
     private suspend fun runLocal() {
         fun going() = !ended && current===this
         try {
-            Bus.post(Bus.Event.Status(LocalVoice.HELLO))
-            postSession(Bus.Event.Voice("listening"))
-            val ear = EndOfSpeech()
-            while (going() && ear.state != EndOfSpeech.State.DONE && ear.state != EndOfSpeech.State.NOTHING) {
-                val blocks = early.drain()
-                if (blocks.isEmpty()) { delay(30); continue }
-                for (b in blocks) {
-                    val level = rms(b, b.size)
-                    postSession(Bus.Event.Level(level))
-                    ear.add(b, level)
+            if (!ownPc) Bus.post(Bus.Event.Status(LocalVoice.HELLO))
+            var first = true
+            do {
+                postSession(Bus.Event.Voice("listening"))
+                val ear = if (!ownPc) EndOfSpeech() else if (first) EndOfSpeech(quietMs = 700) else EndOfSpeech(quietMs = 700, giveUpMs = 5_000)
+                while (going() && ear.state != EndOfSpeech.State.DONE && ear.state != EndOfSpeech.State.NOTHING) {
+                    val blocks = early.drain()
+                    if (blocks.isEmpty()) { delay(30); continue }
+                    for (b in blocks) {
+                        val level = rms(b, b.size)
+                        postSession(Bus.Event.Level(level))
+                        ear.add(b, level)
+                    }
                 }
-            }
-            if (!going()) return
-            if (ear.state == EndOfSpeech.State.NOTHING) {
-                Bus.post(Bus.Event.Status("Went quiet, so Ghost stopped listening."))
-                stop(); return
-            }
-            val asked = android.os.SystemClock.elapsedRealtime()
-            postSession(Bus.Event.Level(0f)); postSession(Bus.Event.Voice("thinking"))
-            val r = api.localCommand(ear.audio())
-            if (!going()) return
-            r.optString("heard").takeIf { it.isNotBlank() }?.let { postSession(Bus.Event.Heard(it)) }
-            postSession(Bus.Event.Said(r.optString("text")))
-            postSession(Bus.Event.Voice("speaking"))
-            timing("local", android.os.SystemClock.elapsedRealtime() - asked)
-            LocalVoice.play(r, ::going) { postSession(Bus.Event.Level(it)) }
-            if (r.optString("audio").isEmpty()) delay(2_500)      // no voice: leave the words up to read
+                if (!going()) return
+                if (ear.state == EndOfSpeech.State.NOTHING) {
+                    if (first) Bus.post(Bus.Event.Status("Went quiet, so Ghost stopped listening."))
+                    stop(); return
+                }
+                val asked = android.os.SystemClock.elapsedRealtime()
+                postSession(Bus.Event.Level(0f)); postSession(Bus.Event.Voice("thinking"))
+                val r = api.localCommand(ear.audio())
+                if (!going()) return
+                if (!first && r.optString("heard").isBlank()) { stop(); return }      // a noise, not a question
+                r.optString("heard").takeIf { it.isNotBlank() }?.let { postSession(Bus.Event.Heard(it)) }
+                postSession(Bus.Event.Said(r.optString("text")))
+                postSession(Bus.Event.Voice("speaking"))
+                timing("local", android.os.SystemClock.elapsedRealtime() - asked)
+                LocalVoice.play(r, ::going) { postSession(Bus.Event.Level(it)) }
+                if (r.optString("audio").isEmpty()) delay(2_500)      // no voice: leave the words up to read
+                if (!ownPc || !going() || r.optBoolean("over")) break
+                first = false
+                delay(250); early.drain()                     // the end of his own voice isn't a question
+            } while (going())
             if (going()) stop()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
