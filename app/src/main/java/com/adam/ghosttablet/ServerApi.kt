@@ -181,7 +181,8 @@ class ServerApi(private val ctx: Context) {
     /** A spoken command for the AI PC to hear and do when Gemini can't be reached: 16 kHz mono PCM in. */
     fun localCommand(pcm: ByteArray): JSONObject {
         // it may already have switched something when a reply is lost, so it is never sent twice
-        val once = HTTP.newBuilder().retryOnConnectionFailure(false).build()
+        val once = HTTP.newBuilder().retryOnConnectionFailure(false)
+            .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)).build()      // and never down an old line that may be closing
         return exec(auth(Request.Builder().url("$base/api/v1/local/command"))
             .post(pcm.toRequestBody("application/octet-stream".toMediaType())).build(), once)
     }
