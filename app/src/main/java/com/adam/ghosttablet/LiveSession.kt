@@ -220,7 +220,7 @@ class LiveSession(
             if (going()) stop()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
-            if (going()) { Bus.post(Bus.Event.Status(e.message ?: "Ghost couldn't do that just now.")); stop() }
+            if (going()) { Bus.post(Bus.Event.Status(if (e is java.io.IOException) "Lost the connection for a moment. Ask me again." else e.message ?: "Ghost couldn't do that just now.")); stop() }
         }
     }
 
