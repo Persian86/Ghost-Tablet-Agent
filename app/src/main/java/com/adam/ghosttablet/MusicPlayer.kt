@@ -120,6 +120,13 @@ internal object PlayHere {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("spotify_here", Context.MODE_PRIVATE)
     fun learnedName(ctx: Context): String? = prefs(ctx).getString("name", null)
 
+    /** The play and pause button. Pausing remembers where it was, so Play carries on there. */
+    fun toggle(ctx: Context, st: MusicState, onError: (String) -> Unit = {}) {
+        if (!st.playing) { play(ctx, null, onError); return }
+        pick(st.device?.id)
+        MusicLive.control(ctx, JSONObject().put("action", "pause"), onError)
+    }
+
     /** The play button, a song or a playlist. [onError] gets a sentence to show. */
     fun play(ctx: Context, uri: String?, onError: (String) -> Unit = {}) {
         val app = ctx.applicationContext
@@ -226,8 +233,7 @@ internal class MusicBar(ctx: Context, private val compact: Boolean = false) : Li
 
     private fun toggle() {
         val st = MusicLive.state
-        if (st.playing) { PlayHere.pick(st.device?.id); MusicLive.control(context, JSONObject().put("action", "pause")) }   // Play carries on where it was
-        else PlayHere.play(context, null) { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
+        PlayHere.toggle(context, st) { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
         MusicLive.set(st.copy(playing = !st.playing, progressMs = st.progressAt(SystemClock.elapsedRealtime()),
             fetchedAt = SystemClock.elapsedRealtime()))
     }
@@ -440,7 +446,7 @@ internal class MusicView(private val ctx: Context, private val page: Boolean, pr
 
     private fun toggle() {
         val st = MusicLive.state
-        if (st.playing) { PlayHere.pick(st.device?.id); act("pause") } else PlayHere.play(ctx, null, ::say)
+        PlayHere.toggle(ctx, st, ::say)
         MusicLive.set(st.copy(playing = !st.playing, progressMs = st.progressAt(SystemClock.elapsedRealtime()),
             fetchedAt = SystemClock.elapsedRealtime()))
     }

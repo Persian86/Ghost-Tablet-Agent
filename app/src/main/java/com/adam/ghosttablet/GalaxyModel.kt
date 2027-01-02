@@ -207,8 +207,4 @@ internal class GalaxyPace {
 
     /** Skip a slow stretch that was slow on purpose. */
     fun forgetFrames(){since=0L;frames=0}
-
-    companion object {
-        fun verdict(fps:Int)=when {fps>=50->"smooth";fps>=35->"a little slow";else->"too slow"}
-    }
 }
